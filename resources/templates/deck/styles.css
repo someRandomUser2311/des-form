@@ -1,0 +1,130 @@
+/* Slides are 16:9 pages stacked vertically. Each prints on its own page. */
+*,
+*::before,
+*::after {
+	box-sizing: border-box;
+}
+
+body {
+	margin: 0;
+	background: var(--color-surface-2);
+	color: var(--color-text);
+	font: var(--text-base) / var(--leading-body) var(--font-body);
+	-webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2 {
+	margin: 0;
+	font-family: var(--font-display);
+	font-weight: var(--display-weight);
+	letter-spacing: var(--display-tracking);
+	line-height: var(--leading-tight);
+}
+
+p {
+	margin: 0;
+}
+
+.deck {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-6);
+	max-width: 1120px;
+	margin: 0 auto;
+	padding: var(--space-6);
+}
+
+.slide {
+	display: flex;
+	flex-direction: column;
+	justify-content: center;
+	gap: var(--space-4);
+	aspect-ratio: 16 / 9;
+	padding: 7% 8%;
+	border-radius: var(--radius-md);
+	background: var(--color-bg);
+	box-shadow: var(--shadow-md);
+	overflow: hidden;
+}
+
+.slide h1 {
+	font-size: clamp(2rem, 5.5vw, 4.5rem);
+}
+
+.slide h2 {
+	font-size: clamp(1.5rem, 3.6vw, 3rem);
+}
+
+.eyebrow {
+	color: var(--color-accent);
+	font-size: var(--text-sm);
+	font-weight: 700;
+	letter-spacing: 0.14em;
+	text-transform: uppercase;
+}
+
+.subtitle {
+	color: var(--color-muted);
+	font-size: var(--text-xl);
+}
+
+.slide-title,
+.slide-end {
+	background: var(--color-text);
+	color: var(--color-bg);
+}
+
+.slide-title .subtitle,
+.slide-end .subtitle {
+	color: inherit;
+	opacity: 0.7;
+}
+
+.points {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-3);
+	margin: var(--space-4) 0 0;
+	padding-left: 1.2em;
+	font-size: var(--text-2xl);
+}
+
+.metrics {
+	display: grid;
+	grid-template-columns: repeat(3, 1fr);
+	gap: var(--space-5);
+	margin-top: var(--space-5);
+}
+
+.metric {
+	padding-top: var(--space-4);
+	border-top: 2px solid var(--color-accent);
+}
+
+.metric-value {
+	font: var(--display-weight) var(--text-4xl) / 1 var(--font-display);
+}
+
+.metric-label {
+	margin-top: var(--space-2);
+	color: var(--color-muted);
+}
+
+@media print {
+	body {
+		background: none;
+	}
+
+	.deck {
+		display: block;
+		max-width: none;
+		padding: 0;
+	}
+
+	.slide {
+		break-after: page;
+		border-radius: 0;
+		box-shadow: none;
+	}
+}

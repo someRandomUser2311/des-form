@@ -19,15 +19,106 @@
 		mode: PreviewMode;
 		/** Bump to reload the preview (scroll position is kept). */
 		reloadToken?: number;
+		/** Page width in CSS px, or 'fill' to use the space available. */
+		width?: number | 'fill';
+		/** Scale, or 'fit' to shrink a wide page to the space available. */
+		zoom?: number | 'fit';
 		onEvent?: (line: string, level?: 'info' | 'warn' | 'error') => void;
+		/** Effective scale after 'fit' is resolved. */
+		onScale?: (scale: number) => void;
+		/** The page shown changed (navigation inside the preview). */
+		onFile?: (file: string) => void;
+		/** An inline edit was written to this file. */
+		onEdited?: (file: string) => void;
 	}
 
-	let { api, origin, projectId, entry, mode, reloadToken = 0, onEvent }: Props = $props();
+	let {
+		api,
+		origin,
+		projectId,
+		entry,
+		mode,
+		reloadToken = 0,
+		width = 'fill',
+		zoom = 'fit',
+		onEvent,
+		onScale,
+		onFile,
+		onEdited
+	}: Props = $props();
+
+	let host: HTMLDivElement | undefined = $state();
+	let avail = $state({ w: 0, h: 0 });
+	const PAD = 16;
+
+	$effect(() => {
+		if (!host) return;
+		const ro = new ResizeObserver(([e]) => {
+			avail = { w: Math.max(0, e.contentRect.width), h: Math.max(0, e.contentRect.height) };
+		});
+		ro.observe(host);
+		return () => ro.disconnect();
+	});
+
+	/** Size of the page in CSS px, and the scale it is drawn at. */
+	const view = $derived.by(() => {
+		const aw = Math.max(1, avail.w);
+		const ah = Math.max(1, avail.h);
+		let s: number;
+		let w: number;
+		if (width === 'fill') {
+			s = zoom === 'fit' ? 1 : zoom;
+			w = aw / s;
+		} else {
+			s = zoom === 'fit' ? Math.min(1, aw / width) : zoom;
+			w = width;
+		}
+		return { s, w: Math.round(w), h: Math.round(ah / s) };
+	});
+
+	$effect(() => onScale?.(view.s));
+
+	/** Waiters for the bridge's answer to reloadStyles. */
+	let styleWaiters: ((matched: number, ms: number) => void)[] = [];
+
+	/**
+	 * Re-fetch changed stylesheets without reloading the page. Falls back to a
+	 * full reload when the page doesn't link them directly (or no bridge yet).
+	 */
+	export function reloadStyles(files: string[]): Promise<{ swapped: boolean; ms: number }> {
+		if (!port) {
+			reloadNow();
+			return Promise.resolve({ swapped: false, ms: 0 });
+		}
+		return new Promise((resolve) => {
+			const timer = setTimeout(() => {
+				styleWaiters = styleWaiters.filter((w) => w !== waiter);
+				reloadNow();
+				resolve({ swapped: false, ms: 0 });
+			}, 1500);
+			const waiter = (matched: number, ms: number) => {
+				clearTimeout(timer);
+				if (matched === 0) reloadNow();
+				resolve({ swapped: matched > 0, ms });
+			};
+			styleWaiters.push(waiter);
+			post({ type: 'reloadStyles', files });
+		});
+	}
+
+	let localReload = $state(0);
+	/** Reload the page now, keeping its scroll position. */
+	export function reloadNow() {
+		srcFile = file;
+		localReload++;
+	}
 
 	let iframe: HTMLIFrameElement | undefined = $state();
 	let port: MessagePort | null = null;
 	/** Page currently shown (follows navigation inside the preview). */
 	let file = $derived(entry);
+	/** Page the iframe's src points at; follows `file` only when we reload. */
+	let srcFile = $derived(entry);
 	let map = $state<FileMap | null>(null);
 	let hover = $state<{ id: string; rect: Rect } | null>(null);
 	let selected = $state<string[]>([]);
@@ -37,7 +128,7 @@
 	let busy = $state(false);
 	const scrollByFile: Record<string, { x: number; y: number }> = {};
 
-	const src = $derived(`${origin}/p/${projectId}/${encodeURI(entry)}?r=${reloadToken}`);
+	const src = $derived(`${origin}/p/${projectId}/${encodeURI(srcFile)}?r=${reloadToken}.${localReload}`);
 	const byId = $derived(new Map((map?.elements ?? []).map((e) => [e.id, e])));
 
 	function post(msg: ToBridge) {
@@ -86,6 +177,7 @@
 				const f = fileFromPath(msg.path, projectId);
 				if (!f) return;
 				file = f;
+				onFile?.(f);
 				post({ type: 'setMode', mode });
 				const saved = scrollByFile[f];
 				if (saved) post({ type: 'restoreScroll', ...saved });
@@ -135,6 +227,12 @@
 			case 'pageError':
 				onEvent?.(`Page error: ${msg.message}`, 'error');
 				break;
+			case 'stylesReloaded': {
+				const waiters = styleWaiters;
+				styleWaiters = [];
+				for (const w of waiters) w(msg.matched, msg.ms);
+				break;
+			}
 		}
 	}
 
@@ -153,6 +251,7 @@
 					: `No change to ${id}`
 			);
 			map = { ...map, hash: out.hash };
+			if (out.changed) onEdited?.(file);
 		} catch (e) {
 			onEvent?.(`Edit failed: ${(e as Error).message}. Reloading the page.`, 'error');
 			// Setting src (even to the same URL) reloads the page with the unchanged source.
@@ -177,8 +276,9 @@
 
 <svelte:window onkeydown={onKey} />
 
-<div class="canvas" class:busy>
-	<div class="frame">
+<div class="canvas" class:busy class:fill={width === 'fill'} bind:this={host} style:--pad="{PAD}px">
+	<div class="slot" style:width="{view.w * view.s}px" style:height="{view.h * view.s}px">
+	<div class="frame" style:width="{view.w}px" style:height="{view.h}px" style:transform="scale({view.s})">
 		<iframe bind:this={iframe} title="Design preview" sandbox="allow-scripts" {src} onload={connect}></iframe>
 		<div class="overlay" aria-hidden="true">
 			{#each selectedEls as s (s.id)}
@@ -193,19 +293,30 @@
 			{/if}
 		</div>
 	</div>
+	</div>
 </div>
 
 <style>
 	.canvas {
 		flex: 1;
 		min-height: 0;
+		min-width: 0;
 		display: flex;
+		justify-content: center;
 		background: var(--canvas);
-		padding: 16px;
+		padding: var(--pad);
+		overflow: auto;
+		box-sizing: border-box;
+	}
+	.slot {
+		position: relative;
+		flex: none;
 	}
 	.frame {
-		position: relative;
-		flex: 1;
+		position: absolute;
+		top: 0;
+		left: 0;
+		transform-origin: 0 0;
 		border-radius: var(--r-md);
 		overflow: hidden;
 		background: #fff;

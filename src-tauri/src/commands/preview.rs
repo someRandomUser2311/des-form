@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use kiln_core::KilnError;
 use kiln_preview::{AssetMode, FileMap, TextEditOutcome};
@@ -6,7 +7,10 @@ use serde::Serialize;
 use specta::Type;
 use tauri::State;
 
+use kiln_store::RevisionSource;
+
 use crate::preview::{self, PreviewState};
+use crate::projects_rt::ProjectsRuntime;
 use crate::state::{AppState, db_err};
 
 #[derive(Debug, Clone, Serialize, Type)]
@@ -93,11 +97,14 @@ pub fn preview_element_map(
     kiln_preview::element_map(&root_of(&state, &project_id)?, &file).map_err(to_err)
 }
 
-/// Write an inline text edit back to the source file.
+/// Write an inline text edit back to the source file and record it as a revision.
 #[tauri::command]
 #[specta::specta]
+#[allow(clippy::too_many_arguments)]
 pub fn preview_edit_text(
     state: State<'_, PreviewState>,
+    app: State<'_, AppState>,
+    rt: State<'_, Arc<ProjectsRuntime>>,
     project_id: String,
     file: String,
     element_id: String,
@@ -105,9 +112,34 @@ pub fn preview_edit_text(
     base_hash: String,
 ) -> Result<TextEditOutcome, KilnError> {
     let root = root_of(&state, &project_id)?;
-    let out =
-        kiln_preview::edit_text(&root, &file, &element_id, &text, &base_hash).map_err(to_err)?;
+    let lock = app.workspace.project_lock(&project_id);
+    let out = {
+        let _guard = lock.lock().unwrap_or_else(|p| p.into_inner());
+        kiln_preview::edit_text(&root, &file, &element_id, &text, &base_hash).map_err(to_err)?
+    };
     tracing::info!(%file, %element_id, changed = out.changed, replaced = ?out.replaced, "text edit");
+    if out.changed {
+        let path = root.join(&file);
+        let hash = std::fs::read(&path)
+            .ok()
+            .map(|b| kiln_projects::hash_bytes(&b));
+        rt.note_written(&[kiln_projects::Written { path, hash }]);
+        // Projects opened from the debug page aren't in the database; nothing to record.
+        if app
+            .store()
+            .find_project(&project_id)
+            .ok()
+            .flatten()
+            .is_some()
+        {
+            rt.flush(&project_id);
+            rt.snapshot_now(
+                &project_id,
+                RevisionSource::Manual,
+                &format!("Edited text in {file}"),
+            );
+        }
+    }
     Ok(out)
 }
 

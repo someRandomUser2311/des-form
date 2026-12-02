@@ -3,7 +3,7 @@
 use rusqlite_migration::{M, Migrations};
 
 pub(crate) fn migrations() -> Migrations<'static> {
-    Migrations::new(vec![M::up(V1)])
+    Migrations::new(vec![M::up(V1), M::up(V2)])
 }
 
 /// v1 (M2): settings, providers, models, usage log.
@@ -80,4 +80,60 @@ CREATE TABLE usage_log (
 CREATE INDEX usage_log_at ON usage_log (at);
 CREATE INDEX usage_log_chat ON usage_log (chat_id, at);
 CREATE INDEX usage_log_project ON usage_log (project_id, at);
+"#;
+
+/// v2 (M3): projects, chats, revisions. File contents live in the blob store
+/// (app data `blobs/`); a revision lists every file of the project at that point.
+const V2: &str = r#"
+CREATE TABLE projects (
+    id               TEXT PRIMARY KEY,
+    name             TEXT NOT NULL,
+    kind             TEXT NOT NULL CHECK (kind IN ('prototype', 'landing', 'dashboard', 'deck', 'mobile')),
+    design_system_id TEXT,
+    model_id         TEXT,
+    root             TEXT NOT NULL,          -- absolute path of the project folder
+    entry            TEXT NOT NULL DEFAULT 'index.html',
+    brief            TEXT,
+    head_revision_id TEXT,                   -- current revision (undo/redo move it)
+    created_at       INTEGER NOT NULL,
+    updated_at       INTEGER NOT NULL,       -- last edit
+    opened_at        INTEGER,
+    trashed_at       INTEGER                 -- moved to the system Trash; restorable by re-importing
+);
+CREATE INDEX projects_updated ON projects (updated_at);
+
+CREATE TABLE chats (
+    id         TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL REFERENCES projects (id) ON DELETE CASCADE,
+    title      TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+CREATE INDEX chats_project ON chats (project_id, updated_at);
+
+CREATE TABLE revisions (
+    id            TEXT PRIMARY KEY,
+    project_id    TEXT NOT NULL REFERENCES projects (id) ON DELETE CASCADE,
+    parent_id     TEXT REFERENCES revisions (id),
+    seq           INTEGER NOT NULL,          -- 1, 2, 3… per project
+    source        TEXT NOT NULL CHECK (source IN ('create', 'import', 'manual', 'code', 'agent', 'external', 'restore')),
+    label         TEXT NOT NULL,
+    checkpoint    TEXT,                      -- name, for named checkpoints
+    run_id        TEXT,
+    files_added   INTEGER NOT NULL DEFAULT 0,
+    files_changed INTEGER NOT NULL DEFAULT 0,
+    files_removed INTEGER NOT NULL DEFAULT 0,
+    paths         TEXT NOT NULL DEFAULT '[]', -- JSON: changed paths (first 50)
+    created_at    INTEGER NOT NULL,
+    UNIQUE (project_id, seq)
+);
+CREATE INDEX revisions_parent ON revisions (parent_id);
+
+CREATE TABLE revision_files (
+    revision_id TEXT NOT NULL REFERENCES revisions (id) ON DELETE CASCADE,
+    path        TEXT NOT NULL,               -- relative, '/'-separated
+    hash        TEXT NOT NULL,               -- BLAKE3 hex of the content
+    size        INTEGER NOT NULL,
+    PRIMARY KEY (revision_id, path)
+) WITHOUT ROWID;
 "#;

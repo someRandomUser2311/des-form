@@ -1,6 +1,6 @@
 //! Content types for the file types a static design project uses.
 
-pub(crate) fn content_type(rel: &str) -> &'static str {
+pub fn content_type(rel: &str) -> &'static str {
     let ext = rel
         .rsplit_once('.')
         .map(|(_, e)| e.to_ascii_lowercase())

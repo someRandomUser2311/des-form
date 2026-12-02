@@ -1,0 +1,52 @@
+/* Editorial — design tokens. Use these custom properties instead of raw values. */
+:root {
+	/* Color */
+	--color-bg: #f6f0e6;
+	--color-surface: #fffaf2;
+	--color-surface-2: #efe6d7;
+	--color-text: #1f1b16;
+	--color-muted: #6b6255;
+	--color-border: #e0d4c0;
+	--color-accent: #b4532a;
+	--color-accent-contrast: #fffaf2;
+	--color-accent-soft: #ecdfcb;
+	--color-success: #3f7a4e;
+	--color-warning: #a86a12;
+	--color-danger: #a8362a;
+
+	/* Type */
+	--font-display: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+	--font-body: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+	--font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+	--display-weight: 400;
+	--display-tracking: -0.015em;
+	--text-xs: 0.75rem;
+	--text-sm: 0.875rem;
+	--text-base: 1rem;
+	--text-lg: 1.125rem;
+	--text-xl: 1.375rem;
+	--text-2xl: 1.875rem;
+	--text-3xl: 2.75rem;
+	--text-4xl: 4rem;
+	--leading-tight: 1.05;
+	--leading-body: 1.6;
+
+	/* Space (4px grid) */
+	--space-1: 4px;
+	--space-2: 8px;
+	--space-3: 12px;
+	--space-4: 16px;
+	--space-5: 24px;
+	--space-6: 32px;
+	--space-7: 48px;
+	--space-8: 64px;
+	--space-9: 96px;
+
+	/* Shape and depth */
+	--radius-sm: 6px;
+	--radius-md: 14px;
+	--radius-lg: 22px;
+	--radius-pill: 999px;
+	--shadow-sm: 0 1px 2px rgb(31 27 22 / 0.06);
+	--shadow-md: 0 10px 30px -12px rgb(31 27 22 / 0.18);
+}

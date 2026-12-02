@@ -125,7 +125,11 @@
 
 	onMount(async () => {
 		const dev = await commands.devStartup();
-		if (dev?.selftest) await run(dev.selftest.replace(/\/$/, ''));
+		if (dev?.selftest?.startsWith('projects:')) {
+			const { runProjectsSelftest } = await import('#lib/dev/projectsSelftest.ts');
+			const ok = await runProjectsSelftest(dev.selftest.slice('projects:'.length), log);
+			void commands.devLog(`SELFTEST ${ok ? 'PASS' : 'FAIL'}`);
+		} else if (dev?.selftest) await run(dev.selftest.replace(/\/$/, ''));
 		else log(false, 'KILN_DEV_SELFTEST is not set');
 	});
 </script>

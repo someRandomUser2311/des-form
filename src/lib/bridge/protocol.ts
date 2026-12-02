@@ -28,7 +28,9 @@ export type ToBridge =
 	| { type: 'select'; ids: string[] }
 	| { type: 'beginEdit'; id: string }
 	| { type: 'endEdit'; id: string; revertTo?: string }
-	| { type: 'restoreScroll'; x: number; y: number };
+	| { type: 'restoreScroll'; x: number; y: number }
+	/** Re-fetch the stylesheets loaded from these project-relative paths. */
+	| { type: 'reloadStyles'; files: string[] };
 
 /** Bridge → parent */
 export type FromBridge =
@@ -40,7 +42,9 @@ export type FromBridge =
 	| { type: 'scroll'; x: number; y: number }
 	| { type: 'textCommitted'; id: string; text: string }
 	| { type: 'editCancelled'; id: string }
-	| { type: 'pageError'; message: string };
+	| { type: 'pageError'; message: string }
+	/** Answer to reloadStyles: how many <link>s were swapped (0 = reload the page). */
+	| { type: 'stylesReloaded'; matched: number; ms: number };
 
 const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const str = (v: unknown, max = 256): v is string => typeof v === 'string' && v.length <= max;
@@ -85,6 +89,8 @@ export function parseFromBridge(data: unknown): FromBridge | null {
 			return idOrNull(m.id) && m.id !== null && str(m.text, 20_000) ? (m as FromBridge) : null;
 		case 'pageError':
 			return str(m.message, 4096) ? (m as FromBridge) : null;
+		case 'stylesReloaded':
+			return num(m.matched) && m.matched >= 0 && num(m.ms) ? (m as FromBridge) : null;
 		default:
 			return null;
 	}

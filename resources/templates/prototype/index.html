@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>{{title}}</title>
+	<link rel="stylesheet" href="tokens.css">
+	<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+	<header class="app-bar">
+		<a class="logo" href="#">{{title}}</a>
+		<nav class="tabs">
+			<a class="active" href="#">Settings</a>
+			<a href="#">Team</a>
+			<a href="#">Billing</a>
+		</nav>
+		<span class="avatar" aria-hidden="true">A</span>
+	</header>
+
+	<main class="page">
+		<h1>Settings</h1>
+		<p class="lead">Manage your profile and how we contact you.</p>
+
+		<section class="card">
+			<h2>Profile</h2>
+			<div class="grid">
+				<label class="field"><span>Full name</span><input type="text" value="Alex Morgan"></label>
+				<label class="field"><span>Email</span><input type="email" value="alex@example.com"></label>
+			</div>
+			<label class="field"><span>Bio</span><textarea rows="3">Designer who likes tidy spreadsheets.</textarea></label>
+		</section>
+
+		<section class="card">
+			<h2>Notifications</h2>
+			<label class="toggle-row"><span><b>Product updates</b><small>New features and improvements</small></span><input type="checkbox" checked></label>
+			<label class="toggle-row"><span><b>Weekly summary</b><small>A short digest every Monday</small></span><input type="checkbox"></label>
+		</section>
+
+		<section class="card danger">
+			<h2>Delete account</h2>
+			<p class="hint">This removes your data permanently.</p>
+			<button class="button button-danger" type="button">Delete account</button>
+		</section>
+
+		<div class="actions">
+			<button class="button button-secondary" type="button">Cancel</button>
+			<button class="button button-primary" type="button">Save changes</button>
+		</div>
+	</main>
+</body>
+</html>

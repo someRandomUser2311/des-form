@@ -6,8 +6,8 @@ import type { Page } from '@playwright/test';
  * like the real IPC does. The real commands are covered by Rust tests and the
  * native self-test (`/dev/selftest`).
  */
-export async function installFakeBackend(page: Page, opts: { onboarded?: boolean } = {}) {
-	await page.addInitScript((onboarded: boolean) => {
+export async function installFakeBackend(page: Page, opts: { onboarded?: boolean; seedProjects?: boolean } = {}) {
+	await page.addInitScript(({ onboarded, seedProjects }: { onboarded: boolean; seedProjects: boolean }) => {
 		type Row = Record<string, unknown>;
 		const callbacks = new Map<number, (m: unknown) => void>();
 		let nextCb = 1;
@@ -19,7 +19,12 @@ export async function installFakeBackend(page: Page, opts: { onboarded?: boolean
 			keys: new Map<string, string>(),
 			settings: { defaultModelId: null as string | null, onboarded, keychain: true },
 			cancelled: new Set<string>(),
-			calls: [] as { cmd: string; args: Row }[]
+			calls: [] as { cmd: string; args: Row }[],
+			projects: [] as Row[],
+			/** Per project: revisions (full file maps), HEAD index and the current files. */
+			repos: {} as Record<string, { revs: { label: string; files: Record<string, string>; at: number }[]; head: number; files: Record<string, string> }>,
+			defaultDs: 'editorial',
+			seeded: false
 		};
 		// Survive full page loads within a test (sessionStorage is per tab).
 		const saved = sessionStorage.getItem('kiln-fake');
@@ -33,6 +38,82 @@ export async function installFakeBackend(page: Page, opts: { onboarded?: boolean
 		let seq = state.providers.length + state.models.length + 100;
 		const id = () => `id${seq++}`;
 		const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+		// ---- projects -------------------------------------------------------
+		const DS = [
+			{ id: 'editorial', name: 'Editorial', description: 'Warm paper, serif display', mode: 'light', swatches: { bg: '#f7f1e6', surface: '#fffaf1', text: '#2a2118', muted: '#6b5e4f', accent: '#b4532a', soft: '#e6d8bf' }, fonts: { display: 'Instrument Serif', body: 'Inter' }, radius: '6px' },
+			{ id: 'mono', name: 'Mono', description: 'Dark, technical', mode: 'dark', swatches: { bg: '#0f1115', surface: '#161a20', text: '#e5e7eb', muted: '#9ca3af', accent: '#22d3ee', soft: '#1f2937' }, fonts: { display: 'Inter', body: 'Inter' }, radius: '4px' },
+			{ id: 'paper', name: 'Paper', description: 'Light and calm', mode: 'light', swatches: { bg: '#fbfbf8', surface: '#ffffff', text: '#1f2a1f', muted: '#5f6b5f', accent: '#1f9d55', soft: '#dcfce7' }, fonts: { display: 'Inter', body: 'Inter' }, radius: '10px' }
+		];
+		const hash = (t: string) => {
+			let h = 0x811c9dc5;
+			for (let i = 0; i < t.length; i++) h = Math.imul(h ^ t.charCodeAt(i), 16777619) >>> 0;
+			return h.toString(16).padStart(8, '0').repeat(8);
+		};
+		const kindOf = (p: string) => (p.endsWith('.html') ? 'html' : p.endsWith('.css') ? 'css' : p.endsWith('.js') ? 'js' : 'text');
+		const slug = (n: string) => n.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'project';
+		const titleOf = (brief: string | null | undefined, kind: string) =>
+			(brief ?? '').split(/[.:,\n]/)[0].trim().replace(/^(a|an|the) /i, '').split(/\s+/).slice(0, 6).join(' ').replace(/^./, (c) => c.toUpperCase()) ||
+			`Untitled ${kind}`;
+		const info = (p: Row) => ({ project: structuredClone(p), missing: false, folder: `~/Documents/Kiln Projects/${slug(p.name as string)}` });
+		const proj = (pid: unknown) => {
+			const p = state.projects.find((x) => x.id === pid && !x.trashedAt);
+			if (!p) throw { kind: 'notFound', message: `project ${pid}` };
+			return p;
+		};
+		const historyOf = (pid: string) => {
+			const r = state.repos[pid];
+			const head = r.revs[r.head];
+			return {
+				head: { id: `${pid}-r${r.head}`, projectId: pid, parentId: null, seq: r.head + 1, source: 'manual', label: head.label, checkpoint: null, runId: null, filesAdded: 0, filesChanged: 1, filesRemoved: 0, paths: [], createdAt: head.at },
+				canUndo: r.head > 0,
+				canRedo: r.head < r.revs.length - 1,
+				undoLabel: r.head > 0 ? head.label : null,
+				redoLabel: r.head < r.revs.length - 1 ? r.revs[r.head + 1].label : null,
+				revisions: r.revs.length
+			};
+		};
+		const filesOf = (pid: string) =>
+			Object.keys(state.repos[pid].files)
+				.sort((a, b) => (kindOf(a) === kindOf(b) ? a.localeCompare(b) : kindOf(a) === 'html' ? -1 : kindOf(b) === 'html' ? 1 : a.localeCompare(b)))
+				.map((path) => ({ path, size: state.repos[pid].files[path].length, kind: kindOf(path) }));
+		function newProject(input: Row, at = now()) {
+			const kind = (input.kind as string) ?? 'prototype';
+			const p: Row = {
+				id: id(), name: (input.name as string) || titleOf(input.brief as string, kind), kind, designSystemId: input.designSystemId ?? state.defaultDs,
+				modelId: null, root: '/fake', entry: 'index.html', brief: input.brief ?? null, headRevisionId: null, createdAt: at, updatedAt: at, openedAt: null, trashedAt: null
+			};
+			const files = {
+				'index.html': `<!doctype html>\n<html>\n<head><link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="styles.css"></head>\n<body>\n  <h1>${p.name}</h1>\n</body>\n</html>\n`,
+				'styles.css': 'body {\n  margin: 0;\n  color: var(--color-text);\n}\n',
+				'tokens.css': ':root {\n  --color-text: #222;\n}\n'
+			};
+			state.projects.unshift(p);
+			state.repos[p.id as string] = { revs: [{ label: `Created from the ${kind} template`, files: { ...files }, at }], head: 0, files };
+			return p;
+		}
+		if (seedProjects && !state.seeded) {
+			state.seeded = true;
+			const day = 86_400_000;
+			newProject({ name: 'Fieldnote landing', kind: 'landing', designSystemId: 'editorial' }, now() - 2 * day);
+			newProject({ name: 'Ops dashboard', kind: 'dashboard', designSystemId: 'mono' }, now() - day);
+			newProject({ name: 'Board deck', kind: 'deck', designSystemId: 'paper' }, now() - 3 * day);
+		}
+		const restore = (pid: string, to: number) => {
+			const r = state.repos[pid];
+			const before = r.files;
+			r.head = to;
+			r.files = { ...r.revs[to].files };
+			const changed = [...new Set([...Object.keys(before), ...Object.keys(r.files)])].filter((k) => before[k] !== r.files[k]);
+			return { history: historyOf(pid), changed };
+		};
+
+		/** Tauri event listeners registered through plugin:event|listen. */
+		const listeners: { event: string; handler: number; id: number }[] = [];
+		function emit(event: string, payload: unknown) {
+			for (const l of listeners) if (l.event === event) callbacks.get(l.handler)?.({ event, id: l.id, payload });
+		}
+		const historyTimers: Record<string, ReturnType<typeof setTimeout>> = {};
 
 		function send(ch: { id: number }, message: unknown, index: number) {
 			callbacks.get(ch.id)?.({ index, message });
@@ -110,7 +191,91 @@ export async function installFakeBackend(page: Page, opts: { onboarded?: boolean
 			},
 			delete_model: (a) => ((state.models = state.models.filter((m) => m.id !== a.id)), null),
 			refresh_models: (a) => structuredClone(state.models.filter((m) => m.providerId === a.providerId)),
-			chat_cancel: (a) => (state.cancelled.add(a.requestId as string), true)
+			chat_cancel: (a) => (state.cancelled.add(a.requestId as string), true),
+
+			preview_origin: () => 'http://127.0.0.1:4310',
+			list_projects: () => state.projects.filter((p) => !p.trashedAt).map(info),
+			get_project: (a) => info(proj(a.id)),
+			list_design_systems: () => ({ items: structuredClone(DS), defaultId: state.defaultDs }),
+			set_default_design_system: (a) => ((state.defaultDs = a.id as string), null),
+			create_project: (a) => info(newProject(a.input as Row)),
+			rename_project: (a) => {
+				const p = proj(a.id);
+				p.name = a.name;
+				return info(p);
+			},
+			duplicate_project: (a) => {
+				const src = proj(a.id);
+				const p = newProject({ name: `${src.name} copy`, kind: src.kind, designSystemId: src.designSystemId });
+				state.repos[p.id as string].files = { ...state.repos[src.id as string].files };
+				return info(p);
+			},
+			trash_project: (a) => ((proj(a.id).trashedAt = now()), null),
+			reveal_project: () => null,
+			reveal_path: () => null,
+			open_project: (a) => {
+				const p = proj(a.id);
+				p.openedAt = now();
+				return {
+					info: info(p),
+					files: filesOf(p.id as string),
+					history: historyOf(p.id as string),
+					chat: { id: `chat-${p.id}`, projectId: p.id, title: 'Chat', createdAt: now(), updatedAt: now() },
+					designSystem: structuredClone(DS.find((d) => d.id === p.designSystemId) ?? null)
+				};
+			},
+			close_project: () => null,
+			project_files: (a) => filesOf(proj(a.id).id as string),
+			read_project_file: (a) => {
+				const text = state.repos[proj(a.id).id as string].files[a.path as string];
+				if (text === undefined) throw { kind: 'notFound', message: `${a.path}` };
+				return { path: a.path, text, hash: hash(text) };
+			},
+			write_project_file: (a) => {
+				const pid = proj(a.id).id as string;
+				const r = state.repos[pid];
+				const cur = r.files[a.path as string];
+				if (a.baseHash !== null && (cur === undefined || hash(cur) !== a.baseHash)) throw { kind: 'conflict', message: `${a.path} changed on disk` };
+				r.files[a.path as string] = a.text as string;
+				// Saves in a burst become one revision, like the real backend.
+				const label = `Edited ${a.path}`;
+				const head = r.revs[r.head];
+				if (r.head > 0 && head.label === label && now() - head.at < 1200 && r.head === r.revs.length - 1) {
+					head.files = { ...r.files };
+					head.at = now();
+				} else {
+					r.revs = r.revs.slice(0, r.head + 1);
+					r.revs.push({ label, files: { ...r.files }, at: now() });
+					r.head = r.revs.length - 1;
+				}
+				// The real backend records the revision after a pause and announces it.
+				clearTimeout(historyTimers[pid]);
+				historyTimers[pid] = setTimeout(() => emit('project-history-changed', { projectId: pid, history: historyOf(pid) }), 300);
+				return { path: a.path, hash: hash(a.text as string) };
+			},
+			project_history: (a) => historyOf(proj(a.id).id as string),
+			undo_project: (a) => {
+				const pid = proj(a.id).id as string;
+				return restore(pid, Math.max(0, state.repos[pid].head - 1));
+			},
+			redo_project: (a) => {
+				const pid = proj(a.id).id as string;
+				return restore(pid, Math.min(state.repos[pid].revs.length - 1, state.repos[pid].head + 1));
+			},
+			export_project_html: (a) => ({ path: a.path, files: 2, bytes: 8_400, warnings: [] }),
+			export_project_zip: (a) => ({ path: a.path, files: Object.keys(state.repos[proj(a.id).id as string].files).length, bytes: 8_500, warnings: [] }),
+			'plugin:dialog|save': (a) => `/Users/test/Desktop/${((a.options as Row)?.defaultPath as string) ?? 'export'}`,
+			'plugin:dialog|open': () => null,
+			'plugin:event|listen': (a) => {
+				const l = { event: a.event as string, handler: a.handler as number, id: nextCb++ };
+				listeners.push(l);
+				return l.id;
+			},
+			'plugin:event|unlisten': (a) => {
+				const i = listeners.findIndex((l) => l.id === a.eventId);
+				if (i >= 0) listeners.splice(i, 1);
+				return null;
+			}
 		};
 
 		const asyncHandlers: Record<string, (a: Row) => Promise<unknown>> = {
@@ -167,6 +332,7 @@ export async function installFakeBackend(page: Page, opts: { onboarded?: boolean
 		};
 
 		(window as unknown as { isTauri: boolean }).isTauri = true;
+		(window as unknown as { __TAURI_EVENT_PLUGIN_INTERNALS__: unknown }).__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };
 		(window as unknown as { __TAURI_INTERNALS__: unknown }).__TAURI_INTERNALS__ = {
 			metadata: { currentWindow: { label: 'main' }, currentWebview: { windowLabel: 'main', label: 'main' } },
 			transformCallback(cb: (m: unknown) => void) {
@@ -189,5 +355,5 @@ export async function installFakeBackend(page: Page, opts: { onboarded?: boolean
 				throw { kind: 'internal', message: `fake backend: no command ${cmd}` };
 			}
 		};
-	}, opts.onboarded ?? false);
+	}, { onboarded: opts.onboarded ?? false, seedProjects: opts.seedProjects ?? false });
 }

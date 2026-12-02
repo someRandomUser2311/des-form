@@ -311,3 +311,16 @@ svg.lucide-icon { width: 16px; height: 16px; stroke-width: 1.75; flex: none; }
 .nav a.active-route { background: var(--surface); color: var(--text); box-shadow: var(--shadow-sm); font-weight: 550; }
 body { overflow: hidden; user-select: none; -webkit-user-select: none; }
 input, textarea, [contenteditable], .code, .selectable { user-select: text; -webkit-user-select: text; }
+
+/* ---- syntax colours (code view) ---- */
+:root {
+  --syn-keyword: #8b3fbf; --syn-tag: #b4532a; --syn-attr: #2f6fb0; --syn-string: #2b7a4b; --syn-number: #b7791f; --syn-fn: #3d5afe;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --syn-keyword: #c792ea; --syn-tag: #f0a46c; --syn-attr: #82aaff; --syn-string: #a5d6a7; --syn-number: #f2c46d; --syn-fn: #8fa5ff;
+  }
+}
+:root[data-theme="dark"] {
+  --syn-keyword: #c792ea; --syn-tag: #f0a46c; --syn-attr: #82aaff; --syn-string: #a5d6a7; --syn-number: #f2c46d; --syn-fn: #8fa5ff;
+}

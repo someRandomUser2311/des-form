@@ -37,13 +37,31 @@ cargo run -p mockllm -- --port 4320
 KILN_DEV_SELFTEST=http://127.0.0.1:4320 KILN_DEV_SECRETS=memory npm run tauri dev   # runs /dev/selftest, logs "SELFTEST PASS"
 ```
 
+### Projects (M3)
+
+A project is a plain folder under `~/Documents/Kiln Projects/<slug>/` (change it with the `projects.dir` setting). Kiln adds only `.kiln/project.json`, which holds the project's id so a moved folder can be imported again and relinked. Home creates a project from a bundled template (prototype, landing page, dashboard, slide deck, mobile) styled by a design system (Editorial, Mono, Paper); Projects lists, renames, duplicates, imports and trashes them.
+
+- **History:** every change is a revision: create, code-view saves (grouped after a 1.2 s pause), preview text edits, edits made outside Kiln (the folder is watched), undo/redo. Revisions are full manifests of content-addressed, zstd-compressed blobs in the app data folder, so undo/redo (⌘Z / ⇧⌘Z outside the editor) rewrite the files on disk. An edit after an undo starts a branch; redo follows the newest one.
+- **Code view:** CodeMirror over the project's text files. Edits autosave 150 ms after you stop typing, guarded by the hash of the version they started from; if the file changed underneath, a banner offers the disk version or yours. CSS saves hot-swap the page's stylesheets (no reload, no lost scroll); other files reload the preview.
+- **Viewport:** Desktop 1280 / Tablet 768 / Mobile 390, a custom width or Fill; zoom Fit, 50–125 % (⌘+ / ⌘− / ⌘0).
+- **Export:** a single HTML file with stylesheets, CSS imports, scripts (ES modules too), images and fonts inlined as data URLs, or a ZIP of the folder (dot-files and `node_modules` left out).
+
+The projects self-test drives the real Studio in the app: it creates a project, edits CSS in the code view and times the preview refresh, then exercises undo/redo, an HTML edit, both exports, rename, duplicate and Trash:
+
+```bash
+KILN_DATA_DIR=/tmp/kiln-data KILN_PROJECTS_DIR=/tmp/kiln-projects KILN_DEV_SECRETS=memory \
+  KILN_DEV_SELFTEST=projects:/tmp/kiln-export npm run tauri dev   # logs "SELFTEST PASS"
+```
+
 Debug-build-only environment variables (release builds ignore them):
 
 | Variable | Effect |
 |---|---|
 | `KILN_DATA_DIR` | Use this folder for `kiln.db` and logs instead of Application Support |
+| `KILN_PROJECTS_DIR` | Create projects in this folder instead of `~/Documents/Kiln Projects` |
 | `KILN_DEV_SECRETS=memory` | Keep secrets in memory instead of the Keychain (avoids Keychain prompts after each rebuild) |
 | `KILN_DEV_SELFTEST=<url>` | Open `/dev/selftest` and run the provider self-test against mockllm at `<url>` |
+| `KILN_DEV_SELFTEST=projects:<dir>` | Run the projects self-test, writing its exports to `<dir>` |
 | `KILN_DEV_OPEN=<folder>` | Open `/dev/preview` on a folder |
 
 `/dev/chat` is a scratch chat for trying a model, with Stop.
@@ -57,7 +75,7 @@ cargo run -p preview-devserver -- tests/fixtures/spike-site   # then open http:/
 npm run e2e                                                    # Playwright, WebKit + Chromium
 ```
 
-First run of the e2e suite needs `npx playwright install webkit chromium`. The provider, onboarding and chat suites run against a fake in-page Tauri backend (`tests/e2e/fake-backend.ts`); set `KILN_SHOTS=<dir>` to save WebKit screenshots.
+First run of the e2e suite needs `npx playwright install webkit chromium`. The provider, onboarding, chat and projects suites run against a fake in-page Tauri backend (`tests/e2e/fake-backend.ts`); set `KILN_SHOTS=<dir>` to save WebKit screenshots.
 
 ## Layout
 

@@ -1,0 +1,54 @@
+/* Mono — design tokens. Use these custom properties instead of raw values. */
+:root {
+	color-scheme: dark;
+
+	/* Color */
+	--color-bg: #0f1115;
+	--color-surface: #171a21;
+	--color-surface-2: #1e222b;
+	--color-text: #e6e8ec;
+	--color-muted: #8b93a1;
+	--color-border: #2a2f3a;
+	--color-accent: #22d3ee;
+	--color-accent-contrast: #062a31;
+	--color-accent-soft: #16313a;
+	--color-success: #34d399;
+	--color-warning: #fbbf24;
+	--color-danger: #f87171;
+
+	/* Type */
+	--font-display: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+	--font-body: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+	--font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+	--display-weight: 650;
+	--display-tracking: -0.025em;
+	--text-xs: 0.75rem;
+	--text-sm: 0.8125rem;
+	--text-base: 0.9375rem;
+	--text-lg: 1.0625rem;
+	--text-xl: 1.25rem;
+	--text-2xl: 1.625rem;
+	--text-3xl: 2.25rem;
+	--text-4xl: 3.25rem;
+	--leading-tight: 1.1;
+	--leading-body: 1.55;
+
+	/* Space (4px grid) */
+	--space-1: 4px;
+	--space-2: 8px;
+	--space-3: 12px;
+	--space-4: 16px;
+	--space-5: 24px;
+	--space-6: 32px;
+	--space-7: 48px;
+	--space-8: 64px;
+	--space-9: 96px;
+
+	/* Shape and depth */
+	--radius-sm: 4px;
+	--radius-md: 6px;
+	--radius-lg: 10px;
+	--radius-pill: 999px;
+	--shadow-sm: 0 1px 0 rgb(255 255 255 / 0.04) inset;
+	--shadow-md: 0 12px 32px -12px rgb(0 0 0 / 0.6);
+}

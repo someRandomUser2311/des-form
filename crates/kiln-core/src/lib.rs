@@ -13,6 +13,9 @@ pub enum KilnError {
     NotFound(String),
     #[error("invalid input: {0}")]
     Invalid(String),
+    /// The target changed since it was read (e.g. a file edited in another app).
+    #[error("{0}")]
+    Conflict(String),
     #[error("{0}")]
     Internal(String),
 }

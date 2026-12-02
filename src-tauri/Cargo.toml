@@ -30,6 +30,10 @@ tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 specta = { version = "=2.0.0-rc.28", features = ["derive"] }
 specta-typescript = "0.0.15"
 tauri-specta = { version = "=2.0.0-rc.29", features = ["derive", "typescript"] }
+notify-debouncer-mini = "0.8.0"
+tauri-plugin-opener = "2"
+kiln-projects = { version = "0.0.1", path = "../crates/kiln-projects", features = ["specta"] }
+kiln-export = { version = "0.0.1", path = "../crates/kiln-export" }
 
 [lints]
 workspace = true

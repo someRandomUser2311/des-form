@@ -1,0 +1,30 @@
+[package]
+name = "kiln-projects"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+description = "Project folders, templates, design systems and revision history"
+
+[dependencies]
+kiln-store = { path = "../kiln-store" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+specta = { version = "=2.0.0-rc.28", features = ["derive"], optional = true }
+specta-typescript = { version = "0.0.15", optional = true }
+blake3 = "1.8"
+zstd = "0.14.5"
+include_dir = "0.7.4"
+trash = "5.4.0"
+
+[features]
+specta = ["dep:specta", "dep:specta-typescript", "kiln-store/specta"]
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+tempfile = "3.27.0"

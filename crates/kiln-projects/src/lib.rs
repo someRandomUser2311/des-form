@@ -1,0 +1,37 @@
+//! Projects on disk: templates, design systems, the blob store and revision
+//! history (snapshots, undo/redo). No Tauri dependency, so it is tested directly.
+
+mod blobs;
+mod fsx;
+mod resources;
+mod workspace;
+
+pub use blobs::{BlobStore, hash_bytes};
+pub use fsx::{is_ignored_name, safe_rel, write_atomic};
+pub use resources::{
+    DEFAULT_DESIGN_SYSTEM, DesignSystem, Fonts, Swatches, design_system, design_system_file,
+    design_systems, template_files,
+};
+pub use workspace::{
+    FileKind, FileText, HistoryMove, HistoryState, MAX_TEXT_BYTES, NewProject, ProjectFile,
+    Workspace, Written, slugify, title_from_brief,
+};
+
+#[derive(Debug, thiserror::Error)]
+pub enum ProjectError {
+    #[error("not found: {0}")]
+    NotFound(String),
+    #[error("{0}")]
+    Invalid(String),
+    /// The file changed on disk since it was read.
+    #[error("{0}")]
+    Conflict(String),
+    #[error("file error: {0}")]
+    Io(#[from] std::io::Error),
+    #[error(transparent)]
+    Store(#[from] kiln_store::StoreError),
+    #[error("bad project metadata: {0}")]
+    Json(#[from] serde_json::Error),
+}
+
+pub type Result<T, E = ProjectError> = std::result::Result<T, E>;

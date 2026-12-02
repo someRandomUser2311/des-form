@@ -3,6 +3,7 @@
 
 import { invoke as __TAURI_INVOKE, Channel } from "@tauri-apps/api/core";
 import type { InvokeOptions } from "@tauri-apps/api/core";
+import * as __TAURI_EVENT from "@tauri-apps/api/event";
 
 /** Commands */
 export const commands = {
@@ -12,7 +13,7 @@ export const commands = {
 	/**  Origin of the preview scheme on this platform (e.g. `kiln-preview://localhost`). */
 	previewOrigin: (options?: InvokeOptions) => __TAURI_INVOKE<string>("preview_origin", undefined, options),
 	previewElementMap: (projectId: string, file: string, options?: InvokeOptions) => __TAURI_INVOKE<FileMap_Serialize>("preview_element_map", { projectId, file }, options),
-	/**  Write an inline text edit back to the source file. */
+	/**  Write an inline text edit back to the source file and record it as a revision. */
 	previewEditText: (projectId: string, file: string, elementId: string, text: string, baseHash: string, options?: InvokeOptions) => __TAURI_INVOKE<TextEditOutcome_Serialize>("preview_edit_text", { projectId, file, elementId, text, baseHash }, options),
 	previewAssetMode: (options?: InvokeOptions) => __TAURI_INVOKE<AssetMode>("preview_asset_mode", undefined, options),
 	setPreviewAssetMode: (mode: AssetMode, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_preview_asset_mode", { mode }, options),
@@ -49,6 +50,48 @@ export const commands = {
 	appSettings: (options?: InvokeOptions) => __TAURI_INVOKE<AppSettings_Serialize>("app_settings", undefined, options),
 	setDefaultModel: (modelId: string | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_default_model", { modelId }, options),
 	setOnboarded: (done: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_onboarded", { done }, options),
+	listProjects: (options?: InvokeOptions) => __TAURI_INVOKE<ProjectInfo_Serialize[]>("list_projects", undefined, options),
+	getProject: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<ProjectInfo_Serialize>("get_project", { id }, options),
+	createProject: (input: NewProject_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<ProjectInfo_Serialize>("create_project", { input }, options),
+	/**  Add an existing folder (or relink a moved/trashed project). */
+	importProject: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<ProjectInfo_Serialize>("import_project", { path }, options),
+	renameProject: (id: string, name: string, options?: InvokeOptions) => __TAURI_INVOKE<ProjectInfo_Serialize>("rename_project", { id, name }, options),
+	duplicateProject: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<ProjectInfo_Serialize>("duplicate_project", { id }, options),
+	/**  Move the project folder to the system Trash. */
+	trashProject: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("trash_project", { id }, options),
+	revealProject: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("reveal_project", { id }, options),
+	/**  Show an exported file in Finder. */
+	revealPath: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("reveal_path", { path }, options),
+	/**
+	 *  Open a project in the Studio: serve it to the preview, watch its folder and
+	 *  record anything that changed while Kiln was closed.
+	 */
+	openProject: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<OpenedProject_Serialize>("open_project", { id }, options),
+	/**  The Studio closed the project: record pending edits and stop watching. */
+	closeProject: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("close_project", { id }, options),
+	projectFiles: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<ProjectFile[]>("project_files", { id }, options),
+	readProjectFile: (id: string, path: string, options?: InvokeOptions) => __TAURI_INVOKE<FileText>("read_project_file", { id, path }, options),
+	/**
+	 *  Save a file from the code view. `base_hash` guards against overwriting a
+	 *  change made elsewhere since the file was read (error kind `conflict`).
+	 *  Saves in a burst become one revision.
+	 */
+	writeProjectFile: (id: string, path: string, text: string, baseHash: string | null, options?: InvokeOptions) => __TAURI_INVOKE<SavedFile>("write_project_file", { id, path, text, baseHash }, options),
+	projectHistory: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<HistoryState_Serialize>("project_history", { id }, options),
+	undoProject: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<HistoryChange_Serialize>("undo_project", { id }, options),
+	redoProject: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<HistoryChange_Serialize>("redo_project", { id }, options),
+	listDesignSystems: (options?: InvokeOptions) => __TAURI_INVOKE<DesignSystems_Serialize>("list_design_systems", undefined, options),
+	setDefaultDesignSystem: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_default_design_system", { id }, options),
+	/**  Export the project's entry page as one self-contained HTML file. */
+	exportProjectHtml: (id: string, path: string, options?: InvokeOptions) => __TAURI_INVOKE<ExportOutcome>("export_project_html", { id, path }, options),
+	/**  Export the project folder as a ZIP. */
+	exportProjectZip: (id: string, path: string, options?: InvokeOptions) => __TAURI_INVOKE<ExportOutcome>("export_project_zip", { id, path }, options),
+};
+
+/** Events */
+export const events = {
+	projectChanged: makeEvent<ProjectChanged, ProjectChanged>("project-changed"),
+	projectHistoryChanged: makeEvent<ProjectHistoryChanged_Serialize, ProjectHistoryChanged_Deserialize>("project-history-changed"),
 };
 
 /* Types */
@@ -97,6 +140,14 @@ export type ChatResult_Serialize = {
 	completion: Completion_Serialize,
 	error: ProviderError | null,
 	usage: UsageRow_Serialize,
+};
+
+export type ChatRow = {
+	id: string,
+	projectId: string,
+	title: string,
+	createdAt: number,
+	updatedAt: number,
 };
 
 export type Check = Check_Serialize | Check_Deserialize;
@@ -150,6 +201,49 @@ export type Content_Deserialize = string | Part_Deserialize[];
 
 export type Content_Serialize = string | Part_Serialize[];
 
+/**  A design system's manifest (`manifest.json`). `DESIGN.md` and `tokens.css` sit beside it. */
+export type DesignSystem = DesignSystem_Serialize | DesignSystem_Deserialize;
+
+/**  A design system's manifest (`manifest.json`). `DESIGN.md` and `tokens.css` sit beside it. */
+export type DesignSystem_Deserialize = {
+	id: string,
+	name: string,
+	description: string,
+	/**  "light" or "dark". */
+	mode: string,
+	swatches: Swatches,
+	fonts: Fonts,
+	radius: number,
+	/**  Shipped with Kiln (read-only). */
+	builtin?: boolean,
+};
+
+/**  A design system's manifest (`manifest.json`). `DESIGN.md` and `tokens.css` sit beside it. */
+export type DesignSystem_Serialize = {
+	id: string,
+	name: string,
+	description: string,
+	/**  "light" or "dark". */
+	mode: string,
+	swatches: Swatches,
+	fonts: Fonts,
+	radius: number,
+	/**  Shipped with Kiln (read-only). */
+	builtin: boolean,
+};
+
+export type DesignSystems = DesignSystems_Serialize | DesignSystems_Deserialize;
+
+export type DesignSystems_Deserialize = {
+	items: DesignSystem_Deserialize[],
+	defaultId: string,
+};
+
+export type DesignSystems_Serialize = {
+	items: DesignSystem_Serialize[],
+	defaultId: string,
+};
+
 export type DevStartup = DevStartup_Serialize | DevStartup_Deserialize;
 
 export type DevStartup_Deserialize = {
@@ -196,6 +290,15 @@ export type ElementInfo_Serialize = {
 	confident: boolean,
 };
 
+export type ExportOutcome = {
+	path: string,
+	files: number,
+	bytes: number,
+	warnings: string[],
+};
+
+export type FileKind = "html" | "css" | "js" | "json" | "svg" | "markdown" | "text" | "image" | "font" | "other";
+
 export type FileMap = FileMap_Serialize | FileMap_Deserialize;
 
 export type FileMap_Deserialize = {
@@ -208,6 +311,18 @@ export type FileMap_Serialize = {
 	file: string,
 	hash: string,
 	elements: ElementInfo_Serialize[],
+};
+
+export type FileText = {
+	path: string,
+	text: string,
+	/**  BLAKE3 hex of the bytes on disk; send back as `base_hash` when saving. */
+	hash: string,
+};
+
+export type Fonts = {
+	display: string,
+	body: string,
 };
 
 export type FunctionCall = {
@@ -258,6 +373,47 @@ export type HeaderRow_Serialize = {
 	value?: string,
 };
 
+export type HistoryChange = HistoryChange_Serialize | HistoryChange_Deserialize;
+
+export type HistoryChange_Deserialize = {
+	history: HistoryState_Deserialize,
+	/**  Relative paths whose content changed on disk. */
+	changed: string[],
+};
+
+export type HistoryChange_Serialize = {
+	history: HistoryState_Serialize,
+	/**  Relative paths whose content changed on disk. */
+	changed: string[],
+};
+
+/**  Undo/redo state for the Studio toolbar. */
+export type HistoryState = HistoryState_Serialize | HistoryState_Deserialize;
+
+/**  Undo/redo state for the Studio toolbar. */
+export type HistoryState_Deserialize = {
+	head?: RevisionRow_Deserialize | null,
+	canUndo: boolean,
+	canRedo: boolean,
+	/**  Label of the revision undo would take back. */
+	undoLabel?: string | null,
+	/**  Label of the revision redo would bring back. */
+	redoLabel?: string | null,
+	revisions: number,
+};
+
+/**  Undo/redo state for the Studio toolbar. */
+export type HistoryState_Serialize = {
+	head: RevisionRow_Serialize | null,
+	canUndo: boolean,
+	canRedo: boolean,
+	/**  Label of the revision undo would take back. */
+	undoLabel: string | null,
+	/**  Label of the revision redo would bring back. */
+	redoLabel: string | null,
+	revisions: number,
+};
+
 export type ImageUrl = ImageUrl_Serialize | ImageUrl_Deserialize;
 
 export type ImageUrl_Deserialize = {
@@ -273,7 +429,9 @@ export type ImageUrl_Serialize = {
 };
 
 /**  Errors surfaced to the UI. Messages must never contain secrets (API keys, auth headers). */
-export type KilnError = { kind: "notFound"; message: string } | { kind: "invalid"; message: string } | { kind: "internal"; message: string };
+export type KilnError = { kind: "notFound"; message: string } | { kind: "invalid"; message: string } | 
+/**  The target changed since it was read (e.g. a file edited in another app). */
+{ kind: "conflict"; message: string } | { kind: "internal"; message: string };
 
 export type Message = Message_Serialize | Message_Deserialize;
 
@@ -374,6 +532,27 @@ export type ModelSource =
 /**  An Azure deployment name. */
 "deployment";
 
+/**  What the UI asks for when creating a project. */
+export type NewProject = NewProject_Serialize | NewProject_Deserialize;
+
+/**  What the UI asks for when creating a project. */
+export type NewProject_Deserialize = {
+	/**  Defaults to a title derived from the brief. */
+	name?: string | null,
+	kind: ProjectKind,
+	designSystemId?: string | null,
+	brief?: string | null,
+};
+
+/**  What the UI asks for when creating a project. */
+export type NewProject_Serialize = {
+	/**  Defaults to a title derived from the brief. */
+	name: string | null,
+	kind: ProjectKind,
+	designSystemId: string | null,
+	brief: string | null,
+};
+
 export type OpenedFolder = OpenedFolder_Serialize | OpenedFolder_Deserialize;
 
 export type OpenedFolder_Deserialize = {
@@ -392,11 +571,118 @@ export type OpenedFolder_Serialize = {
 	entry: string | null,
 };
 
+export type OpenedProject = OpenedProject_Serialize | OpenedProject_Deserialize;
+
+export type OpenedProject_Deserialize = {
+	info: ProjectInfo_Deserialize,
+	files: ProjectFile[],
+	history: HistoryState_Deserialize,
+	chat: ChatRow,
+	designSystem?: DesignSystem_Deserialize | null,
+};
+
+export type OpenedProject_Serialize = {
+	info: ProjectInfo_Serialize,
+	files: ProjectFile[],
+	history: HistoryState_Serialize,
+	chat: ChatRow,
+	designSystem: DesignSystem_Serialize | null,
+};
+
 export type Part = Part_Serialize | Part_Deserialize;
 
 export type Part_Deserialize = { type: "text"; text: string } | { type: "image_url"; image_url: ImageUrl_Deserialize };
 
 export type Part_Serialize = { type: "text"; text: string } | { type: "image_url"; image_url: ImageUrl_Serialize };
+
+/**  Files in an open project changed outside Kiln. */
+export type ProjectChanged = {
+	projectId: string,
+	/**  Relative paths; empty means "anything may have changed". */
+	paths: string[],
+};
+
+export type ProjectFile = {
+	path: string,
+	size: number,
+	kind: FileKind,
+};
+
+/**  A project's undo/redo state changed in the background (a revision was recorded). */
+export type ProjectHistoryChanged = ProjectHistoryChanged_Serialize | ProjectHistoryChanged_Deserialize;
+
+/**  A project's undo/redo state changed in the background (a revision was recorded). */
+export type ProjectHistoryChanged_Deserialize = {
+	projectId: string,
+	history: HistoryState_Deserialize,
+};
+
+/**  A project's undo/redo state changed in the background (a revision was recorded). */
+export type ProjectHistoryChanged_Serialize = {
+	projectId: string,
+	history: HistoryState_Serialize,
+};
+
+export type ProjectInfo = ProjectInfo_Serialize | ProjectInfo_Deserialize;
+
+export type ProjectInfo_Deserialize = {
+	project: ProjectRow_Deserialize,
+	/**  The folder is gone (moved or deleted outside Kiln). */
+	missing: boolean,
+	/**  The folder, with the home directory shortened to `~`. */
+	folder: string,
+};
+
+export type ProjectInfo_Serialize = {
+	project: ProjectRow_Serialize,
+	/**  The folder is gone (moved or deleted outside Kiln). */
+	missing: boolean,
+	/**  The folder, with the home directory shortened to `~`. */
+	folder: string,
+};
+
+/**  What kind of design a project is. Picks the starter template. */
+export type ProjectKind = "prototype" | "landing" | "dashboard" | "deck" | "mobile";
+
+export type ProjectRow = ProjectRow_Serialize | ProjectRow_Deserialize;
+
+export type ProjectRow_Deserialize = {
+	id: string,
+	name: string,
+	kind: ProjectKind,
+	designSystemId?: string | null,
+	modelId?: string | null,
+	/**  Absolute path of the project folder. */
+	root: string,
+	/**  Page shown first, relative to the root. */
+	entry: string,
+	brief?: string | null,
+	headRevisionId?: string | null,
+	createdAt: number,
+	/**  Last edit (Unix ms). */
+	updatedAt: number,
+	openedAt?: number | null,
+	trashedAt?: number | null,
+};
+
+export type ProjectRow_Serialize = {
+	id: string,
+	name: string,
+	kind: ProjectKind,
+	designSystemId: string | null,
+	modelId: string | null,
+	/**  Absolute path of the project folder. */
+	root: string,
+	/**  Page shown first, relative to the root. */
+	entry: string,
+	brief: string | null,
+	headRevisionId: string | null,
+	createdAt: number,
+	/**  Last edit (Unix ms). */
+	updatedAt: number,
+	openedAt: number | null,
+	trashedAt: number | null,
+};
 
 /**  A failed model call. Messages never contain the API key. */
 export type ProviderError = { kind: "invalid"; message: string } | { kind: "network"; message: string } | { kind: "timeout"; message: string } | { kind: "auth"; message: string } | { kind: "rateLimited"; message: string } | { kind: "badRequest"; message: string } | { kind: "notFound"; message: string } | { kind: "server"; message: string } | { kind: "contentFilter"; message: string } | { kind: "cancelled" } | { kind: "decode"; message: string } | { kind: "privateNetworkBlocked"; message: string };
@@ -477,7 +763,68 @@ export type ProviderRow_Serialize = {
 	updatedAt: number,
 };
 
+export type RevisionRow = RevisionRow_Serialize | RevisionRow_Deserialize;
+
+export type RevisionRow_Deserialize = {
+	id: string,
+	projectId: string,
+	parentId?: string | null,
+	/**  1, 2, 3… per project. */
+	seq: number,
+	source: RevisionSource,
+	label: string,
+	checkpoint?: string | null,
+	runId?: string | null,
+	filesAdded: number,
+	filesChanged: number,
+	filesRemoved: number,
+	/**  Changed paths (at most 50). */
+	paths: string[],
+	createdAt: number,
+};
+
+export type RevisionRow_Serialize = {
+	id: string,
+	projectId: string,
+	parentId: string | null,
+	/**  1, 2, 3… per project. */
+	seq: number,
+	source: RevisionSource,
+	label: string,
+	checkpoint: string | null,
+	runId: string | null,
+	filesAdded: number,
+	filesChanged: number,
+	filesRemoved: number,
+	/**  Changed paths (at most 50). */
+	paths: string[],
+	createdAt: number,
+};
+
+/**  What made a revision. */
+export type RevisionSource = 
+/**  Project created (template or duplicate). */
+"create" | 
+/**  An existing folder was imported. */
+"import" | 
+/**  An edit in the preview (text, styles, …). */
+"manual" | 
+/**  An edit in the code view. */
+"code" | 
+/**  An agent run. */
+"agent" | 
+/**  Files changed outside Kiln. */
+"external" | 
+/**  A restored older revision. */
+"restore";
+
 export type Role = "system" | "user" | "assistant" | "tool";
+
+export type SavedFile = {
+	path: string,
+	/**  New content hash; the base for the next save. */
+	hash: string,
+};
 
 /**  Normalised streaming events, the same for every provider. */
 export type StreamEvent = StreamEvent_Serialize | StreamEvent_Deserialize;
@@ -491,6 +838,15 @@ export type StreamEvent_Deserialize =
 export type StreamEvent_Serialize = 
 /**  A failed attempt will be retried after `delay_ms`. */
 { type: "retrying"; attempt: number; delayMs: number; reason: string } | { type: "textDelta"; text: string } | { type: "reasoningDelta"; text: string } | { type: "toolCallDelta"; index: number; id: string | null; name: string | null; arguments: string } | { type: "usage"; usage: Usage_Serialize } | { type: "finish"; reason: string | null };
+
+export type Swatches = {
+	bg: string,
+	surface: string,
+	text: string,
+	muted: string,
+	accent: string,
+	soft: string,
+};
 
 export type TestOutcome = TestOutcome_Serialize | TestOutcome_Deserialize;
 
@@ -662,3 +1018,29 @@ export type Usage_Serialize = {
 	cachedTokens: number | null,
 	reasoningTokens: number | null,
 };
+
+/* Tauri Specta runtime */
+type EventEmit<T> = [T] extends [null] ? () => Promise<void> : (payload: T) => Promise<void>;
+
+type EventEmitTo<T> = [T] extends [null] ? (target: __TAURI_EVENT.EventTarget | string) => Promise<void> : (target: __TAURI_EVENT.EventTarget | string, payload: T) => Promise<void>;
+
+function makeEvent<TListen, TEmit = TListen>(name: string, serialize?: (payload: TEmit) => unknown, deserialize?: (payload: any) => TListen) {
+    const mapEvent = (cb: __TAURI_EVENT.EventCallback<TListen>) => (event: __TAURI_EVENT.Event<any>) => cb({ ...event, payload: deserialize ? deserialize(event.payload) : event.payload });
+    const mapPayload = (payload: TEmit) => serialize ? serialize(payload) : payload;
+
+    const base = {
+        listen: (cb: __TAURI_EVENT.EventCallback<TListen>) => __TAURI_EVENT.listen(name, mapEvent(cb)),
+        once: (cb: __TAURI_EVENT.EventCallback<TListen>) => __TAURI_EVENT.once(name, mapEvent(cb)),
+        emit: ((payload: TEmit) => __TAURI_EVENT.emit(name, mapPayload(payload)) as unknown) as EventEmit<TEmit>,
+        emitTo: ((to: __TAURI_EVENT.EventTarget | string, payload: TEmit) => __TAURI_EVENT.emitTo(to, name, mapPayload(payload)) as unknown) as EventEmitTo<TEmit>
+    };
+
+    const fn = (target: import("@tauri-apps/api/webview").Webview | import("@tauri-apps/api/window").Window) => ({
+        listen: (cb: __TAURI_EVENT.EventCallback<TListen>) => target.listen(name, mapEvent(cb)),
+        once: (cb: __TAURI_EVENT.EventCallback<TListen>) => target.once(name, mapEvent(cb)),
+        emit: ((payload: TEmit) => target.emit(name, mapPayload(payload)) as unknown) as EventEmit<TEmit>,
+        emitTo: ((to: __TAURI_EVENT.EventTarget | string, payload: TEmit) => target.emitTo(to, name, mapPayload(payload)) as unknown) as EventEmitTo<TEmit>
+    });
+
+    return Object.assign(fn, base);
+}

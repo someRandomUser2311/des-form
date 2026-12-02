@@ -1,11 +1,14 @@
-//! SQLite store (settings, providers, models, usage) and the OS keychain secret store.
+//! SQLite store (settings, providers, models, usage, projects, revisions) and the
+//! OS keychain secret store.
 //!
 //! The database never holds secrets: API keys and secret header values live in the
 //! keychain, keyed by provider id. Everything else about a provider is here.
 
 mod migrations;
 mod models;
+mod projects;
 mod providers;
+mod revisions;
 pub mod secrets;
 mod settings;
 mod usage;
@@ -15,7 +18,9 @@ use std::path::Path;
 use rusqlite::Connection;
 
 pub use models::{Detected, ModelPatch, ModelRow, ModelSource, TokenParam};
+pub use projects::{ChatRow, ProjectKind, ProjectRow};
 pub use providers::{HeaderRow, ProviderKind, ProviderRow, TestResult};
+pub use revisions::{FileEntry, NewRevision, RevisionRow, RevisionSource};
 pub use secrets::{KeychainStore, MemoryStore, SecretStore};
 pub use usage::{CallStatus, UsageFilter, UsageRow};
 

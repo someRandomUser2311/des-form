@@ -162,6 +162,53 @@
 		}
 	}
 
+	let styleGen = 0;
+	/**
+	 * Swap the <link rel=stylesheet> elements that load `files` (paths relative to
+	 * the project) for cache-busted copies. The old link is removed once the new
+	 * one has loaded, so the page never flashes unstyled. Reports how many links
+	 * matched; the parent does a full reload when none did (e.g. a sheet pulled in by a CSS import).
+	 * @param {string[]} files
+	 */
+	const reloadStyles = (files) => {
+		const start = performance.now();
+		const root = location.pathname.split('/').slice(0, 3).join('/') + '/';
+		const wanted = new Set(files.map((f) => root + encodeURI(String(f))));
+		const links = /** @type {HTMLLinkElement[]} */ ([...document.querySelectorAll('link[rel~="stylesheet"][href]')]);
+		const hits = links.filter((l) => {
+			try {
+				return wanted.has(new URL(l.href, location.href).pathname);
+			} catch {
+				return false;
+			}
+		});
+		if (!hits.length) {
+			send({ type: 'stylesReloaded', matched: 0, ms: 0 });
+			return;
+		}
+		const gen = ++styleGen;
+		let pending = hits.length;
+		const done = () => {
+			if (--pending === 0) {
+				send({ type: 'stylesReloaded', matched: hits.length, ms: performance.now() - start });
+				scheduleRects();
+			}
+		};
+		for (const old of hits) {
+			const url = new URL(old.href, location.href);
+			url.searchParams.set('kiln', String(gen));
+			const next = /** @type {HTMLLinkElement} */ (old.cloneNode());
+			next.href = url.pathname + url.search;
+			const finish = () => {
+				old.remove();
+				done();
+			};
+			next.addEventListener('load', finish, { once: true });
+			next.addEventListener('error', finish, { once: true });
+			old.after(next);
+		}
+	};
+
 	/** @param {MessageEvent} e */
 	const onParent = (e) => {
 		/** @type {ToBridge} */
@@ -187,6 +234,9 @@
 				scheduleRects();
 				break;
 			}
+			case 'reloadStyles':
+				if (Array.isArray(msg.files)) reloadStyles(msg.files.slice(0, 50).map(String));
+				break;
 			case 'restoreScroll':
 				pendingScroll = { x: Number(msg.x) || 0, y: Number(msg.y) || 0, until: performance.now() + 2000 };
 				if (document.readyState === 'complete') applyScroll();

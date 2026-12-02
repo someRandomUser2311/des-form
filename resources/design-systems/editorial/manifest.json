@@ -1,0 +1,19 @@
+{
+	"id": "editorial",
+	"name": "Editorial",
+	"description": "Warm paper, serif display type and a single terracotta accent. Calm, literate, print-like.",
+	"mode": "light",
+	"swatches": {
+		"bg": "#f6f0e6",
+		"surface": "#fffaf2",
+		"text": "#1f1b16",
+		"muted": "#6b6255",
+		"accent": "#b4532a",
+		"soft": "#ecdfcb"
+	},
+	"fonts": {
+		"display": "\"Iowan Old Style\", \"Palatino Linotype\", Palatino, Georgia, serif",
+		"body": "-apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif"
+	},
+	"radius": 14
+}

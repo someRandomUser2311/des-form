@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>{{title}}</title>
+	<link rel="stylesheet" href="tokens.css">
+	<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+	<div class="layout">
+		<aside class="sidebar">
+			<div class="brand">{{title}}</div>
+			<nav class="side-nav">
+				<a class="active" href="#">Overview</a>
+				<a href="#">Reports</a>
+				<a href="#">Customers</a>
+				<a href="#">Settings</a>
+			</nav>
+		</aside>
+
+		<main class="content">
+			<header class="content-head">
+				<div>
+					<p class="label">Overview</p>
+					<h1>This week at a glance</h1>
+				</div>
+				<button class="button" type="button">Last 7 days</button>
+			</header>
+
+			<section class="kpis">
+				<article class="kpi"><p class="label">Active users</p><p class="kpi-value">12,480</p><p class="delta up">+8.2%</p></article>
+				<article class="kpi"><p class="label">Conversion</p><p class="kpi-value">3.4%</p><p class="delta up">+0.3 pt</p></article>
+				<article class="kpi"><p class="label">Avg. response</p><p class="kpi-value">1m 52s</p><p class="delta down">+12s</p></article>
+				<article class="kpi"><p class="label">Revenue</p><p class="kpi-value">$48.2k</p><p class="delta up">+4.1%</p></article>
+			</section>
+
+			<section class="panel">
+				<header class="panel-head"><h2>Daily activity</h2><span class="label">Sessions</span></header>
+				<div class="chart" role="img" aria-label="Bar chart of daily sessions">
+					<div class="bar" style="--h: 48%"><span>Mon</span></div>
+					<div class="bar" style="--h: 62%"><span>Tue</span></div>
+					<div class="bar" style="--h: 55%"><span>Wed</span></div>
+					<div class="bar" style="--h: 78%"><span>Thu</span></div>
+					<div class="bar" style="--h: 92%"><span>Fri</span></div>
+					<div class="bar" style="--h: 40%"><span>Sat</span></div>
+					<div class="bar" style="--h: 34%"><span>Sun</span></div>
+				</div>
+			</section>
+
+			<section class="panel">
+				<header class="panel-head"><h2>Recent activity</h2></header>
+				<table class="table">
+					<thead><tr><th>Name</th><th>Status</th><th>Owner</th><th class="num">Value</th></tr></thead>
+					<tbody>
+						<tr><td>Northwind renewal</td><td><span class="badge ok">Won</span></td><td>Ana</td><td class="num">$12,400</td></tr>
+						<tr><td>Acorn pilot</td><td><span class="badge">Open</span></td><td>Ben</td><td class="num">$3,900</td></tr>
+						<tr><td>Harbor upgrade</td><td><span class="badge warn">At risk</span></td><td>Chen</td><td class="num">$8,150</td></tr>
+						<tr><td>Lumen expansion</td><td><span class="badge ok">Won</span></td><td>Dara</td><td class="num">$21,000</td></tr>
+					</tbody>
+				</table>
+			</section>
+		</main>
+	</div>
+</body>
+</html>

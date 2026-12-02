@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>{{title}}</title>
+	<link rel="stylesheet" href="tokens.css">
+	<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+	<header class="site-header">
+		<a class="logo" href="#">{{title}}</a>
+		<nav class="nav">
+			<a href="#features">Features</a>
+			<a href="#how">How it works</a>
+			<a href="#signup">Pricing</a>
+		</nav>
+		<a class="button button-ghost" href="#signup">Sign in</a>
+	</header>
+
+	<main>
+		<section class="hero">
+			<div class="hero-copy">
+				<p class="eyebrow">Introducing {{title}}</p>
+				<h1 class="hero-title">A clear promise, said in one line.</h1>
+				<p class="hero-sub">One or two sentences on who this is for and why it matters. Describe your product in the chat and Kiln will rewrite this draft for you.</p>
+				<div class="hero-actions">
+					<a class="button button-primary" href="#signup">Get started</a>
+					<a class="button button-ghost" href="#how">See how it works</a>
+				</div>
+			</div>
+			<div class="hero-media" role="img" aria-label="Product illustration"></div>
+		</section>
+
+		<section class="features" id="features">
+			<article class="feature">
+				<h3>Fast to start</h3>
+				<p>Explain the first benefit in a sentence. Keep it concrete and about the reader.</p>
+			</article>
+			<article class="feature">
+				<h3>Works offline</h3>
+				<p>A second benefit, with a detail that makes it believable.</p>
+			</article>
+			<article class="feature">
+				<h3>Yours to keep</h3>
+				<p>A third benefit. Three is enough; more belongs on another page.</p>
+			</article>
+		</section>
+
+		<section class="steps" id="how">
+			<h2 class="section-title">How it works</h2>
+			<ol class="step-list">
+				<li><span class="step-num">1</span><div><h3>Sign up</h3><p>It takes a minute and needs no card.</p></div></li>
+				<li><span class="step-num">2</span><div><h3>Bring your work</h3><p>Import what you already have.</p></div></li>
+				<li><span class="step-num">3</span><div><h3>Share it</h3><p>Send a link when you're ready.</p></div></li>
+			</ol>
+		</section>
+
+		<section class="cta" id="signup">
+			<h2 class="section-title">Ready when you are.</h2>
+			<p>Free for personal use. Upgrade when your team joins.</p>
+			<a class="button button-accent" href="#">Create your account</a>
+		</section>
+	</main>
+
+	<footer class="site-footer">
+		<p>© 2026 {{title}}</p>
+		<nav class="nav"><a href="#">Privacy</a><a href="#">Terms</a><a href="#">Contact</a></nav>
+	</footer>
+</body>
+</html>

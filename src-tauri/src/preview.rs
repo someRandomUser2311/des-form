@@ -20,8 +20,9 @@ pub fn origin() -> String {
     }
 }
 
-/// Projects the preview may serve, keyed by project id. Filled by the open-folder
-/// debug command for now; the projects store takes over in M3.
+/// Project folders the preview serves, keyed by project id: registered when the
+/// Studio opens a project (or by the debug open-folder command), with a fallback
+/// lookup in the projects database.
 #[derive(Default)]
 pub struct PreviewState {
     projects: RwLock<HashMap<String, PathBuf>>,
@@ -53,22 +54,33 @@ impl PreviewState {
     }
 }
 
-/// Handle one request to the scheme. Runs off the main thread.
-pub fn handle(state: &PreviewState, request: &Request<Vec<u8>>) -> Response<Vec<u8>> {
+/// Handle one request to the scheme. Runs off the main thread. `lookup` finds
+/// project folders not registered yet.
+pub fn handle(
+    state: &PreviewState,
+    request: &Request<Vec<u8>>,
+    lookup: impl Fn(&str) -> Option<PathBuf>,
+) -> Response<Vec<u8>> {
     let path = request.uri().path();
     let result = match parse_route(path) {
         Some(PreviewRoute::Bridge) => Ok(serve_bridge()),
-        Some(PreviewRoute::ProjectFile { project_id, rel }) => match state.root(&project_id) {
-            Some(root) => serve_file(
-                &root,
-                &rel,
-                &ServeOptions {
-                    origin: origin(),
-                    asset_mode: state.asset_mode(),
-                },
-            ),
-            None => Err(kiln_preview::PreviewError::NotFound),
-        },
+        Some(PreviewRoute::ProjectFile { project_id, rel }) => {
+            match state.root(&project_id).or_else(|| {
+                let root = lookup(&project_id)?;
+                state.register(project_id.clone(), root.clone());
+                Some(root)
+            }) {
+                Some(root) => serve_file(
+                    &root,
+                    &rel,
+                    &ServeOptions {
+                        origin: origin(),
+                        asset_mode: state.asset_mode(),
+                    },
+                ),
+                None => Err(kiln_preview::PreviewError::NotFound),
+            }
+        }
         None => Err(kiln_preview::PreviewError::NotFound),
     };
     let res = result.unwrap_or_else(|err| {
