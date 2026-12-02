@@ -1,0 +1,359 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kiln — Welcome</title>
+<link rel="stylesheet" href="assets/app.css">
+<script src="https://unpkg.com/lucide@0.469.0/dist/umd/lucide.min.js"></script>
+<script src="assets/app.js"></script>
+<style>
+  .ob-wrap { flex: 1; overflow: auto; display: flex; justify-content: center; padding: 12px 24px 64px; }
+  .ob { width: min(640px, 100%); display: flex; flex-direction: column; gap: 18px; }
+  .stepper { display: flex; align-items: center; gap: 8px; padding: 0 4px; }
+  .step { display: flex; align-items: center; gap: 8px; color: var(--text-3); font-weight: 540; font-size: 12.5px; white-space: nowrap; }
+  .step .num { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; border: 1px solid var(--border-strong); background: var(--surface); font-size: 11px; font-weight: 650; }
+  .step.on { color: var(--text); }
+  .step.on .num { background: var(--text); color: var(--surface); border-color: var(--text); }
+  .step.done { color: var(--text-2); }
+  .step.done .num { background: var(--success-soft); color: var(--success); border-color: transparent; }
+  .step-line { flex: 1; height: 1px; background: var(--border); min-width: 16px; }
+  .ob-card { padding: 28px 32px; display: flex; flex-direction: column; gap: 18px; }
+  .ob-title { font-family: var(--font-display); font-weight: 400; font-size: 34px; letter-spacing: -.01em; line-height: 1.1; }
+  .ob-sub { font-size: 14px; color: var(--text-2); max-width: 52ch; }
+  .feature { display: flex; gap: 12px; align-items: flex-start; }
+  .feature .ficon { width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; background: var(--surface-2); color: var(--text); flex: none; }
+  .ptype { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .ptype-card { text-align: left; padding: 14px; border-radius: var(--r-lg); border: 1px solid var(--border-strong); background: var(--surface); cursor: pointer; display: flex; flex-direction: column; gap: 6px; position: relative; }
+  .ptype-card:hover { border-color: var(--text-3); }
+  .ptype-card.on { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .ptype-card .radio { position: absolute; top: 14px; right: 14px; width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid var(--border-strong); }
+  .ptype-card.on .radio { border: 5px solid var(--accent); }
+  .ptype-logo { width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center; background: var(--surface-2); }
+  .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .form-grid .full { grid-column: 1 / -1; }
+  .hdr-row { display: grid; grid-template-columns: 1fr 1.4fr 30px; gap: 8px; }
+  .checks { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: var(--r-lg); overflow: hidden; }
+  .check-row { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-bottom: 1px solid var(--border); }
+  .check-row:last-child { border-bottom: 0; }
+  .check-state { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; flex: none; background: var(--surface-2); color: var(--text-3); }
+  .check-state.ok { background: var(--success-soft); color: var(--success); }
+  .check-state.warn { background: var(--warning-soft); color: var(--warning); }
+  .check-state.fail { background: var(--danger-soft); color: var(--danger); }
+  .spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--border-strong); border-top-color: var(--accent); animation: spin .7s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .ob-foot { display: flex; align-items: center; gap: 8px; }
+  .model-opt { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--r-md); cursor: pointer; }
+  .model-opt:hover { background: var(--surface-2); }
+  .model-opt.on { border-color: var(--accent); background: var(--accent-soft); }
+  .model-opt input { accent-color: var(--accent); margin: 0; }
+  .kv { display: grid; grid-template-columns: 140px 1fr; gap: 6px 12px; font-size: 12.5px; }
+  .kv dt { color: var(--text-3); } .kv dd { margin: 0; }
+  @media (max-width: 620px) { .ptype, .form-grid { grid-template-columns: 1fr; } .ob-card { padding: 22px 18px; } .step .lbl { display: none; } }
+</style>
+</head>
+<body>
+<div class="app no-sidebar">
+  <div class="main">
+    <div class="titlebar">
+      <div class="traffic"><span></span><span></span><span></span></div>
+      <div class="spacer"></div>
+      <a href="home.html" class="btn ghost sm" id="skip">Skip for now</a>
+    </div>
+
+    <div class="ob-wrap">
+      <div class="ob">
+        <div class="stepper" id="stepper">
+          <div class="step" data-s="1"><span class="num">1</span><span class="lbl">Welcome</span></div><div class="step-line"></div>
+          <div class="step" data-s="2"><span class="num">2</span><span class="lbl">Connect a model</span></div><div class="step-line"></div>
+          <div class="step" data-s="3"><span class="num">3</span><span class="lbl">Test connection</span></div><div class="step-line"></div>
+          <div class="step" data-s="4"><span class="num">4</span><span class="lbl">Defaults</span></div>
+        </div>
+
+        <!-- STEP 1 -->
+        <section class="card ob-card" data-step="1">
+          <div class="row" style="gap:10px"><div class="brand-mark" style="width:30px;height:30px;font-size:15px;border-radius:8px">K</div><span class="badge">v0.1.0</span></div>
+          <div class="col" style="gap:10px">
+            <h1 class="ob-title">Design with your own models.</h1>
+            <p class="ob-sub">Write a brief, pick a design system, and Kiln's agent builds a real HTML design. Then refine it down to a single element.</p>
+          </div>
+          <div class="col" style="gap:14px">
+            <div class="feature"><div class="ficon"><i data-lucide="message-square-text"></i></div><div><h4>Brief → design</h4><p class="muted small">Prototypes, landing pages, dashboards and slide decks as plain HTML, CSS and JS files you own.</p></div></div>
+            <div class="feature"><div class="ficon"><i data-lucide="mouse-pointer-click"></i></div><div><h4>Edit any element directly</h4><p class="muted small">Click to select, change text and styles in place. Only that element's source changes.</p></div></div>
+            <div class="feature"><div class="ficon" style="color:var(--comment)"><i data-lucide="message-circle-more"></i></div><div><h4>Comment on elements, send to the agent</h4><p class="muted small">Pin notes to exact elements and send one, some, or all to the agent with full context.</p></div></div>
+          </div>
+          <div class="callout">
+            <i data-lucide="shield-check" style="color:var(--success)"></i>
+            <div class="small"><b>Local-first.</b> <span class="muted">Projects stay on this Mac. Kiln has no account and sends no telemetry. The only network calls are to model endpoints you configure.</span></div>
+          </div>
+        </section>
+
+        <!-- STEP 2 -->
+        <section class="card ob-card hidden" data-step="2">
+          <div class="col" style="gap:6px">
+            <h2>Connect a model provider</h2>
+            <p class="muted">Bring your own key. You can add more providers later in Settings.</p>
+          </div>
+          <div class="ptype" id="ptype">
+            <button class="ptype-card on" data-type="openai">
+              <span class="radio"></span>
+              <span class="ptype-logo"><i data-lucide="server"></i></span>
+              <h4>OpenAI-compatible</h4>
+              <span class="muted small">LiteLLM, vLLM, Ollama, LM Studio or any <span class="mono xs">/chat/completions</span> endpoint.</span>
+            </button>
+            <button class="ptype-card" data-type="azure">
+              <span class="radio"></span>
+              <span class="ptype-logo"><i data-lucide="cloud"></i></span>
+              <h4>Azure OpenAI</h4>
+              <span class="muted small">Your Azure OpenAI resource and deployments, with API-key auth.</span>
+            </button>
+          </div>
+
+          <!-- OpenAI-compatible form -->
+          <div class="form-grid" data-form="openai">
+            <div class="field"><label class="label">Display name</label><input class="input" value="Local LiteLLM"></div>
+            <div class="field"><label class="label">Base URL</label><input class="input mono" placeholder="http://localhost:4000/v1" value="http://localhost:4000/v1"></div>
+            <div class="field full">
+              <label class="label">API key</label>
+              <div class="input-group"><input class="input mono" type="password" value="sk-litellm-7f2c9a10d4e83f9a" data-secret><button class="btn ghost icon sm" data-reveal data-tip="Show"><i data-lucide="eye"></i></button></div>
+              <span class="hint row" style="gap:5px"><i data-lucide="lock" class="icon-sm"></i>Stored in the macOS Keychain, never in project files or logs.</span>
+            </div>
+            <div class="field full">
+              <div class="row"><label class="label">Extra headers</label><span class="hint">Optional, e.g. a team or virtual-key header</span></div>
+              <div class="col" id="hdrs" style="gap:8px">
+                <div class="hdr-row"><input class="input mono" value="x-litellm-team"><input class="input mono" value="design"><button class="btn ghost icon" data-rm><i data-lucide="x"></i></button></div>
+              </div>
+              <div><button class="btn sm" id="addHdr"><i data-lucide="plus"></i>Add header</button></div>
+            </div>
+          </div>
+
+          <!-- Azure form -->
+          <div class="form-grid hidden" data-form="azure">
+            <div class="field"><label class="label">Display name</label><input class="input" value="Azure — prod"></div>
+            <div class="field"><label class="label">Resource endpoint</label><input class="input mono" placeholder="https://<resource>.openai.azure.com" value="https://acme-design.openai.azure.com"></div>
+            <div class="field full">
+              <label class="label">API key</label>
+              <div class="input-group"><input class="input mono" type="password" value="4b1e0c77a9d24f12b83f9a" data-secret><button class="btn ghost icon sm" data-reveal data-tip="Show"><i data-lucide="eye"></i></button></div>
+              <span class="hint row" style="gap:5px"><i data-lucide="lock" class="icon-sm"></i>Stored in the macOS Keychain. Entra ID sign-in is not supported.</span>
+            </div>
+            <div class="field">
+              <label class="label">API version</label>
+              <select class="select" id="apiVer"><option>2024-10-21</option><option>2024-06-01</option><option>2025-01-01-preview</option></select>
+            </div>
+            <div class="field">
+              <label class="label">Route</label>
+              <label class="row" style="height:32px;gap:10px"><span class="switch"><input type="checkbox" id="v1route"><span></span></span><span class="small">Use v1 route <span class="mono xs subtle">/openai/v1</span></span></label>
+            </div>
+            <div class="field full">
+              <label class="label">Deployment names</label>
+              <input class="input mono" value="gpt-4.1, gpt-4.1-mini, gpt-4o">
+              <span class="hint">Comma-separated. Kiln calls <span class="mono" id="azRoute">/openai/deployments/{name}/chat/completions?api-version=2024-10-21</span></span>
+            </div>
+          </div>
+        </section>
+
+        <!-- STEP 3 -->
+        <section class="card ob-card hidden" data-step="3">
+          <div class="row">
+            <div class="col grow" style="gap:6px">
+              <h2>Test connection</h2>
+              <p class="muted"><span id="testTarget">Local LiteLLM</span> · <span class="mono small" id="testUrl">http://localhost:4000/v1</span></p>
+            </div>
+            <button class="btn sm" id="sim401"><i data-lucide="bug"></i>Simulate 401</button>
+            <button class="btn sm" id="rerun"><i data-lucide="rotate-cw"></i>Run again</button>
+          </div>
+          <div class="checks" id="checks"></div>
+          <div class="callout danger hidden" id="err401">
+            <i data-lucide="octagon-alert" style="color:var(--danger)"></i>
+            <div class="col" style="gap:4px">
+              <b>401 Unauthorized: the endpoint rejected the API key.</b>
+              <span class="small muted">Check that the key belongs to this endpoint and hasn't been revoked. For LiteLLM, use a virtual key or the master key. For Azure, copy Key 1 or Key 2 from the resource's <i>Keys and Endpoint</i> page.</span>
+              <div class="row" style="margin-top:6px"><button class="btn sm" data-goto="2"><i data-lucide="key-round"></i>Edit key</button><button class="btn ghost sm" id="retry401">Retry</button></div>
+            </div>
+          </div>
+          <div class="callout warning hidden" id="visionNote">
+            <i data-lucide="image-off" style="color:var(--warning)"></i>
+            <div class="small"><b>Image input not supported by this model.</b> <span class="muted">Everything works, but screenshots won't be attached to comments you send to the agent. You can pick a vision model later.</span></div>
+          </div>
+        </section>
+
+        <!-- STEP 4 -->
+        <section class="card ob-card hidden" data-step="4">
+          <div class="col" style="gap:6px">
+            <h2>Choose your default model</h2>
+            <p class="muted">Found 6 models on <b id="defProv">Local LiteLLM</b>. You can override this per project or per message.</p>
+          </div>
+          <div class="col" id="models" style="gap:8px"></div>
+          <dl class="kv card-pad" style="background:var(--surface-2);border-radius:var(--r-md)" id="modelKv"></dl>
+        </section>
+
+        <div class="ob-foot">
+          <button class="btn ghost" id="back"><i data-lucide="arrow-left"></i>Back</button>
+          <span class="spacer"></span>
+          <span class="subtle small" id="stepCount">Step 1 of 4</span>
+          <button class="btn primary" id="next">Get started<i data-lucide="arrow-right"></i></button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+  let step = 1, ptype = "openai", testState = "idle", force401 = false;
+  const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+
+  const MODELS = {
+    openai: [
+      { id: "gpt-4.1", tools: true, vision: true, ctx: "1M", out: "32K" },
+      { id: "claude-sonnet (via proxy)", tools: true, vision: true, ctx: "200K", out: "64K" },
+      { id: "qwen2.5-coder-32b", tools: true, vision: false, ctx: "128K", out: "8K" },
+      { id: "llama-3.3-70b", tools: true, vision: false, ctx: "128K", out: "8K" },
+    ],
+    azure: [
+      { id: "gpt-4.1", tools: true, vision: true, ctx: "1M", out: "32K" },
+      { id: "gpt-4.1-mini", tools: true, vision: true, ctx: "1M", out: "32K" },
+      { id: "gpt-4o", tools: true, vision: true, ctx: "128K", out: "16K" },
+    ],
+  };
+  let chosen = 0;
+
+  function render() {
+    $$("[data-step]").forEach(s => s.classList.toggle("hidden", +s.dataset.step !== step));
+    $$("#stepper .step").forEach(s => {
+      const n = +s.dataset.s;
+      s.classList.toggle("on", n === step); s.classList.toggle("done", n < step);
+      s.querySelector(".num").innerHTML = n < step ? '<i data-lucide="check" class="icon-sm"></i>' : n;
+    });
+    $("#back").style.visibility = step === 1 ? "hidden" : "visible";
+    $("#stepCount").textContent = `Step ${step} of 4`;
+    const next = $("#next");
+    next.disabled = false;
+    if (step === 1) next.innerHTML = 'Get started<i data-lucide="arrow-right"></i>';
+    if (step === 2) next.innerHTML = 'Test connection<i data-lucide="arrow-right"></i>';
+    if (step === 3) { next.innerHTML = 'Continue<i data-lucide="arrow-right"></i>'; next.disabled = testState !== "ok"; }
+    if (step === 4) next.innerHTML = 'Start designing<i data-lucide="sparkles"></i>';
+    if (step === 3 && testState === "idle") runTest();
+    if (step === 4) renderModels();
+    Kiln.icons();
+  }
+
+  $("#next").onclick = () => {
+    if (step === 4) { location.href = "home.html"; return; }
+    if (step === 2) testState = "idle";
+    step++; render();
+  };
+  $("#back").onclick = () => { step = Math.max(1, step - 1); render(); };
+  document.addEventListener("click", e => { const g = e.target.closest("[data-goto]"); if (g) { step = +g.dataset.goto; render(); } });
+
+  // provider type
+  $$("#ptype .ptype-card").forEach(c => c.onclick = () => {
+    ptype = c.dataset.type;
+    $$("#ptype .ptype-card").forEach(x => x.classList.toggle("on", x === c));
+    $$("[data-form]").forEach(f => f.classList.toggle("hidden", f.dataset.form !== ptype));
+  });
+  // reveal secrets
+  document.addEventListener("click", e => {
+    const b = e.target.closest("[data-reveal]"); if (!b) return;
+    const inp = b.parentElement.querySelector("[data-secret]");
+    inp.type = inp.type === "password" ? "text" : "password";
+    b.innerHTML = `<i data-lucide="${inp.type === "password" ? "eye" : "eye-off"}"></i>`; Kiln.icons();
+  });
+  // headers
+  $("#addHdr").onclick = () => {
+    const r = document.createElement("div"); r.className = "hdr-row";
+    r.innerHTML = '<input class="input mono" placeholder="Header name"><input class="input mono" placeholder="Value"><button class="btn ghost icon" data-rm><i data-lucide="x"></i></button>';
+    $("#hdrs").appendChild(r); Kiln.icons(); r.querySelector("input").focus();
+  };
+  document.addEventListener("click", e => { const b = e.target.closest("[data-rm]"); if (b) b.closest(".hdr-row").remove(); });
+  // azure route hint
+  function azHint() {
+    $("#azRoute").textContent = $("#v1route").checked
+      ? "/openai/v1/chat/completions  (model = deployment name)"
+      : `/openai/deployments/{name}/chat/completions?api-version=${$("#apiVer").value}`;
+  }
+  $("#v1route").onchange = azHint; $("#apiVer").onchange = azHint;
+
+  // test connection
+  const CHECKS = [
+    ["Reachable", "GET /models responded in 84 ms"],
+    ["Authenticated", "API key accepted"],
+    ["Streaming", "Server-sent events received token by token"],
+    ["Tool calling", "Model called a test tool with valid JSON arguments"],
+    ["Image input (vision)", ""],
+  ];
+  let timers = [];
+  function runTest() {
+    timers.forEach(clearTimeout); timers = [];
+    testState = "running";
+    const isAz = ptype === "azure";
+    $("#testTarget").textContent = isAz ? "Azure — prod" : "Local LiteLLM";
+    $("#testUrl").textContent = isAz ? "https://acme-design.openai.azure.com" : "http://localhost:4000/v1";
+    $("#err401").classList.add("hidden"); $("#visionNote").classList.add("hidden");
+    const visionOk = isAz; // demo: the local proxy's first model has no vision
+    $("#checks").innerHTML = CHECKS.map((c, i) => `
+      <div class="check-row" data-ci="${i}">
+        <span class="check-state"><span class="spin"></span></span>
+        <div class="grow"><div style="font-weight:560">${c[0]}</div><div class="xs subtle" data-detail>Waiting…</div></div>
+        <span class="badge" data-b>Pending</span>
+      </div>`).join("");
+    CHECKS.forEach((c, i) => {
+      timers.push(setTimeout(() => {
+        const row = $(`[data-ci="${i}"]`), st = row.querySelector(".check-state"), d = row.querySelector("[data-detail]"), b = row.querySelector("[data-b]");
+        if (force401 && i === 1) {
+          st.className = "check-state fail"; st.innerHTML = '<i data-lucide="x" class="icon-sm"></i>';
+          d.textContent = "401 Unauthorized"; b.className = "badge danger"; b.textContent = "Failed";
+          $$("#checks .check-row").slice(2).forEach(r => { r.querySelector(".check-state").innerHTML = '<i data-lucide="minus" class="icon-sm"></i>'; r.querySelector("[data-detail]").textContent = "Skipped"; r.querySelector("[data-b]").textContent = "Skipped"; });
+          timers.forEach(clearTimeout); testState = "fail"; $("#err401").classList.remove("hidden"); Kiln.icons(); updateNext(); return;
+        }
+        if (i === 4 && !visionOk) {
+          st.className = "check-state warn"; st.innerHTML = '<i data-lucide="triangle-alert" class="icon-sm"></i>';
+          d.textContent = "Not supported. Screenshots won't be attached to comments"; b.className = "badge warning"; b.textContent = "Not supported";
+          $("#visionNote").classList.remove("hidden");
+        } else {
+          st.className = "check-state ok"; st.innerHTML = '<i data-lucide="check" class="icon-sm"></i>';
+          d.textContent = i === 4 ? "Model accepted an image part" : c[1]; b.className = "badge success"; b.textContent = "Passed";
+        }
+        if (i === CHECKS.length - 1) { testState = "ok"; updateNext(); }
+        Kiln.icons();
+      }, 450 + i * 520));
+    });
+    Kiln.icons(); updateNext();
+  }
+  function updateNext() { if (step === 3) $("#next").disabled = testState !== "ok"; }
+  $("#rerun").onclick = () => { force401 = false; $("#sim401").classList.remove("active"); runTest(); };
+  $("#sim401").onclick = () => { force401 = !force401; $("#sim401").classList.toggle("active", force401); runTest(); };
+  $("#retry401").onclick = () => { force401 = false; $("#sim401").classList.remove("active"); runTest(); };
+
+  // models
+  function renderModels() {
+    const list = MODELS[ptype];
+    $("#defProv").textContent = ptype === "azure" ? "Azure — prod" : "Local LiteLLM";
+    if (chosen >= list.length) chosen = 0;
+    $("#models").innerHTML = list.map((m, i) => `
+      <label class="model-opt ${i === chosen ? "on" : ""}" data-mi="${i}">
+        <input type="radio" name="m" ${i === chosen ? "checked" : ""}>
+        <div class="grow"><div class="mono" style="font-weight:600;font-size:12.5px">${m.id}</div>
+          <div class="row" style="gap:6px;margin-top:5px">
+            <span class="badge ${m.tools ? "success" : ""}"><i data-lucide="wrench" class="icon-sm"></i>Tools</span>
+            <span class="badge ${m.vision ? "success" : ""}" style="${m.vision ? "" : "text-decoration:line-through"}"><i data-lucide="image" class="icon-sm"></i>Vision</span>
+            <span class="badge success"><i data-lucide="activity" class="icon-sm"></i>Streaming</span>
+          </div></div>
+        <div style="text-align:right"><div class="small" style="font-weight:560">${m.ctx}</div><div class="xs subtle">context</div></div>
+        ${i === 0 ? '<span class="badge accent">Recommended</span>' : ""}
+      </label>`).join("");
+    $$("#models .model-opt").forEach(o => o.onclick = () => { chosen = +o.dataset.mi; renderModels(); });
+    const m = list[chosen];
+    $("#modelKv").innerHTML = `
+      <dt>Default model</dt><dd class="mono">${m.id}</dd>
+      <dt>Context window</dt><dd>${m.ctx} tokens · max output ${m.out}</dd>
+      <dt>Agent mode</dt><dd>${m.tools ? "Tool calling: edits files precisely" : "Artifact fallback: rewrites whole files"}</dd>
+      <dt>Comment screenshots</dt><dd>${m.vision ? "Attached automatically" : "Not attached (no image input)"}</dd>`;
+    Kiln.icons();
+  }
+
+  render();
+});
+</script>
+</body>
+</html>

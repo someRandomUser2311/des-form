@@ -1,0 +1,440 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kiln — Usage</title>
+<link rel="stylesheet" href="assets/app.css">
+<script src="https://unpkg.com/lucide@0.469.0/dist/umd/lucide.min.js"></script>
+<script src="assets/app.js"></script>
+<style>
+/* chart palette: reference categorical slots, light + dark steps */
+.viz { --s1: #2a78d6; --s2: #eb6834; --s3: #1baf7a; --s4: #eda100; --s5: #e87ba4; --bar: #2a78d6; }
+@media (prefers-color-scheme: dark) { :root:where(:not([data-theme="light"])) .viz { --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500; --s5: #d55181; --bar: #3987e5; } }
+:root[data-theme="dark"] .viz { --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500; --s5: #d55181; --bar: #3987e5; }
+
+.filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 18px; }
+.filters .select { width: auto; min-width: 150px; height: 30px; }
+.filters .select:disabled { opacity: .5; }
+.kpis { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; margin-bottom: 16px; }
+.kpi { padding: 14px 16px; display: flex; flex-direction: column; gap: 4px; }
+.kpi .k { font-size: 12px; color: var(--text-2); display: flex; align-items: center; gap: 6px; }
+.kpi .v { font-size: 24px; font-weight: 640; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.kpi .s { font-size: 11.5px; color: var(--text-3); }
+.kpi .s b { color: var(--text-2); font-weight: 560; }
+.two { display: grid; grid-template-columns: 1fr 320px; gap: 16px; margin-bottom: 16px; }
+.chart-wrap { position: relative; padding: 8px 16px 14px; }
+.legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--text-2); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+#chart text { fill: var(--text-3); font-size: 11px; font-family: var(--font); }
+#chart .grid { stroke: var(--border); stroke-width: 1; }
+#chart .hit { fill: transparent; cursor: crosshair; }
+#chart .hit:hover + g rect, #chart .col.hov path { opacity: 1; }
+#chart .col path { transition: opacity .1s; }
+#chart.hovering .col:not(.hov) path { opacity: .45; }
+.tip { position: absolute; pointer-events: none; min-width: 180px; padding: 9px 11px; border-radius: 10px; background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow-lg); font-size: 12px; z-index: 5; display: none; }
+.tip .row { justify-content: space-between; gap: 14px; }
+.tip i { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
+.tip .num { font-variant-numeric: tabular-nums; font-weight: 560; }
+.barlist { display: flex; flex-direction: column; gap: 12px; padding: 14px 16px 16px; }
+.bl-row { display: flex; flex-direction: column; gap: 5px; font-size: 12.5px; }
+.bl-row .track { height: 8px; border-radius: 4px; background: var(--surface-2); overflow: hidden; }
+.bl-row .fill { height: 100%; border-radius: 4px; background: var(--bar); }
+.num { font-variant-numeric: tabular-nums; }
+.table td.num, .table th.num { text-align: right; }
+.share { display: flex; align-items: center; gap: 8px; min-width: 120px; }
+.share .track { flex: 1; height: 6px; border-radius: 3px; background: var(--surface-2); overflow: hidden; }
+.share .fill { height: 100%; background: var(--bar); border-radius: 3px; }
+.role { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; white-space: nowrap; }
+.role i { width: 8px; height: 8px; border-radius: 2px; background: var(--rc); display: inline-block; }
+.est { font-size: 10px; color: var(--warning); font-weight: 600; margin-left: 3px; }
+.log td { font-size: 12px; white-space: nowrap; }
+.log tbody tr { cursor: pointer; }
+.log tbody tr:hover { background: var(--surface-2); }
+.log .sub td:first-child { padding-left: 26px; }
+.pager { display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--border); }
+.budget-bar { height: 10px; border-radius: 99px; background: var(--surface-2); overflow: hidden; position: relative; }
+.budget-bar span { display: block; height: 100%; border-radius: 99px; background: var(--bar); }
+.budget-bar .mark { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--warning); }
+.dl { display: grid; grid-template-columns: 120px 1fr; gap: 8px 12px; font-size: 12.5px; }
+.dl dt { color: var(--text-3); }
+.dl dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.drawer-body { flex: 1; overflow: auto; padding: 16px 18px; display: flex; flex-direction: column; gap: 18px; }
+.stack-mini { display: flex; height: 10px; border-radius: 5px; overflow: hidden; gap: 2px; background: var(--surface); }
+.stack-mini span { display: block; height: 100%; }
+.chat-list .list-row { padding: 10px 16px; }
+@media (max-width: 1100px) { .kpis { grid-template-columns: repeat(3, 1fr); } .two { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar" data-sidebar="usage"></aside>
+  <main class="main">
+    <div class="titlebar"><span class="spacer"></span><a class="btn ghost sm" href="settings.html#models"><i data-lucide="tag" class="icon-sm"></i>Model prices</a></div>
+    <div class="page viz">
+      <div class="page-inner">
+        <div class="page-head">
+          <div class="grow"><h1>Usage</h1>
+            <p class="muted">Tokens come from the usage each provider reports. Calls where a provider reports nothing are estimated locally and marked <span class="est" style="margin:0">est.</span> Prompts and replies are never stored here.</p></div>
+          <button class="btn" id="csvBtn"><i data-lucide="download"></i>Export CSV</button>
+        </div>
+
+        <div class="filters">
+          <div class="seg sm" data-seg id="rangeSeg"><button data-value="7">7 days</button><button class="on" data-value="30">30 days</button><button data-value="90">90 days</button></div>
+          <select class="select" id="fProject"><option value="">All projects</option></select>
+          <select class="select" id="fChat" disabled><option value="">All chats</option></select>
+          <select class="select" id="fModel"><option value="">All models</option></select>
+          <select class="select" id="fRole"><option value="">All roles</option></select>
+          <button class="btn ghost sm hidden" id="fClear"><i data-lucide="x" class="icon-sm"></i>Clear filters</button>
+        </div>
+
+        <div class="kpis" id="kpis"></div>
+
+        <div class="two">
+          <div class="card">
+            <div class="card-head" style="border-bottom:0;padding-bottom:4px">
+              <h3 class="grow">Tokens per day</h3>
+              <div class="legend" id="legend">
+                <span><i style="background:var(--s1)"></i>Input</span><span><i style="background:var(--s2)"></i>Cached input</span><span><i style="background:var(--s3)"></i>Output</span>
+              </div>
+              <div class="seg sm" data-seg id="chartView"><button class="on" data-value="chart"><i data-lucide="chart-column" class="icon-sm"></i></button><button data-value="table"><i data-lucide="table-2" class="icon-sm"></i></button></div>
+            </div>
+            <div class="chart-wrap" id="chartWrap"><svg id="chart" width="100%" height="230" role="img" aria-label="Stacked bar chart of tokens per day"></svg><div class="tip" id="tip"></div></div>
+            <div class="scroll hidden" id="chartTable" style="max-height:260px"></div>
+          </div>
+          <div class="col" style="gap:16px">
+            <div class="card">
+              <div class="card-head"><h3 class="grow">Tokens by role</h3><a class="xs" href="settings.html#roles">Roles →</a></div>
+              <div class="barlist" id="roleBars"></div>
+            </div>
+            <div class="card card-pad col" style="gap:10px">
+              <div class="row"><b class="grow">Soft limit</b><button class="btn ghost sm" data-open="#budgetModal"><i data-lucide="pencil" class="icon-sm"></i>Edit</button></div>
+              <div class="row" style="align-items:baseline;gap:6px"><span style="font-size:20px;font-weight:640" class="num" id="bUsed">$0</span><span class="muted small">of $40 · last 30 days</span></div>
+              <div class="budget-bar"><span id="bFill"></span><span class="mark" style="left:80%" title="Warn at 80%"></span></div>
+              <span class="xs subtle">You'll get a warning at 80% ($32). Requests are never blocked. Models without prices don't count.</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="card" style="margin-bottom:16px">
+          <div class="tabs" data-tabs="bd">
+            <button class="on" data-tab="model">By model</button><button data-tab="role">By role</button><button data-tab="project">By project</button><button data-tab="chat">By chat</button>
+          </div>
+          <div data-panel="bd:model" class="scroll"><table class="table" id="tModel"></table></div>
+          <div data-panel="bd:role" class="scroll hidden"><table class="table" id="tRole"></table></div>
+          <div data-panel="bd:project" class="hidden">
+            <div class="scroll"><table class="table" id="tProject"></table></div>
+            <div class="xs subtle" style="padding:8px 16px 12px">Click a project to filter the whole page to it.</div>
+          </div>
+          <div data-panel="bd:chat" class="scroll hidden"><table class="table" id="tChat"></table></div>
+        </div>
+
+        <div class="card chat-list hidden" id="projChats" style="margin-bottom:16px"></div>
+
+        <div class="card">
+          <div class="card-head"><h3 class="grow">Request log</h3><span class="xs subtle">One row per model call. Click a row for details.</span></div>
+          <div class="scroll"><table class="table log" id="tLog"></table></div>
+          <div class="pager"><span class="small muted grow" id="pgInfo"></span><button class="btn sm" id="pgPrev"><i data-lucide="chevron-left" class="icon-sm"></i>Newer</button><button class="btn sm" id="pgNext">Older<i data-lucide="chevron-right" class="icon-sm"></i></button></div>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<!-- request detail drawer -->
+<div class="drawer" id="reqDrawer">
+  <div class="card-head"><div class="grow"><h3 id="dTitle">Request</h3><div class="xs subtle mono" id="dId"></div></div><button class="btn ghost icon sm" data-close><i data-lucide="x"></i></button></div>
+  <div class="drawer-body" id="dBody"></div>
+</div>
+
+<!-- budget modal -->
+<div class="overlay" id="budgetModal">
+  <div class="modal" style="width:min(440px,100%)">
+    <div class="modal-head"><h2 class="grow">Soft limit</h2><button class="btn ghost icon sm" data-close><i data-lucide="x"></i></button></div>
+    <div class="modal-body">
+      <div class="field"><span class="label">Limit</span><div class="input-group"><span class="addon">$</span><input class="input" value="40"><span class="addon">per 30 days</span></div></div>
+      <div class="field"><span class="label">Scope</span><select class="select"><option>All projects</option><option>Per project (each)</option></select></div>
+      <div class="field"><span class="label">Warn at</span><select class="select"><option>80%</option><option>90%</option><option>100%</option></select></div>
+      <div class="callout small"><i data-lucide="info" class="muted"></i><span class="muted">A soft limit only warns. Kiln never blocks or cancels a request because of it.</span></div>
+    </div>
+    <div class="modal-foot"><button class="btn" data-close>Cancel</button><button class="btn primary" data-close data-toast="Soft limit saved">Save</button></div>
+  </div>
+</div>
+
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+const $ = s => document.querySelector(s);
+
+/* ---------------- fake dataset ---------------- */
+let seed = 7; const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+const R = (a, b) => Math.round(a + rnd() * (b - a));
+const pick = arr => arr[Math.floor(rnd() * arr.length)];
+const NOW = new Date(2026, 11, 2, 16, 40);
+const DAY = 864e5;
+
+const ROLES = { "Design lead": "--s1", "Editor": "--s2", "Vision": "--s3", "Motion": "--s4", "Utility": "--s5" };
+const MODELS = {
+  "claude-sonnet · Local LiteLLM": { p: [3, 15, .3], ep: "http://localhost:4000/v1/chat/completions", ttft: [700, 1600], tps: 70 },
+  "gpt-4.1-mini · Azure — prod": { p: [.4, 1.6, .1], ep: "https://acme-design.openai.azure.com/openai/v1/chat/completions", ttft: [300, 700], tps: 110 },
+  "gpt-4o · Azure — prod": { p: [2.5, 10, 1.25], ep: "https://acme-design.openai.azure.com/openai/v1/chat/completions", ttft: [500, 1100], tps: 80 },
+  "gpt-4o-mini · Local LiteLLM": { p: [.15, .6, .075], ep: "http://localhost:4000/v1/chat/completions", ttft: [200, 500], tps: 120 },
+  "qwen2.5-coder-32b · Local LiteLLM": { p: null, ep: "http://localhost:4000/v1/chat/completions", ttft: [900, 2500], tps: 35, est: true },
+  "llama-3.3-70b · Local LiteLLM": { p: null, ep: "http://localhost:4000/v1/chat/completions", ttft: [800, 2000], tps: 30 },
+  "gpt-4o-mini · Azure — sandbox": { p: [.15, .6, .075], ep: "https://acme-sandbox.openai.azure.com/openai/v1/chat/completions", ttft: [0, 0], tps: 1 },
+};
+const PROJECTS = {
+  "Fieldnote landing page": { chats: ["Initial draft", "Hero polish", "Pricing animation"], days: [0, 12], w: 3 },
+  "Ops metrics dashboard": { chats: ["Layout v1", "Dark mode pass"], days: [0, 45], w: 2 },
+  "Onboarding flow v2": { chats: ["Screens 1–3", "Micro-interactions"], days: [0, 30], w: 1.5 },
+  "Q4 board update deck": { chats: ["Deck outline", "Chart slides"], days: [48, 80], w: 2 },
+  "Support queue overview": { chats: ["Table density"], days: [30, 60], w: 1 },
+  "Harbor café menu site": { chats: ["Menu page"], days: [60, 89], w: 1.2 },
+};
+const ROLE_MODEL = { "Design lead": "claude-sonnet · Local LiteLLM", "Editor": "gpt-4.1-mini · Azure — prod", "Vision": "gpt-4o · Azure — prod", "Motion": "claude-sonnet · Local LiteLLM", "Utility": "gpt-4o-mini · Local LiteLLM" };
+
+const rows = []; let idn = 40000;
+function add(r) {
+  const m = MODELS[r.model];
+  r.id = "req_" + (idn++).toString(36) + Math.floor(rnd() * 1e6).toString(36);
+  r.cached = r.cached || 0;
+  r.est = !!m.est;
+  if (r.ttft == null) r.ttft = r.status === "401" ? 0 : R(m.ttft[0], m.ttft[1]);
+  if (r.total == null) r.total = r.status === "401" ? 180 : r.ttft + Math.round(r.out / m.tps * 1000);
+  r.retries = r.retries || 0;
+  r.rawCost = m.p ? ((r.in - r.cached) * m.p[0] + r.out * m.p[1] + r.cached * m.p[2]) / 1e6 : null;
+  rows.push(r); return r;
+}
+for (let d = 1; d < 90; d++) {
+  const day = new Date(NOW - d * DAY); const wk = day.getDay() === 0 || day.getDay() === 6;
+  const active = Object.entries(PROJECTS).filter(([, p]) => d >= p.days[0] && d <= p.days[1]);
+  if (!active.length) continue;
+  const n = Math.round((wk ? 4 : 14) * (0.6 + rnd() * 0.8));
+  for (let i = 0; i < n; i++) {
+    const tot = active.reduce((a, [, p]) => a + p.w, 0); let x = rnd() * tot, proj = active[0];
+    for (const a of active) { x -= a[1].w; if (x <= 0) { proj = a; break; } }
+    const [pname, P] = proj; const chat = pick(P.chats);
+    const t = new Date(day); t.setHours(R(9, 19), R(0, 59), R(0, 59));
+    let role = pick(["Editor", "Editor", "Editor", "Editor", "Design lead", "Design lead", "Utility", "Utility", "Vision", "Motion"]);
+    if (role === "Motion" && !/animation|Micro/.test(chat)) role = "Editor";
+    let model = ROLE_MODEL[role], why = "", kind = "";
+    if (pname === "Onboarding flow v2" && role === "Design lead") { model = "llama-3.3-70b · Local LiteLLM"; why = "Project override: Design lead → llama-3.3-70b"; }
+    if (role === "Editor" && rnd() < .08) { model = "qwen2.5-coder-32b · Local LiteLLM"; why = "Pinned by you for this message"; }
+    let r;
+    if (role === "Design lead") { const inn = R(30e3, 90e3); r = { in: inn, cached: Math.round(inn * (.4 + rnd() * .3)), out: R(3e3, 12e3) }; why = why || pick(["Auto → Design lead: new brief", `Auto → Design lead: request touches ${R(3, 7)} files`, "Auto → Design lead: “redesign” in request"]); }
+    else if (role === "Editor") { const inn = R(8e3, 30e3); r = { in: inn, cached: Math.round(inn * (.5 + rnd() * .3)), out: R(500, 3e3) }; why = why || pick([`Auto → Editor: ${R(1, 4)} selected elements`, `Auto → Editor: ${R(1, 5)} comments (≤ 5)`]); }
+    else if (role === "Vision") { r = { in: R(3e3, 8e3), out: R(300, 900) }; why = `Described ${R(1, 4)} screenshots for the Editor`; kind = "vision"; }
+    else if (role === "Motion") { const inn = R(20e3, 50e3); r = { in: inn, cached: Math.round(inn * .5), out: R(2e3, 6e3) }; why = "Animate mode → Motion (same as Design lead)"; }
+    else { if (rnd() < .25) { r = { in: R(60e3, 100e3), out: R(1500, 3e3) }; kind = "compaction"; why = `Auto-compact at ${R(85, 89)}%`; } else { r = { in: R(1e3, 6e3), out: R(20, 300) }; why = pick(["Chat title", "Revision label", "Chat summary"]); } }
+    let status = "200"; const z = rnd();
+    if (z < .025) { status = "429"; r.retries = 1; }
+    else if (z < .035) { status = "cancelled"; r.out = Math.round(r.out * .3); }
+    else if (z < .04 && role === "Editor") { status = "401"; model = "gpt-4o-mini · Azure — sandbox"; r.out = 0; r.in = 0; r.cached = 0; why = "Pinned by you for this chat"; }
+    add({ t, project: pname, chat, role, model, why, kind, status, ...r });
+  }
+}
+/* today: hand-picked rows that show every case */
+const T = (h, m, s = 0) => new Date(2026, 11, 2, h, m, s);
+const p1 = add({ t: T(16, 38, 12), project: "Fieldnote landing page", chat: "Hero polish", role: "Editor", model: "gpt-4.1-mini · Azure — prod", in: 14820, cached: 11264, out: 1204, ttft: 412, total: 3110, status: "200", why: "Auto → Editor: 3 comments (≤ 5)" });
+add({ t: T(16, 38, 4), project: "Fieldnote landing page", chat: "Hero polish", role: "Vision", model: "gpt-4o · Azure — prod", in: 4310, out: 612, ttft: 640, total: 2390, status: "200", why: "Described 3 element screenshots for the Editor", kind: "vision", parent: p1.id });
+add({ t: T(16, 31, 40), project: "Fieldnote landing page", chat: "Hero polish", role: "Utility", model: "gpt-4o-mini · Local LiteLLM", in: 96412, out: 2870, ttft: 380, total: 24900, status: "200", why: "Auto-compact at 86% · 96k → 9k tokens", kind: "compaction" });
+add({ t: T(16, 22, 9), project: "Fieldnote landing page", chat: "Pricing animation", role: "Motion", model: "claude-sonnet · Local LiteLLM", in: 38120, cached: 24008, out: 5140, status: "200", why: "Animate mode → Motion (same as Design lead)" });
+add({ t: T(16, 20, 51), project: "Fieldnote landing page", chat: "Pricing animation", role: "Motion", model: "claude-sonnet · Local LiteLLM", in: 37600, cached: 23900, out: 4980, status: "429", retries: 1, why: "Animate mode → Motion (same as Design lead)" });
+add({ t: T(15, 58, 30), project: "Onboarding flow v2", chat: "Micro-interactions", role: "Editor", model: "qwen2.5-coder-32b · Local LiteLLM", in: 18400, out: 2100, status: "200", why: "Pinned by you for the rest of this chat" });
+add({ t: T(15, 57, 2), project: "Onboarding flow v2", chat: "Micro-interactions", role: "Editor", model: "qwen2.5-coder-32b · Local LiteLLM", in: 17950, out: 1840, status: "200", why: "Pinned by you for the rest of this chat" });
+add({ t: T(15, 40, 18), project: "Ops metrics dashboard", chat: "Dark mode pass", role: "Design lead", model: "claude-sonnet · Local LiteLLM", in: 71200, cached: 40100, out: 9870, status: "200", why: "Auto → Design lead: request touches 6 files" });
+add({ t: T(15, 12, 44), project: "Ops metrics dashboard", chat: "Dark mode pass", role: "Editor", model: "gpt-4o-mini · Azure — sandbox", in: 0, out: 0, status: "401", why: "Pinned by you for this chat" });
+add({ t: T(14, 55, 3), project: "Fieldnote landing page", chat: "Hero polish", role: "Design lead", model: "claude-sonnet · Local LiteLLM", in: 52300, cached: 30100, out: 1450, status: "cancelled", why: "Auto → Design lead: “redesign the hero”" });
+add({ t: T(14, 54, 40), project: "Fieldnote landing page", chat: "Hero polish", role: "Utility", model: "gpt-4o-mini · Local LiteLLM", in: 1420, out: 18, status: "200", why: "Chat title" });
+rows.sort((a, b) => b.t - a.t);
+/* scale costs so the last 30 days total $23.18 (keeps the fake numbers believable) */
+const raw30 = rows.filter(r => NOW - r.t < 30 * DAY).reduce((a, r) => a + (r.rawCost || 0), 0);
+rows.forEach(r => r.cost = r.rawCost == null ? null : r.rawCost * 23.18 / raw30);
+
+/* ---------------- filters ---------------- */
+const F = { days: 30, project: "", chat: "", model: "", role: "" };
+const fill = (sel, items) => sel.insertAdjacentHTML("beforeend", items.map(v => `<option>${v}</option>`).join(""));
+fill($("#fProject"), Object.keys(PROJECTS)); fill($("#fModel"), Object.keys(MODELS)); fill($("#fRole"), Object.keys(ROLES));
+function setProject(p) {
+  F.project = p; F.chat = ""; $("#fProject").value = p;
+  const c = $("#fChat"); c.innerHTML = '<option value="">All chats</option>'; c.disabled = !p;
+  if (p) fill(c, PROJECTS[p].chats);
+  update();
+}
+$("#fProject").onchange = e => setProject(e.target.value);
+$("#fChat").onchange = e => { F.chat = e.target.value; update(); };
+$("#fModel").onchange = e => { F.model = e.target.value; update(); };
+$("#fRole").onchange = e => { F.role = e.target.value; update(); };
+$("#rangeSeg").addEventListener("segchange", e => { F.days = +e.detail; update(); });
+$("#fClear").onclick = () => { $("#fModel").value = ""; $("#fRole").value = ""; F.model = F.role = ""; setProject(""); };
+const filtered = () => rows.filter(r => NOW - r.t < F.days * DAY && (!F.project || r.project === F.project) && (!F.chat || r.chat === F.chat) && (!F.model || r.model === F.model) && (!F.role || r.role === F.role));
+
+/* ---------------- formatting ---------------- */
+const fmt = n => n >= 1e6 ? (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + "M" : n >= 1e3 ? (n / 1e3).toFixed(n >= 1e5 ? 0 : 1) + "k" : String(n);
+const money = n => n == null ? "—" : n < .01 && n > 0 ? "<$0.01" : "$" + n.toFixed(2);
+const sum = (a, k) => a.reduce((s, r) => s + (r[k] || 0), 0);
+const median = a => { if (!a.length) return 0; const s = [...a].sort((x, y) => x - y); return s[Math.floor(s.length / 2)]; };
+const tstr = t => { const today = t.toDateString() === NOW.toDateString(); return (today ? "Today " : t.toLocaleDateString("en-US", { month: "short", day: "numeric" }) + " ") + t.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }); };
+const roleChip = r => `<span class="role" style="--rc:var(${ROLES[r]})"><i></i>${r}</span>`;
+const statusBadge = r => r.status === "200" ? (r.retries ? `<span class="badge warning">200 · 429 retried ×${r.retries}</span>` : '<span class="badge success">200</span>') :
+  r.status === "429" ? `<span class="badge warning">429 · retried ×${r.retries}</span>` : r.status === "401" ? '<span class="badge danger">401</span>' : '<span class="badge">Cancelled</span>';
+
+/* ---------------- render ---------------- */
+function update() {
+  $("#fClear").classList.toggle("hidden", !(F.project || F.model || F.role));
+  const d = filtered();
+  kpis(d); chart(d); roleBars(d); breakdowns(d); projChats(d); page = 0; log(d);
+  const b = rows.filter(r => NOW - r.t < 30 * DAY).reduce((a, r) => a + (r.cost || 0), 0);
+  $("#bUsed").textContent = money(b); $("#bFill").style.width = Math.min(100, b / 40 * 100) + "%";
+  Kiln.icons();
+}
+function kpis(d) {
+  const inn = sum(d, "in"), out = sum(d, "out"), cached = sum(d, "cached");
+  const priced = new Set(d.filter(r => MODELS[r.model].p).map(r => r.model)).size, used = new Set(d.map(r => r.model)).size;
+  const errs = d.filter(r => r.status === "401" || r.status === "cancelled").length, retries = sum(d, "retries");
+  const estN = d.filter(r => r.est).length;
+  $("#kpis").innerHTML = `
+    <div class="card kpi"><span class="k"><i data-lucide="coins" class="icon-sm"></i>Total tokens</span><span class="v">${fmt(inn + out)}</span><span class="s"><b>${fmt(inn - cached)}</b> in · <b>${fmt(cached)}</b> cached · <b>${fmt(out)}</b> out</span></div>
+    <div class="card kpi"><span class="k"><i data-lucide="arrow-left-right" class="icon-sm"></i>Requests</span><span class="v">${d.length.toLocaleString()}</span><span class="s">${estN ? `<b>${estN}</b> with estimated tokens` : "All counts provider-reported"}</span></div>
+    <div class="card kpi"><span class="k"><i data-lucide="receipt" class="icon-sm"></i>Estimated cost</span><span class="v">${money(sum(d, "cost"))}</span><span class="s">Prices set for ${priced} of ${used} models · <a href="settings.html#models">set prices</a></span></div>
+    <div class="card kpi"><span class="k"><i data-lucide="timer" class="icon-sm"></i>Median time to first token</span><span class="v">${(median(d.filter(r => r.ttft).map(r => r.ttft)) / 1000).toFixed(2)}s</span><span class="s">Median total <b>${(median(d.map(r => r.total)) / 1000).toFixed(1)}s</b></span></div>
+    <div class="card kpi"><span class="k"><i data-lucide="triangle-alert" class="icon-sm"></i>Errors &amp; retries</span><span class="v">${errs}</span><span class="s"><b>${retries}</b> retried after 429 · <b>${d.filter(r => r.status === "401").length}</b> auth failures</span></div>`;
+}
+
+let days = [];
+function chart(d) {
+  const svg = $("#chart"), W = Math.max(svg.clientWidth || svg.parentElement.clientWidth - 32, 320), H = 230;
+  const L = 44, Rr = 6, Tp = 10, B = 24, iw = W - L - Rr, ih = H - Tp - B;
+  days = [];
+  for (let i = F.days - 1; i >= 0; i--) { const day = new Date(NOW - i * DAY); days.push({ day, in: 0, cached: 0, out: 0, n: 0 }); }
+  d.forEach(r => { const i = F.days - 1 - Math.round((new Date(NOW.toDateString()) - new Date(r.t.toDateString())) / DAY); if (days[i]) { days[i].in += r.in - r.cached; days[i].cached += r.cached; days[i].out += r.out; days[i].n++; } });
+  const max = Math.max(...days.map(x => x.in + x.cached + x.out), 1);
+  const step = Math.pow(10, Math.floor(Math.log10(max / 4))); const nice = [1, 2, 2.5, 5, 10].map(m => m * step).find(s => max / s <= 4.5) || step * 10;
+  const top = Math.ceil(max / nice) * nice, y = v => Tp + ih - v / top * ih;
+  const bw = iw / days.length, barW = Math.max(2, Math.min(28, bw * .62));
+  let g = "";
+  for (let v = 0; v <= top + 1; v += nice) g += `<line class="grid" x1="${L}" x2="${W - Rr}" y1="${y(v)}" y2="${y(v)}"/><text x="${L - 8}" y="${y(v) + 4}" text-anchor="end">${fmt(v)}</text>`;
+  const every = Math.ceil(days.length / 8);
+  days.forEach((x, i) => {
+    const cx = L + bw * i + bw / 2, x0 = cx - barW / 2;
+    let segs = "", acc = 0;
+    const parts = [["in", "--s1"], ["cached", "--s2"], ["out", "--s3"]].filter(([k]) => x[k] > 0);
+    parts.forEach(([k, c], j) => {
+      const h = x[k] / top * ih; const y1 = y(acc + x[k]), gap = j < parts.length - 1 || true ? 0 : 0;
+      const isTop = j === parts.length - 1, hh = Math.max(h - (j > 0 ? 2 : 0), .5), yy = y1;
+      const r = isTop ? Math.min(4, barW / 2, hh) : 0;
+      segs += `<path fill="var(${c})" d="M${x0},${yy + hh} V${yy + r} Q${x0},${yy} ${x0 + r},${yy} H${x0 + barW - r} Q${x0 + barW},${yy} ${x0 + barW},${yy + r} V${yy + hh} Z"/>`;
+      acc += x[k];
+    });
+    g += `<rect class="hit" data-i="${i}" x="${L + bw * i}" y="${Tp}" width="${bw}" height="${ih}"/><g class="col" data-c="${i}">${segs}</g>`;
+    if (i % every === 0 || (i === days.length - 1 && i % every >= every * .6)) g += `<text x="${cx}" y="${H - 6}" text-anchor="middle">${x.day.toLocaleDateString("en-US", { month: "short", day: "numeric" })}</text>`;
+  });
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.innerHTML = g;
+  const tip = $("#tip");
+  svg.querySelectorAll(".hit").forEach(h => {
+    h.onmouseenter = () => { svg.classList.add("hovering"); svg.querySelectorAll(".col").forEach(c => c.classList.toggle("hov", c.dataset.c === h.dataset.i)); };
+    h.onmousemove = e => {
+      const x = days[+h.dataset.i], wrap = $("#chartWrap").getBoundingClientRect();
+      tip.style.display = "block";
+      tip.innerHTML = `<b>${x.day.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })}</b><span class="subtle"> · ${x.n} requests</span>
+        <div class="row" style="margin-top:6px"><span class="row" style="gap:6px"><i style="background:var(--s1)"></i>Input</span><span class="num">${x.in.toLocaleString()}</span></div>
+        <div class="row"><span class="row" style="gap:6px"><i style="background:var(--s2)"></i>Cached input</span><span class="num">${x.cached.toLocaleString()}</span></div>
+        <div class="row"><span class="row" style="gap:6px"><i style="background:var(--s3)"></i>Output</span><span class="num">${x.out.toLocaleString()}</span></div>
+        <div class="row" style="border-top:1px solid var(--border);margin-top:5px;padding-top:5px"><span>Total</span><span class="num">${(x.in + x.cached + x.out).toLocaleString()}</span></div>`;
+      let lx = e.clientX - wrap.left + 14; if (lx + 200 > wrap.width) lx = e.clientX - wrap.left - 214;
+      tip.style.left = lx + "px"; tip.style.top = Math.max(4, e.clientY - wrap.top - 60) + "px";
+    };
+  });
+  svg.onmouseleave = () => { tip.style.display = "none"; svg.classList.remove("hovering"); svg.querySelectorAll(".col.hov").forEach(c => c.classList.remove("hov")); };
+  $("#chartTable").innerHTML = `<table class="table"><thead><tr><th>Day</th><th class="num">Requests</th><th class="num">Input</th><th class="num">Cached input</th><th class="num">Output</th></tr></thead><tbody>${[...days].reverse().map(x => `<tr><td>${x.day.toLocaleDateString("en-US", { month: "short", day: "numeric" })}</td><td class="num">${x.n}</td><td class="num">${x.in.toLocaleString()}</td><td class="num">${x.cached.toLocaleString()}</td><td class="num">${x.out.toLocaleString()}</td></tr>`).join("")}</tbody></table>`;
+}
+$("#chartView").addEventListener("segchange", e => { const t = e.detail === "table"; $("#chartWrap").classList.toggle("hidden", t); $("#chartTable").classList.toggle("hidden", !t); });
+new ResizeObserver(() => chart(filtered())).observe($("#chartWrap"));
+
+function group(d, key) {
+  const m = new Map();
+  d.forEach(r => { const k = typeof key === "function" ? key(r) : r[key]; const g = m.get(k) || { k, n: 0, in: 0, out: 0, cached: 0, cost: 0, priced: false, comp: 0, r }; g.n++; g.in += r.in; g.out += r.out; g.cached += r.cached; if (r.cost != null) { g.cost += r.cost; g.priced = true; } if (r.kind === "compaction") g.comp++; m.set(k, g); });
+  return [...m.values()].sort((a, b) => (b.in + b.out) - (a.in + a.out));
+}
+function roleBars(d) {
+  const g = group(d, "role"), max = Math.max(...g.map(x => x.in + x.out), 1), tot = g.reduce((a, x) => a + x.in + x.out, 0) || 1;
+  $("#roleBars").innerHTML = g.length ? g.map(x => `<div class="bl-row"><div class="row">${roleChip(x.k)}<span class="spacer"></span><span class="num">${fmt(x.in + x.out)}</span><span class="subtle num" style="width:36px;text-align:right">${Math.round((x.in + x.out) / tot * 100)}%</span></div>
+    <div class="track"><div class="fill" style="width:${(x.in + x.out) / max * 100}%"></div></div></div>`).join("") : '<span class="small muted">No requests match these filters.</span>';
+}
+const shareCell = (v, tot) => `<div class="share"><div class="track"><div class="fill" style="width:${v / (tot || 1) * 100}%"></div></div><span class="xs subtle num" style="width:32px;text-align:right">${Math.round(v / (tot || 1) * 100)}%</span></div>`;
+function breakdowns(d) {
+  const tot = d.reduce((a, r) => a + r.in + r.out, 0);
+  const head = first => `<thead><tr><th>${first}</th><th class="num">Requests</th><th class="num">Input</th><th class="num">Cached</th><th class="num">Output</th><th class="num">Cost</th><th>Share of tokens</th></tr></thead>`;
+  const cells = x => `<td class="num">${x.n.toLocaleString()}</td><td class="num">${fmt(x.in - x.cached)}</td><td class="num">${fmt(x.cached)}</td><td class="num">${fmt(x.out)}</td><td class="num">${x.priced ? money(x.cost) : "—"}</td><td>${shareCell(x.in + x.out, tot)}</td>`;
+  $("#tModel").innerHTML = head("Model · provider") + "<tbody>" + group(d, "model").map(x => { const [m, p] = x.k.split(" · "); return `<tr><td><span class="mono" style="font-size:12px;font-weight:600">${m}</span>${MODELS[x.k].est ? '<span class="est">est.</span>' : ""}<div class="xs subtle">${p}${MODELS[x.k].p ? "" : " · no price set"}</div></td>${cells(x)}</tr>`; }).join("") + "</tbody>";
+  $("#tRole").innerHTML = head("Role") + "<tbody>" + group(d, "role").map(x => `<tr><td>${roleChip(x.k)}<div class="xs subtle">Default: ${ROLE_MODEL[x.k].split(" · ")[0]}</div></td>${cells(x)}</tr>`).join("") + "</tbody>";
+  $("#tProject").innerHTML = head("Project") + "<tbody>" + group(d, "project").map(x => `<tr style="cursor:pointer" data-proj="${x.k}"><td><b class="small">${x.k}</b><div class="xs subtle">${PROJECTS[x.k].chats.length} chats · ${x.comp} compactions</div></td>${cells(x)}</tr>`).join("") + "</tbody>";
+  $("#tChat").innerHTML = head("Project › chat") + "<tbody>" + group(d, r => r.project + " › " + r.chat).map(x => `<tr><td><span class="small">${x.k.split(" › ")[1]}</span><div class="xs subtle">${x.k.split(" › ")[0]} · ${x.comp} compactions</div></td>${cells(x)}</tr>`).join("") + "</tbody>";
+  document.querySelectorAll("[data-proj]").forEach(tr => tr.onclick = () => { setProject(tr.dataset.proj); scrollTo({ top: 0, behavior: "smooth" }); Kiln.toast(`Showing ${tr.dataset.proj}`, "filter"); });
+}
+function projChats(d) {
+  const el = $("#projChats");
+  if (!F.project) { el.classList.add("hidden"); return; }
+  el.classList.remove("hidden");
+  const g = group(d, "chat");
+  el.innerHTML = `<div class="card-head"><i data-lucide="messages-square" class="icon-sm muted"></i><h3 class="grow">Chats in ${F.project}</h3><a class="btn sm" href="studio.html"><i data-lucide="arrow-up-right" class="icon-sm"></i>Open project</a></div>
+    <div class="list">${PROJECTS[F.project].chats.map(c => { const x = g.find(y => y.k === c);
+      return `<div class="list-row hover" data-chat="${c}"><i data-lucide="message-square" class="icon-sm subtle"></i><span class="grow"><b class="small">${c}</b><span class="xs subtle" style="display:block">${x ? x.n + " requests · " + x.comp + " context compaction" + (x.comp === 1 ? "" : "s") : "No requests in this range"}</span></span>
+      ${x ? `<span class="num small">${fmt(x.in + x.out)} tokens</span><span class="num small muted" style="width:70px;text-align:right">${x.priced ? money(x.cost) : "—"}</span>` : ""}<i data-lucide="chevron-right" class="icon-sm subtle"></i></div>`; }).join("")}</div>`;
+  el.querySelectorAll("[data-chat]").forEach(r => r.onclick = () => { F.chat = r.dataset.chat; $("#fChat").value = r.dataset.chat; const dd = filtered(); kpis(dd); chart(dd); roleBars(dd); breakdowns(dd); page = 0; log(dd); Kiln.icons(); });
+}
+
+let page = 0, logRows = []; const PER = 20;
+function log(d) {
+  logRows = d;
+  const sl = d.slice(page * PER, page * PER + PER);
+  $("#tLog").innerHTML = `<thead><tr><th>Time</th><th>Project › chat</th><th>Role</th><th>Model</th><th class="num">In</th><th class="num">Out</th><th class="num">Cached</th><th class="num">TTFT</th><th class="num">Total</th><th>Status</th><th class="num">Cost</th></tr></thead><tbody>` +
+    (sl.length ? sl.map(r => `<tr data-id="${r.id}" class="${r.parent ? "sub" : ""}">
+      <td class="muted">${r.parent ? '<i data-lucide="corner-down-right" class="icon-sm subtle" style="vertical-align:-3px;margin-right:4px"></i>' : ""}${tstr(r.t)}</td>
+      <td><span class="muted">${r.project}</span> › ${r.chat}</td>
+      <td>${roleChip(r.role)}${r.kind === "compaction" ? ' <span class="badge xs">compaction</span>' : ""}${r.kind === "vision" ? ' <span class="badge xs">sub-step</span>' : ""}</td>
+      <td><span class="mono" style="font-size:11.5px">${r.model.split(" · ")[0]}</span><div class="xs subtle">${r.model.split(" · ")[1]}</div></td>
+      <td class="num">${r.in.toLocaleString()}${r.est ? '<span class="est">est.</span>' : ""}</td><td class="num">${r.out.toLocaleString()}${r.est ? '<span class="est">est.</span>' : ""}</td><td class="num">${r.cached ? r.cached.toLocaleString() : "—"}</td>
+      <td class="num">${r.ttft ? (r.ttft / 1000).toFixed(2) + "s" : "—"}</td><td class="num">${(r.total / 1000).toFixed(1)}s</td><td>${statusBadge(r)}</td><td class="num">${money(r.cost)}</td></tr>`).join("")
+      : '<tr><td colspan="11"><div class="empty" style="padding:28px"><div class="empty-icon"><i data-lucide="search-x"></i></div>No requests match these filters.</div></td></tr>') + "</tbody>";
+  $("#pgInfo").textContent = d.length ? `${page * PER + 1}–${Math.min(d.length, page * PER + PER)} of ${d.length.toLocaleString()} requests` : "0 requests";
+  $("#pgPrev").disabled = page === 0; $("#pgNext").disabled = (page + 1) * PER >= d.length;
+  document.querySelectorAll("#tLog [data-id]").forEach(tr => tr.onclick = () => detail(rows.find(r => r.id === tr.dataset.id)));
+  Kiln.icons();
+}
+$("#pgPrev").onclick = () => { page--; log(logRows); };
+$("#pgNext").onclick = () => { page++; log(logRows); };
+
+function detail(r) {
+  const m = MODELS[r.model], unc = r.in - r.cached, tot = r.in + r.out || 1;
+  $("#dTitle").innerHTML = `${roleChip(r.role)} <span class="muted" style="font-weight:500">· ${tstr(r.t)}</span>`;
+  $("#dId").textContent = r.id + (r.parent ? ` · sub-step of ${r.parent}` : "");
+  const statusText = r.status === "401" ? '<div class="callout danger small"><i data-lucide="octagon-alert" style="color:var(--danger)"></i><span><b>401 Unauthorized.</b> The key for Azure — sandbox was rejected. Nothing was billed. <a href="settings.html">Fix provider</a></span></div>'
+    : r.status === "429" ? `<div class="callout warning small"><i data-lucide="clock" style="color:var(--warning)"></i><span><b>429 Rate limited.</b> Retried ×${r.retries} after 4s, then succeeded. Tokens below are from the successful attempt.</span></div>`
+    : r.status === "cancelled" ? '<div class="callout small"><i data-lucide="circle-stop" class="muted"></i><span>You stopped this run. Tokens up to the cancel are counted.</span></div>' : "";
+  $("#dBody").innerHTML = `${statusText}
+    <div class="col" style="gap:8px"><span class="isec-h xs subtle" style="text-transform:uppercase;letter-spacing:.05em;font-weight:650">Routing</span>
+      <div class="callout info small"><i data-lucide="route" style="color:var(--accent)"></i><span>${r.why}</span></div></div>
+    <dl class="dl">
+      <dt>Project</dt><dd>${r.project}</dd><dt>Chat</dt><dd>${r.chat}</dd>
+      <dt>Model</dt><dd class="mono">${r.model.split(" · ")[0]}</dd><dt>Provider</dt><dd>${r.model.split(" · ")[1]}</dd>
+      <dt>Endpoint</dt><dd class="mono xs">${m.ep}</dd><dt>API</dt><dd>Chat Completions · streaming · <span class="mono xs">include_usage</span></dd>
+    </dl>
+    <div class="col" style="gap:8px"><b class="small">Tokens${r.est ? ' <span class="badge warning">estimated locally</span>' : ' <span class="badge success">provider-reported</span>'}</b>
+      <div class="stack-mini"><span style="width:${unc / tot * 100}%;background:var(--s1)"></span><span style="width:${r.cached / tot * 100}%;background:var(--s2)"></span><span style="width:${r.out / tot * 100}%;background:var(--s3)"></span></div>
+      <dl class="dl"><dt class="row" style="gap:6px"><i style="width:8px;height:8px;border-radius:2px;background:var(--s1)"></i>Input</dt><dd class="num">${unc.toLocaleString()}</dd>
+      <dt class="row" style="gap:6px"><i style="width:8px;height:8px;border-radius:2px;background:var(--s2)"></i>Cached input</dt><dd class="num">${r.cached.toLocaleString()}</dd>
+      <dt class="row" style="gap:6px"><i style="width:8px;height:8px;border-radius:2px;background:var(--s3)"></i>Output</dt><dd class="num">${r.out.toLocaleString()}</dd>
+      <dt>Cost</dt><dd>${r.cost == null ? '— <span class="xs subtle">· <a href="settings.html#models">set a price</a> for this model</span>' : money(r.cost)}</dd></dl></div>
+    <div class="col" style="gap:8px"><b class="small">Timing</b>
+      <dl class="dl"><dt>Time to first token</dt><dd>${r.ttft ? r.ttft + " ms" : "—"}</dd><dt>Total</dt><dd>${r.total.toLocaleString()} ms</dd><dt>Retries</dt><dd>${r.retries || 0}</dd><dt>Status</dt><dd>${statusBadge(r)}</dd></dl></div>
+    <div class="callout small"><i data-lucide="lock" class="muted"></i><span class="muted">Only numbers are logged. The prompt, reply and API key are not stored. To keep request bodies while debugging, turn on <a href="settings.html#privacy">Keep request bodies for debugging</a> (off, local only).</span></div>`;
+  $("#reqDrawer").classList.add("open"); Kiln.icons();
+}
+
+$("#csvBtn").onclick = () => Kiln.toast(`Exported ${filtered().length.toLocaleString()} requests to kiln-usage-2026-12-02.csv`, "download");
+update();
+});
+</script>
+</body>
+</html>

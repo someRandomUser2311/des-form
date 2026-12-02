@@ -1,0 +1,388 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kiln — Skills & templates</title>
+<link rel="stylesheet" href="assets/app.css">
+<script src="https://unpkg.com/lucide@0.469.0/dist/umd/lucide.min.js"></script>
+<script src="assets/app.js"></script>
+<style>
+  .lib-tabs { padding: 0; margin-bottom: 16px; }
+  .toolbar { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; flex-wrap: wrap; }
+  .search { width: 240px; }
+  .item { cursor: pointer; display: flex; flex-direction: column; overflow: hidden; transition: border-color .12s, box-shadow .12s, transform .12s; }
+  .item:hover { border-color: var(--border-strong); box-shadow: var(--shadow-md); transform: translateY(-1px); }
+  .item-body { padding: 14px; display: flex; flex-direction: column; gap: 8px; flex: 1; }
+  .item-foot { display: flex; align-items: center; gap: 6px; padding: 10px 14px; border-top: 1px solid var(--border); }
+  .item-icon { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; flex: none; }
+  .item-icon svg.lucide { width: 18px; height: 18px; }
+  .item p { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-height: 38px; }
+  .tags { display: flex; gap: 5px; flex-wrap: wrap; }
+  .item .thumb { border-radius: 0; border: 0; border-bottom: 1px solid var(--border); }
+
+  /* CSS-drawn layout sketches */
+  .sk { position: absolute; inset: 0; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; background: var(--surface); }
+  .sk .b { background: var(--surface-3); border-radius: 3px; }
+  .sk .t { background: var(--text-3); opacity: .5; height: 4px; border-radius: 2px; }
+  .sk .h { background: var(--text); opacity: .8; height: 8px; border-radius: 2px; }
+  .sk .a { background: var(--accent); border-radius: 3px; }
+  .sk .r { display: flex; gap: 6px; }
+  .sk .c { display: flex; flex-direction: column; gap: 5px; }
+  .sk .f { flex: 1; }
+  .sk.dark { background: #15161a; }
+  .sk.dark .b { background: #262830; } .sk.dark .t { background: #9aa0ad; } .sk.dark .h { background: #f2f2f2; }
+  .thumb-wrap { padding: 14px; background: var(--canvas); }
+  .thumb-wrap .thumb { box-shadow: var(--shadow-sm); }
+
+  /* drawer */
+  .drawer-head { display: flex; align-items: center; gap: 12px; padding: 16px 18px; border-bottom: 1px solid var(--border); }
+  .drawer-body { flex: 1; overflow: auto; padding: 18px; display: flex; flex-direction: column; gap: 20px; }
+  .drawer-foot { display: flex; gap: 8px; padding: 14px 18px; border-top: 1px solid var(--border); }
+  .dsec h4 { font-size: 11.5px; text-transform: uppercase; letter-spacing: .04em; color: var(--text-3); margin-bottom: 8px; }
+  .input-list { display: flex; flex-direction: column; gap: 6px; }
+  .input-list div { display: flex; gap: 8px; align-items: flex-start; }
+  .file-row { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--border); }
+  .file-row:last-child { border-bottom: 0; }
+
+  /* craft */
+  .craft-row { display: flex; align-items: center; gap: 14px; padding: 14px 16px; border-bottom: 1px solid var(--border); }
+  .craft-row:last-child { border-bottom: 0; }
+  .craft-icon { width: 34px; height: 34px; border-radius: 9px; background: var(--surface-2); display: grid; place-items: center; flex: none; color: var(--text-2); }
+
+  .drop { border: 1.5px dashed var(--border-strong); border-radius: var(--r-lg); padding: 22px; text-align: center; color: var(--text-2); background: var(--surface-2); display: flex; flex-direction: column; align-items: center; gap: 6px; cursor: pointer; }
+  .drop:hover { border-color: var(--accent); color: var(--text); }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar" data-sidebar="library"></aside>
+  <main class="main">
+    <div class="titlebar">
+      <span class="small muted">Skills & templates</span>
+      <span class="spacer"></span>
+      <button class="btn ghost sm" data-toast="Opened ~/Kiln/library in Finder"><i data-lucide="folder-open"></i>~/Kiln/library</button>
+    </div>
+    <div class="page">
+      <div class="page-inner">
+        <div class="page-head">
+          <div class="grow">
+            <h1>Skills & templates</h1>
+            <p class="muted">Skills tell the agent <i>how</i> to work. Templates give it a starting layout. Both are plain folders you can read and edit.</p>
+          </div>
+          <button class="btn" data-open="#add-skill"><i data-lucide="plus"></i>Add skill</button>
+        </div>
+
+        <div class="tabs lib-tabs" data-tabs="lib" id="lib-tabs">
+          <button data-tab="skills" class="on"><i data-lucide="wand-sparkles"></i>Skills <span class="badge" id="n-skills"></span></button>
+          <button data-tab="templates"><i data-lucide="layout-template"></i>Templates <span class="badge" id="n-templates"></span></button>
+          <button data-tab="craft"><i data-lucide="ruler"></i>Craft guides <span class="badge">8</span></button>
+        </div>
+
+        <div class="toolbar" id="toolbar">
+          <div class="row" data-chips="single" id="cats" style="flex-wrap:wrap;gap:6px"></div>
+          <span class="spacer"></span>
+          <div class="input-group search">
+            <span class="addon"><i data-lucide="search" class="icon-sm"></i></span>
+            <input class="input" id="q" placeholder="Search skills and templates">
+          </div>
+        </div>
+
+        <div data-panel="lib:skills"><div class="grid c3" id="skills-grid"></div></div>
+        <div data-panel="lib:templates" class="hidden"><div class="grid c3" id="tpl-grid"></div></div>
+        <div class="empty hidden" id="empty">
+          <div class="empty-icon"><i data-lucide="search-x"></i></div>
+          <h3>Nothing matches</h3><p class="small">Try a different category or search term.</p>
+        </div>
+
+        <!-- Craft guides -->
+        <div data-panel="lib:craft" class="hidden">
+          <div class="callout info" style="margin-bottom:14px">
+            <i data-lucide="info"></i>
+            <div class="grow small">
+              <b>Craft guides are short rulebooks added to the agent's instructions.</b>
+              <div class="muted">Bundled from the Open Design project (Apache-2.0). Each enabled guide adds roughly 400–900 tokens to every run.</div>
+            </div>
+          </div>
+          <div class="row" style="margin-bottom:10px">
+            <span class="small"><b id="craft-on">5</b> of 8 enabled</span>
+            <span class="subtle small">· ~<span id="craft-tok">3.4k</span> tokens per run</span>
+            <span class="spacer"></span>
+            <button class="btn sm ghost" id="craft-all">Enable all</button>
+          </div>
+          <div class="card" id="craft-list"></div>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<!-- ================= DETAIL DRAWER ================= -->
+<aside class="drawer" id="detail">
+  <div class="drawer-head">
+    <div class="item-icon" id="dr-icon"></div>
+    <div class="grow"><h2 id="dr-name">Skill</h2><div class="row small muted" id="dr-meta"></div></div>
+    <button class="btn ghost icon" data-close><i data-lucide="x"></i></button>
+  </div>
+  <div class="drawer-body">
+    <div class="dsec"><h4>What it does</h4><p id="dr-desc" class="muted" style="line-height:1.6"></p></div>
+    <div class="dsec"><h4>Example output</h4><div class="thumb-wrap" style="border-radius:var(--r-md)"><div class="thumb" id="dr-thumb"></div></div></div>
+    <div class="dsec"><h4>Asks you for</h4><div class="input-list small" id="dr-inputs"></div></div>
+    <div class="dsec"><h4>Works with</h4><div class="tags" id="dr-types"></div></div>
+    <div class="dsec">
+      <div class="row" style="margin-bottom:8px"><h4 style="margin:0" id="dr-file-label">SKILL.md</h4><span class="spacer"></span>
+        <button class="btn ghost sm" data-toast="Opened in your editor"><i data-lucide="external-link"></i>Open</button></div>
+      <div class="code" id="dr-code" style="max-height:220px;white-space:pre-wrap"></div>
+    </div>
+    <div class="dsec"><h4>Files</h4><div id="dr-files"></div></div>
+  </div>
+  <div class="drawer-foot">
+    <button class="btn" data-close data-toast="Added to “Fieldnote landing page”"><i data-lucide="folder-plus"></i>Add to current project</button>
+    <span class="spacer"></span>
+    <a class="btn primary" href="home.html"><i data-lucide="sparkles"></i>Use in new design</a>
+  </div>
+</aside>
+
+<!-- ================= ADD SKILL ================= -->
+<div class="overlay" id="add-skill">
+  <div class="modal" style="width:min(600px,100%)">
+    <div class="modal-head">
+      <div class="grow"><h2>Add a skill</h2><p class="small muted">A skill is a folder with a <code>SKILL.md</code> file, plus optional references and assets.</p></div>
+      <button class="btn ghost icon" data-close><i data-lucide="x"></i></button>
+    </div>
+    <div class="modal-body">
+      <div class="seg" data-seg id="add-mode"><button class="on" data-value="import"><i data-lucide="folder-input"></i>Import folder</button><button data-value="write"><i data-lucide="pen-line"></i>Write new</button></div>
+
+      <div id="add-import" class="col" style="gap:12px">
+        <div class="drop" id="skill-drop"><i data-lucide="folder-down"></i><span class="small"><b>Drop a skill folder</b> or click to choose</span><span class="xs subtle">Copied into ~/Kiln/library/skills</span></div>
+        <div class="card hidden" id="skill-check">
+          <div class="list-row"><i data-lucide="circle-check" style="color:var(--success)"></i><span class="mono small grow">SKILL.md</span><span class="xs subtle">name + description found</span></div>
+          <div class="list-row"><i data-lucide="circle-check" style="color:var(--success)"></i><span class="mono small grow">references/</span><span class="xs subtle">3 files</span></div>
+          <div class="list-row"><i data-lucide="circle-alert" style="color:var(--warning)"></i><span class="mono small grow">assets/</span><span class="xs subtle">Not found · optional</span></div>
+        </div>
+      </div>
+
+      <div id="add-write" class="col hidden" style="gap:12px">
+        <div class="grid c2" style="gap:12px">
+          <div class="field"><label class="label">Name</label><input class="input" value="Release notes page"></div>
+          <div class="field"><label class="label">Category</label><select class="select"><option>Marketing</option><option>Landing page</option><option>Prototype</option><option>Dashboard</option><option>Slides</option><option>Email</option><option>Mobile app</option></select></div>
+        </div>
+        <div class="field"><label class="label">When should the agent use it?</label><input class="input" value="When the brief asks for a changelog or release notes page."></div>
+        <div class="field">
+          <label class="label">Instructions</label>
+          <textarea class="textarea mono" rows="8" style="font-family:var(--font-mono);font-size:12px">---
+name: release-notes-page
+description: Changelog / release notes page with version groups.
+---
+
+# Release notes page
+1. Group entries by version, newest first.
+2. Each entry: tag (New / Improved / Fixed), one-line title, short body.
+3. Sticky version index on the left at ≥1024px.
+4. Use the active design system's badge styles for tags.</textarea>
+          <span class="hint">Markdown. Keep it focused — the agent reads this on every run that uses the skill.</span>
+        </div>
+      </div>
+    </div>
+    <div class="modal-foot"><button class="btn" data-close>Cancel</button><button class="btn primary" data-close data-toast="Skill added to your library">Add skill</button></div>
+  </div>
+</div>
+
+<script>
+(function () {
+  const $ = s => document.querySelector(s);
+  const CATS = ["All", "Prototype", "Landing page", "Dashboard", "Slides", "Mobile app", "Email", "Marketing"];
+  const TINT = {
+    "Prototype": ["#e8ecff", "#3d5afe"], "Landing page": ["#fff0e6", "#ef6c1a"], "Dashboard": ["#e0f5f9", "#0e7490"],
+    "Slides": ["#f3e8ff", "#7c3aed"], "Mobile app": ["#e3f4ea", "#198754"], "Email": ["#fdf3dc", "#b7791f"], "Marketing": ["#fde8ef", "#be185d"],
+  };
+
+  /* ---------- sketches ---------- */
+  const T = (w) => `<span class="t" style="width:${w}%"></span>`;
+  const SK = {
+    landing: `<div class="sk"><div class="r"><span class="b" style="width:18%;height:6px"></span><span class="f"></span>${T(8)}${T(8)}${T(8)}</div>
+      <div class="c" style="align-items:center;margin-top:10px;gap:6px"><span class="h" style="width:62%"></span><span class="h" style="width:44%"></span>${T(50)}<span class="a" style="width:16%;height:9px;margin-top:4px"></span></div>
+      <div class="r" style="margin-top:auto"><span class="b f" style="height:26px"></span><span class="b f" style="height:26px"></span><span class="b f" style="height:26px"></span></div></div>`,
+    editorial: `<div class="sk"><div class="r"><span class="h" style="width:30%;height:6px"></span><span class="f"></span>${T(20)}</div><span class="t" style="width:100%;height:1px"></span>
+      <div class="r f"><div class="c f"><span class="h" style="width:90%;height:12px"></span><span class="h" style="width:70%;height:12px"></span>${T(95)}${T(90)}${T(80)}</div><span class="b" style="width:42%"></span></div></div>`,
+    split: `<div class="sk"><div class="r"><span class="a" style="width:10%;height:6px"></span><span class="f"></span><span class="a" style="width:10%;height:8px"></span></div>
+      <div class="r f" style="align-items:center"><div class="c f"><span class="h" style="width:85%"></span><span class="h" style="width:60%"></span>${T(80)}${T(70)}<div class="r"><span class="a" style="width:24%;height:9px"></span><span class="b" style="width:24%;height:9px"></span></div></div><span class="b f" style="height:80%;border-radius:6px"></span></div></div>`,
+    dash: `<div class="sk dark" style="flex-direction:row;padding:0"><div class="c" style="width:18%;padding:10px 8px;background:#1c1e25">${T(80)}${T(60)}${T(70)}${T(50)}</div>
+      <div class="c f" style="padding:10px"><div class="r"><span class="b f" style="height:20px"></span><span class="b f" style="height:20px"></span><span class="b f" style="height:20px"></span><span class="b f" style="height:20px"></span></div>
+      <div class="r f"><span class="b f" style="background:linear-gradient(180deg,transparent 40%,#22d3ee55)"></span><span class="b" style="width:32%"></span></div><span class="b" style="height:18px"></span></div></div>`,
+    deck: `<div class="sk" style="background:var(--canvas);flex-direction:row;padding:10px;gap:8px"><div class="c" style="width:18%">${[1,2,3,4].map(()=>'<span class="b" style="height:16px;background:var(--surface)"></span>').join("")}</div>
+      <div class="f" style="background:var(--surface);border-radius:4px;padding:12px;display:flex;flex-direction:column;gap:6px"><span class="a" style="width:10%;height:3px"></span><span class="h" style="width:70%;height:10px"></span><span class="h" style="width:50%;height:10px"></span><div class="r" style="margin-top:auto"><span class="b f" style="height:22px"></span><span class="b f" style="height:22px"></span><span class="b f" style="height:22px"></span></div></div></div>`,
+    bento: `<div class="sk"><span class="h" style="width:40%;align-self:center"></span><div class="r f"><span class="b" style="flex:2;border-radius:6px"></span><div class="c f"><span class="a f" style="border-radius:6px;opacity:.85"></span><span class="b f" style="border-radius:6px"></span></div></div><div class="r" style="height:26%"><span class="b f" style="border-radius:6px"></span><span class="b" style="flex:2;border-radius:6px"></span></div></div>`,
+    mobile: `<div class="sk" style="background:var(--canvas);flex-direction:row;justify-content:center;gap:10px;padding:10px">${[0,1,2].map(i=>`<div style="width:22%;background:var(--surface);border-radius:8px;padding:8px 6px;display:flex;flex-direction:column;gap:4px;box-shadow:var(--shadow-sm)"><span class="b" style="height:${i===1?40:30}%;border-radius:5px"></span><span class="h" style="width:70%;height:5px"></span>${T(90)}${T(60)}<span class="a" style="height:8px;margin-top:auto;border-radius:4px"></span></div>`).join("")}</div>`,
+    email: `<div class="sk" style="background:var(--canvas);align-items:center"><div style="width:58%;background:var(--surface);border-radius:4px;padding:10px;display:flex;flex-direction:column;gap:5px;height:100%"><span class="b" style="width:30%;height:6px;align-self:center"></span><span class="b" style="height:34%"></span><span class="h" style="width:70%;height:6px"></span>${T(95)}${T(85)}<span class="a" style="width:34%;height:9px;align-self:center;margin-top:auto"></span></div></div>`,
+    pricing: `<div class="sk"><span class="h" style="width:36%;align-self:center"></span>${T(30).replace('style="', 'style="align-self:center;')}<div class="r f" style="margin-top:6px">${[0,1,2].map(i=>`<div class="c f" style="border:1px solid ${i===1?"var(--accent)":"var(--border)"};border-radius:5px;padding:7px">${T(40)}<span class="h" style="width:50%;height:9px"></span>${T(80)}${T(70)}${T(75)}<span class="${i===1?"a":"b"}" style="height:8px;margin-top:auto"></span></div>`).join("")}</div></div>`,
+    event: `<div class="sk dark" style="justify-content:center;align-items:flex-start;padding:16px;background:linear-gradient(135deg,#1b1530,#3b1d5e)"><span class="t" style="width:20%;background:#f0abfc"></span><span class="h" style="width:70%;height:14px"></span><span class="h" style="width:50%;height:14px"></span><div class="r" style="margin-top:6px"><span class="a" style="width:60px;height:10px;background:#f0abfc"></span><span class="b" style="width:60px;height:10px"></span></div></div>`,
+    case: `<div class="sk"><div class="r">${T(14)}<span class="f"></span>${T(10)}</div><span class="h" style="width:55%;height:10px;margin-top:4px"></span>${T(40)}<span class="b f" style="border-radius:5px"></span><div class="r"><div class="c f">${T(90)}${T(70)}</div><div class="c f">${T(80)}${T(60)}</div><div class="c f">${T(85)}${T(50)}</div></div></div>`,
+  };
+
+  /* ---------- data ---------- */
+  const SKILLS = [
+    { id: "landing", name: "Landing page builder", cat: "Landing page", icon: "layout-template", kind: "landing", desc: "Builds a complete marketing page — hero, proof, features, pricing teaser and footer — from a one-line brief.", tags: ["Bundled"],
+      inputs: ["Product name and one-line pitch", "Audience and main call to action", "Optional: sections to include or skip"], types: ["Landing page", "Marketing"] },
+    { id: "dash", name: "Dashboard composer", cat: "Dashboard", icon: "gauge", kind: "dash", desc: "Lays out KPI tiles, charts and tables with realistic sample data, sized for a 1440px desktop.", tags: ["Bundled"],
+      inputs: ["What the dashboard tracks", "3–6 key metrics", "Optional: paste a CSV for realistic numbers"], types: ["Dashboard", "Prototype"] },
+    { id: "pitch", name: "Pitch deck", cat: "Slides", icon: "presentation", kind: "deck", desc: "A 10–14 slide investor deck with speaker notes. One idea per slide, consistent grid.", tags: ["Bundled"],
+      inputs: ["Company, stage and raise", "Problem, solution, traction numbers", "Slide count"], types: ["Slides"] },
+    { id: "weekly", name: "Weekly update deck", cat: "Slides", icon: "calendar-range", kind: "deck", desc: "Turns pasted notes into a short status deck: highlights, metrics, risks and next steps.", tags: ["Bundled"],
+      inputs: ["Raw notes or bullet list", "Audience (team, leadership, board)"], types: ["Slides"] },
+    { id: "mobile", name: "Mobile app screens", cat: "Mobile app", icon: "smartphone", kind: "mobile", desc: "Designs 3–6 connected iOS-sized screens on one canvas, with tap targets of at least 44px.", tags: ["Bundled"],
+      inputs: ["App purpose", "Screens to include", "Light, dark or both"], types: ["Mobile app", "Prototype"] },
+    { id: "onboard", name: "Onboarding flow", cat: "Prototype", icon: "footprints", kind: "mobile", desc: "A clickable multi-step onboarding with progress, validation states and a finish screen.", tags: ["Bundled"],
+      inputs: ["Steps and the data each step collects", "Tone (playful, neutral, formal)"], types: ["Prototype", "Mobile app"] },
+    { id: "hifi", name: "Wireframe to hi-fi", cat: "Prototype", icon: "wand-sparkles", kind: "split", desc: "Reads a sketch or screenshot and rebuilds it as polished HTML in the active design system.", tags: ["Bundled", "Needs vision"],
+      inputs: ["An image of the wireframe", "Any notes on behaviour"], types: ["Prototype", "Landing page"] },
+    { id: "critique", name: "Design critique", cat: "Prototype", icon: "scan-eye", kind: "landing", desc: "Reviews the current design against the enabled craft guides and leaves element comments you can accept or dismiss.", tags: ["Bundled"],
+      inputs: ["Nothing — runs on the open project", "Optional: focus area (copy, contrast, spacing)"], types: ["Any project"] },
+    { id: "email", name: "Transactional email", cat: "Email", icon: "mail", kind: "email", desc: "Table-based, inline-styled HTML email that renders in common mail clients. 600px wide.", tags: ["Bundled"],
+      inputs: ["Email purpose (receipt, invite, reset…)", "Key fields to show"], types: ["Email"] },
+    { id: "pricing", name: "Pricing page", cat: "Marketing", icon: "badge-dollar-sign", kind: "pricing", desc: "Three-tier pricing with a monthly/annual toggle, comparison table and FAQ.", tags: ["Bundled"],
+      inputs: ["Plan names and prices", "Feature list per plan"], types: ["Landing page", "Marketing"] },
+    { id: "ads", name: "Social ad set", cat: "Marketing", icon: "megaphone", kind: "event", desc: "One message rendered at 1:1, 4:5 and 9:16, ready to export as PNG.", tags: ["Bundled"],
+      inputs: ["Headline and offer", "Brand assets to use"], types: ["Marketing"] },
+    { id: "table", name: "Data table", cat: "Dashboard", icon: "table-2", kind: "dash", desc: "Sortable, filterable table with empty, loading and error states included.", tags: ["Bundled"],
+      inputs: ["Columns and sample rows", "Row actions"], types: ["Dashboard", "Prototype"] },
+    { id: "acme-notes", name: "Acme release notes", cat: "Email", icon: "newspaper", kind: "email", desc: "Your team's monthly release email: three highlights, small changes list, and a footer CTA.", tags: ["Mine"],
+      inputs: ["List of shipped changes", "Month"], types: ["Email"] },
+  ];
+  const TEMPLATES = [
+    { id: "t-editorial", name: "Editorial magazine", cat: "Landing page", kind: "editorial", desc: "Big serif headline, lead story with image, column grid of stories." },
+    { id: "t-split", name: "Split hero SaaS", cat: "Landing page", kind: "split", desc: "Headline left, product shot right, two CTAs and a logo row." },
+    { id: "t-bento", name: "Bento feature grid", cat: "Marketing", kind: "bento", desc: "Asymmetric tiles to show off 5–7 features at a glance." },
+    { id: "t-kpi", name: "KPI overview", cat: "Dashboard", kind: "dash", desc: "Dark sidebar app shell with metric tiles, trend chart and table." },
+    { id: "t-swiss", name: "Swiss grid deck", cat: "Slides", kind: "deck", desc: "Strict 12-column slides with a strong type hierarchy." },
+    { id: "t-onboard", name: "Mobile onboarding", cat: "Mobile app", kind: "mobile", desc: "Three-screen welcome flow with illustration slots." },
+    { id: "t-news", name: "Newsletter email", cat: "Email", kind: "email", desc: "Single-column, image header, story list, footer links." },
+    { id: "t-pricing", name: "Three-tier pricing", cat: "Marketing", kind: "pricing", desc: "Highlighted middle plan, annual toggle, FAQ below." },
+    { id: "t-event", name: "Event announcement", cat: "Marketing", kind: "event", desc: "Bold gradient poster with date, venue and RSVP." },
+    { id: "t-case", name: "Portfolio case study", cat: "Prototype", kind: "case", desc: "Project title, hero image, then challenge / approach / result." },
+  ];
+  const CRAFT = [
+    ["typography", "Typography", "type", "Scale, line length, leading and hierarchy rules.", 820, true],
+    ["color", "Color", "palette", "Contrast minimums, accent restraint, neutral ramps.", 640, true],
+    ["a11y", "Accessibility baseline", "accessibility", "Focus states, alt text, landmarks, 44px targets.", 760, true],
+    ["slop", "Anti-AI-slop", "ban", "Bans generic gradients, emoji icons, filler copy and lorem ipsum.", 540, true],
+    ["ux", "Laws of UX", "brain", "Fitts, Hick, Jakob and friends applied to layout decisions.", 690, true],
+    ["motion", "Animation discipline", "move", "When motion helps, durations, easing, reduced-motion.", 480, false],
+    ["forms", "Form validation", "text-cursor-input", "Inline errors, timing, helpful messages, required fields.", 610, false],
+    ["rtl", "RTL & bidi", "languages", "Logical properties and mirroring for right-to-left scripts.", 430, false],
+  ];
+
+  /* ---------- render ---------- */
+  let cat = "All", tab = "skills";
+  $("#cats").innerHTML = CATS.map(c => `<button class="chip sm ${c === "All" ? "on" : ""}" data-c="${c}">${c}</button>`).join("");
+  $("#n-skills").textContent = SKILLS.length; $("#n-templates").textContent = TEMPLATES.length;
+
+  const iconTile = (s) => { const t = TINT[s.cat]; return `<div class="item-icon" style="background:${t[0]};color:${t[1]}"><i data-lucide="${s.icon}"></i></div>`; };
+  const skillCard = s => `
+    <article class="card item" data-kind="skill" data-id="${s.id}">
+      <div class="item-body">
+        <div class="row">${iconTile(s)}<div class="grow"><h3 class="truncate">${s.name}</h3><div class="xs subtle">${s.cat}</div></div></div>
+        <p class="small muted">${s.desc}</p>
+        <div class="tags">${s.tags.map(t => `<span class="badge ${t === "Mine" ? "accent" : t === "Needs vision" ? "warning" : ""}">${t}</span>`).join("")}</div>
+      </div>
+      <div class="item-foot"><button class="btn ghost sm" data-act="preview"><i data-lucide="eye"></i>Preview</button><span class="spacer"></span>
+        <button class="btn sm" data-act="use"><i data-lucide="sparkles"></i>Use</button></div>
+    </article>`;
+  const tplCard = t => `
+    <article class="card item" data-kind="tpl" data-id="${t.id}">
+      <div class="thumb">${SK[t.kind]}</div>
+      <div class="item-body">
+        <div class="row"><h3 class="grow truncate">${t.name}</h3><span class="badge">${t.cat}</span></div>
+        <p class="small muted">${t.desc}</p>
+      </div>
+      <div class="item-foot"><button class="btn ghost sm" data-act="preview"><i data-lucide="eye"></i>Preview</button><span class="spacer"></span>
+        <button class="btn sm" data-act="use"><i data-lucide="sparkles"></i>Use</button></div>
+    </article>`;
+
+  function render() {
+    const q = $("#q").value.trim().toLowerCase();
+    const match = x => (cat === "All" || x.cat === cat || (x.types || []).includes(cat)) && (!q || (x.name + " " + x.desc).toLowerCase().includes(q));
+    const s = SKILLS.filter(match), t = TEMPLATES.filter(match);
+    $("#skills-grid").innerHTML = s.map(skillCard).join("");
+    $("#tpl-grid").innerHTML = t.map(tplCard).join("");
+    const count = tab === "skills" ? s.length : tab === "templates" ? t.length : 1;
+    $("#empty").classList.toggle("hidden", count > 0);
+    document.querySelectorAll(".item").forEach(el => el.addEventListener("click", e => {
+      const act = e.target.closest("[data-act]");
+      if (act && act.dataset.act === "use") { location.href = "home.html"; return; }
+      openDrawer(el.dataset.kind, el.dataset.id);
+    }));
+    Kiln.icons();
+  }
+
+  function openDrawer(kind, id) {
+    const isSkill = kind === "skill";
+    const x = isSkill ? SKILLS.find(s => s.id === id) : TEMPLATES.find(s => s.id === id);
+    const t = TINT[x.cat];
+    $("#dr-icon").style.background = t[0]; $("#dr-icon").style.color = t[1];
+    $("#dr-icon").innerHTML = `<i data-lucide="${isSkill ? x.icon : "layout-template"}"></i>`;
+    $("#dr-name").textContent = x.name;
+    $("#dr-meta").innerHTML = `<span>${isSkill ? "Skill" : "Template"}</span><span class="subtle">·</span><span>${x.cat}</span><span class="subtle">·</span>
+      ${(x.tags || ["Bundled"]).map(g => `<span class="badge ${g === "Mine" ? "accent" : ""}">${g}</span>`).join("")}`;
+    $("#dr-desc").textContent = x.desc + (isSkill
+      ? " The agent follows these instructions together with the active design system and enabled craft guides."
+      : " The agent copies this layout into your project, then restyles it with the active design system.");
+    $("#dr-thumb").innerHTML = SK[x.kind];
+    const inputs = x.inputs || ["What the page is for", "Real copy, or let the agent draft it", "Images to use (optional)"];
+    $("#dr-inputs").innerHTML = inputs.map(i => `<div><i data-lucide="corner-down-right" class="icon-sm subtle" style="margin-top:2px"></i><span>${i}</span></div>`).join("");
+    $("#dr-types").innerHTML = (x.types || [x.cat]).map(ty => `<span class="chip sm on">${ty}</span>`).join("");
+    const slug = x.name.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+    $("#dr-file-label").textContent = isSkill ? "SKILL.md" : "TEMPLATE.md";
+    $("#dr-code").innerHTML = isSkill
+      ? `<span class="tok-com">---</span>\n<span class="tok-attr">name</span>: <span class="tok-str">${slug}</span>\n<span class="tok-attr">description</span>: <span class="tok-str">${x.desc.split(".")[0]}.</span>\n<span class="tok-attr">project_types</span>: <span class="tok-str">[${(x.types || []).join(", ")}]</span>\n<span class="tok-com">---</span>\n\n<span class="tok-tag"># ${x.name}</span>\n\n1. Read DESIGN.md first. Use only its tokens for color, type and spacing.\n2. Ask for anything listed under "inputs" that the brief is missing.\n3. Write plain HTML/CSS/JS — no frameworks, no build step.\n4. Use real, specific copy. Never lorem ipsum.\n5. Finish by listing what you made and what to try next.`
+      : `<span class="tok-com">---</span>\n<span class="tok-attr">name</span>: <span class="tok-str">${slug}</span>\n<span class="tok-attr">entry</span>: <span class="tok-str">index.html</span>\n<span class="tok-com">---</span>\n\n<span class="tok-tag"># ${x.name}</span>\n\nLayout blueprint. Keep the structure; replace all copy and\nimagery with the user's content. Map colors to --color-* tokens.`;
+    $("#dr-files").innerHTML = (isSkill
+      ? [["file-text", "SKILL.md", "2.1 KB"], ["folder", "references/", "3 files"], ["folder", "assets/", "2 files"]]
+      : [["file-text", "TEMPLATE.md", "0.6 KB"], ["file-code", "index.html", "8.4 KB"], ["file-code", "styles.css", "3.2 KB"], ["image", "preview.png", "140 KB"]])
+      .map(f => `<div class="file-row small"><i data-lucide="${f[0]}" class="icon-sm subtle"></i><span class="mono grow">${f[1]}</span><span class="xs subtle">${f[2]}</span></div>`).join("");
+    $("#detail").classList.add("open");
+    Kiln.icons();
+  }
+
+  function renderCraft() {
+    $("#craft-list").innerHTML = CRAFT.map(c => `
+      <div class="craft-row">
+        <div class="craft-icon"><i data-lucide="${c[2]}"></i></div>
+        <div class="grow"><div style="font-weight:560">${c[1]}</div><div class="small muted">${c[3]}</div></div>
+        <span class="xs subtle mono" style="width:70px;text-align:right">~${c[4]} tok</span>
+        <button class="btn ghost sm" data-toast="Opened ${c[0]}.md"><i data-lucide="file-text"></i>View</button>
+        <label class="row small" style="gap:8px;width:170px;justify-content:flex-end"><span class="muted">Include in agent prompt</span>
+          <span class="switch"><input type="checkbox" data-craft="${c[0]}" ${c[5] ? "checked" : ""}><span></span></span></label>
+      </div>`).join("");
+    const update = () => {
+      const on = [...document.querySelectorAll("[data-craft]")].filter(i => i.checked);
+      $("#craft-on").textContent = on.length;
+      const tok = on.reduce((n, i) => n + CRAFT.find(c => c[0] === i.dataset.craft)[4], 0);
+      $("#craft-tok").textContent = (tok / 1000).toFixed(1) + "k";
+    };
+    document.querySelectorAll("[data-craft]").forEach(i => i.addEventListener("change", update));
+    $("#craft-all").onclick = () => { document.querySelectorAll("[data-craft]").forEach(i => i.checked = true); update(); };
+    update();
+  }
+
+  $("#cats").querySelectorAll(".chip").forEach(c => c.addEventListener("click", () => { cat = c.dataset.c; render(); }));
+  $("#q").addEventListener("input", render);
+  $("#lib-tabs").addEventListener("tabchange", e => {
+    tab = e.detail;
+    $("#toolbar").classList.toggle("hidden", tab === "craft");
+    render();
+    if (tab === "craft") $("#empty").classList.add("hidden");
+  });
+
+  /* add-skill modal */
+  $("#add-mode").addEventListener("segchange", e => {
+    $("#add-import").classList.toggle("hidden", e.detail !== "import");
+    $("#add-write").classList.toggle("hidden", e.detail !== "write");
+  });
+  $("#skill-drop").addEventListener("click", () => $("#skill-check").classList.remove("hidden"));
+
+  render(); renderCraft();
+})();
+</script>
+</body>
+</html>

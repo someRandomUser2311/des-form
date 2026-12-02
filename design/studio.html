@@ -1,0 +1,1167 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kiln — Studio</title>
+<link rel="stylesheet" href="assets/app.css">
+<script src="https://unpkg.com/lucide@0.469.0/dist/umd/lucide.min.js"></script>
+<script src="assets/app.js"></script>
+<style>
+/* ================= Studio layout ================= */
+.studio { height: 100vh; display: grid; grid-template-rows: 46px 1fr; }
+.topbar { display: flex; align-items: center; gap: 8px; padding: 0 10px 0 12px; background: var(--surface); border-bottom: 1px solid var(--border); -webkit-app-region: drag; }
+.topbar > * { -webkit-app-region: no-drag; }
+.topbar .traffic { -webkit-app-region: drag; margin-right: 4px; }
+.proj-name { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; padding: 4px 8px; border-radius: 6px; border: 0; background: none; cursor: pointer; }
+.proj-name:hover { background: var(--surface-2); }
+.center-tools { position: absolute; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; }
+.body { display: grid; grid-template-columns: 340px 1fr 300px; min-height: 0; }
+.body.code-only .canvas { display: none; }
+.body.code-only .codeview, .body.split .codeview { display: flex; }
+.body.code-only { grid-template-columns: 340px 1fr 300px; }
+.body.split { grid-template-columns: 340px 1fr 1fr 300px; }
+.workarea { display: contents; }
+
+/* ================= Chat ================= */
+.chat { display: flex; flex-direction: column; min-height: 0; background: var(--surface); border-right: 1px solid var(--border); }
+.chat-head { display: flex; align-items: center; gap: 6px; padding: 8px 10px 8px 14px; border-bottom: 1px solid var(--border); }
+.msgs { flex: 1; overflow: auto; padding: 16px 14px; display: flex; flex-direction: column; gap: 18px; }
+.msg-user { align-self: flex-end; max-width: 90%; background: var(--surface-2); border: 1px solid var(--border); border-radius: 14px 14px 4px 14px; padding: 9px 12px; }
+.msg-user .ctx { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
+.msg-ai { display: flex; flex-direction: column; gap: 8px; }
+.msg-ai .who { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-3); white-space: nowrap; min-width: 0; }
+.msg-ai .who > .subtle { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.ai-mark { width: 18px; height: 18px; border-radius: 5px; background: var(--text); color: var(--surface); display: grid; place-items: center; font-size: 10px; font-weight: 700; }
+.thought { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--text-3); cursor: pointer; }
+.tools { display: flex; flex-direction: column; gap: 4px; }
+.toolcall { display: flex; align-items: center; gap: 8px; padding: 5px 9px; border: 1px solid var(--border); border-radius: 8px; font-size: 12px; background: var(--surface); color: var(--text-2); }
+.toolcall .file { font-family: var(--font-mono); font-size: 11.5px; color: var(--text); }
+.toolcall .plus { color: var(--success); font-family: var(--font-mono); font-size: 11px; }
+.toolcall .minus { color: var(--danger); font-family: var(--font-mono); font-size: 11px; }
+.toolcall.run svg { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.ctx-chip { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 7px; border-radius: 6px; font-size: 11.5px; background: var(--accent-soft); color: var(--accent); font-family: var(--font-mono); }
+.ctx-chip.c { background: var(--comment-soft); color: var(--comment); font-family: var(--font); font-weight: 560; }
+.ctx-chip button { border: 0; background: none; color: inherit; padding: 0; cursor: pointer; display: inline-flex; opacity: .7; }
+.resolved-list { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border-radius: 8px; background: var(--surface-2); font-size: 12px; }
+.resolved-list div { display: flex; gap: 6px; align-items: flex-start; }
+.msg-actions { display: flex; gap: 2px; }
+.typing { display: inline-flex; gap: 3px; padding: 6px 0; }
+.typing span { width: 6px; height: 6px; border-radius: 50%; background: var(--text-3); animation: blink 1.2s infinite; }
+.typing span:nth-child(2) { animation-delay: .2s; } .typing span:nth-child(3) { animation-delay: .4s; }
+@keyframes blink { 0%, 80%, 100% { opacity: .25; } 40% { opacity: 1; } }
+.composer { margin: 10px; border: 1px solid var(--border-strong); border-radius: 14px; background: var(--surface); box-shadow: var(--shadow-sm); }
+.composer:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.composer .ctx { display: flex; flex-wrap: wrap; gap: 4px; padding: 8px 10px 0; }
+.composer textarea { width: 100%; border: 0; outline: none; resize: none; padding: 9px 12px 4px; background: transparent; min-height: 44px; max-height: 160px; line-height: 1.5; }
+.composer .bar { display: flex; align-items: center; gap: 4px; padding: 6px 8px; }
+.send { width: 28px; height: 28px; border-radius: 8px; border: 0; background: var(--text); color: var(--surface); display: grid; place-items: center; cursor: pointer; }
+.send.stop { background: var(--danger); color: #fff; }
+.model-btn { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 8px; border-radius: 6px; border: 0; background: none; color: var(--text-2); font-size: 12px; cursor: pointer; }
+.model-btn:hover { background: var(--surface-2); }
+.suggest { display: flex; gap: 6px; padding: 0 10px; overflow-x: auto; scrollbar-width: none; }
+
+/* ---------- context meter, roles, compaction ---------- */
+.chat { position: relative; }
+.ctx-meter { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 8px; border-radius: 7px; border: 1px solid var(--border); background: var(--surface); color: var(--text-2); font: 600 11.5px var(--font-mono); cursor: pointer; }
+.ctx-meter:hover { border-color: var(--border-strong); color: var(--text); }
+.ring { --p: 0; --c: var(--accent); width: 14px; height: 14px; border-radius: 50%; flex: none;
+  background: conic-gradient(var(--c) calc(var(--p) * 1%), var(--surface-3) 0);
+  -webkit-mask: radial-gradient(circle 4px, transparent 97%, #000 100%); mask: radial-gradient(circle 4px, transparent 97%, #000 100%); }
+.ctx-meter.warn { color: var(--warning); } .ctx-meter.warn .ring { --c: var(--warning); }
+.ctx-meter.danger { color: var(--danger); } .ctx-meter.danger .ring { --c: var(--danger); }
+.ctx-pop { position: absolute; top: 44px; left: 10px; right: 10px; z-index: 20; padding: 14px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow-lg); }
+.ctx-bar { display: flex; height: 8px; border-radius: 99px; overflow: hidden; background: var(--surface-2); margin: 10px 0; }
+.ctx-bar span { height: 100%; }
+.ctx-row { display: flex; align-items: center; gap: 8px; font-size: 12px; padding: 3px 0; }
+.ctx-row .sw { width: 8px; height: 8px; border-radius: 2px; flex: none; }
+.ctx-row .v { font-family: var(--font-mono); font-size: 11.5px; color: var(--text-2); }
+.role-chip { display: inline-flex; align-items: center; gap: 4px; height: 18px; padding: 0 6px; border-radius: 5px; font-size: 11px; font-weight: 650; background: var(--surface-2); color: var(--text-2); white-space: nowrap; }
+.role-chip.lead { background: var(--accent-soft); color: var(--accent); }
+.role-chip.editor { background: var(--success-soft); color: var(--success); }
+.role-chip.vision { background: var(--warning-soft); color: var(--warning); }
+.role-chip.motion { background: color-mix(in srgb, #a855f7 16%, transparent); color: #9b4dea; }
+.role-chip.auto { background: var(--text); color: var(--surface); }
+.compacted { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px dashed var(--border-strong); border-radius: 10px; font-size: 12px; color: var(--text-2); }
+.compacted .row { flex-wrap: wrap; }
+.compacted ul { margin: 0; padding-left: 16px; display: flex; flex-direction: column; gap: 3px; }
+.msgs > .old { opacity: .42; }
+.role-wrap { position: relative; }
+.role-menu { position: absolute; bottom: calc(100% + 8px); right: -40px; width: 318px; z-index: 30; }
+.role-menu .menu button { align-items: flex-start; padding: 7px 8px; }
+.role-menu .menu button.cur { background: var(--accent-soft); }
+.role-menu .rm-t { display: flex; align-items: center; gap: 6px; font-weight: 560; }
+.role-menu .rm-d { font-size: 11.5px; color: var(--text-3); margin-top: 2px; }
+.escalate { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: 10px; background: var(--warning-soft); font-size: 12.5px; }
+.kpi { padding: 12px; border: 1px solid var(--border); border-radius: 10px; }
+.kpi b { display: block; font-size: 18px; margin-top: 2px; }
+.hbar { height: 6px; border-radius: 99px; background: var(--surface-2); overflow: hidden; }
+.hbar span { display: block; height: 100%; border-radius: 99px; }
+
+/* ================= Canvas ================= */
+.canvas { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--canvas); }
+.canvas-scroll { flex: 1; overflow: auto; padding: 18px 24px 90px; }
+.frame-bar { display: flex; align-items: center; gap: 8px; max-width: 1280px; margin: 0 auto 8px; color: var(--text-3); font-size: 12px; }
+.frame-bar .url { flex: 1; display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; background: var(--surface); border: 1px solid var(--border); border-radius: 7px; color: var(--text-2); }
+.frame-wrap { position: relative; margin: 0 auto; width: 1280px; }
+.frame-wrap.mode-select .site *, .frame-wrap.mode-comment .site * { cursor: default; }
+.frame-wrap.mode-comment .site, .frame-wrap.mode-comment .site * { cursor: crosshair !important; }
+.frame-wrap.mode-text .site * { cursor: text; }
+.frame-wrap.mode-hand .site, .frame-wrap.mode-hand .site * { cursor: grab !important; }
+/* overlay lives at the frame origin and cancels the frame zoom so labels/popovers stay 1:1 */
+.ov { position: absolute; left: 0; top: 0; width: 0; height: 0; overflow: visible; pointer-events: none; z-index: 5; }
+.hover-box, .sel-box { position: absolute; border-radius: 2px; }
+.hover-box { outline: 1.5px solid var(--accent); background: color-mix(in srgb, var(--accent) 6%, transparent); }
+.sel-box { outline: 2px solid var(--accent); }
+.sel-box.multi { outline-style: dashed; }
+.box-label { position: absolute; left: -2px; top: -21px; height: 19px; padding: 0 6px; display: inline-flex; align-items: center; gap: 6px; border-radius: 4px 4px 4px 0; background: var(--accent); color: #fff; font: 600 10.5px/1 var(--font-mono); white-space: nowrap; }
+.box-label .dim { opacity: .75; font-weight: 500; }
+.box-label.warn { background: var(--warning); }
+.sel-bar { position: absolute; pointer-events: auto; display: flex; gap: 1px; padding: 3px; background: var(--surface); border: 1px solid var(--border); border-radius: 9px; box-shadow: var(--shadow-md); z-index: 7; }
+.sel-bar button { white-space: nowrap; display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 7px; border: 0; border-radius: 6px; background: none; color: var(--text-2); cursor: pointer; font-size: 12px; font-weight: 540; }
+.sel-bar button:hover { background: var(--surface-2); color: var(--text); }
+.sel-bar button.ask { color: var(--accent); }
+.sel-bar .sep { width: 1px; background: var(--border); margin: 3px 2px; }
+.pin { position: absolute; pointer-events: auto; width: 24px; height: 24px; margin: -12px 0 0 -12px; border-radius: 50% 50% 50% 3px; background: var(--comment); color: #fff; display: grid; place-items: center; font: 700 11px var(--font); box-shadow: 0 2px 6px rgba(0,0,0,.25), 0 0 0 2px #fff; cursor: pointer; z-index: 6; transition: transform .1s; }
+.pin:hover { transform: scale(1.12); }
+.pin.sent { background: var(--accent); }
+.pin.sent::after { content: ""; position: absolute; inset: -4px; border-radius: 50%; border: 2px solid var(--accent); opacity: .5; animation: pulse 1.4s infinite; }
+@keyframes pulse { 50% { transform: scale(1.25); opacity: 0; } }
+.cpop { position: absolute; pointer-events: auto; width: 290px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow-lg); z-index: 8; }
+.cpop-head { display: flex; align-items: center; gap: 6px; padding: 10px 10px 6px 12px; }
+.cpop-body { padding: 0 12px 10px; display: flex; flex-direction: column; gap: 8px; }
+.cpop textarea { min-height: 64px; }
+.cpop-foot { display: flex; gap: 6px; justify-content: flex-end; padding: 8px 10px; border-top: 1px solid var(--border); }
+.tool-dock { position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 2px; padding: 4px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow-lg); z-index: 10; }
+.tool-dock button { position: relative; width: 32px; height: 32px; border: 0; border-radius: 8px; background: none; color: var(--text-2); display: grid; place-items: center; cursor: pointer; }
+.tool-dock button:hover { background: var(--surface-2); color: var(--text); }
+.tool-dock button.on { background: var(--accent-soft); color: var(--accent); }
+.tool-dock .zoom { display: inline-flex; align-items: center; gap: 4px; height: 32px; padding: 0 8px; font-size: 12px; color: var(--text-2); }
+.mode-banner { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; padding: 5px 6px 5px 12px; border-radius: 99px; background: var(--text); color: var(--surface); font-size: 12px; font-weight: 540; box-shadow: var(--shadow-md); z-index: 10; }
+.mode-banner .btn { height: 24px; border-radius: 99px; }
+
+/* ================= Code view ================= */
+.codeview { display: none; flex-direction: column; min-width: 0; min-height: 0; background: var(--code-bg); border-left: 1px solid var(--border); }
+.code-tabs { display: flex; align-items: center; gap: 2px; padding: 6px 8px; border-bottom: 1px solid var(--border); background: var(--surface); }
+.code-tabs button { height: 26px; padding: 0 10px; border: 0; border-radius: 6px; background: none; color: var(--text-2); font: 12px var(--font-mono); cursor: pointer; }
+.code-tabs button.on { background: var(--surface-2); color: var(--text); }
+.code-lines { flex: 1; overflow: auto; font: 12px/20px var(--font-mono); padding: 8px 0; }
+.cl { display: flex; white-space: pre; padding-right: 16px; cursor: pointer; }
+.cl:hover { background: var(--surface-2); }
+.cl .ln { width: 44px; flex: none; text-align: right; padding-right: 14px; color: var(--text-3); user-select: none; }
+.cl.hl { background: var(--accent-soft); }
+.cl.hl .ln { color: var(--accent); font-weight: 600; }
+.cl.flash { animation: flash 1.2s ease; }
+@keyframes flash { 0% { background: var(--success-soft); } }
+
+/* ================= Inspector ================= */
+.inspector { display: flex; flex-direction: column; min-height: 0; background: var(--surface); border-left: 1px solid var(--border); }
+.inspector .tabs { padding: 0 6px; }
+.inspector .tabs button { padding: 0 7px; font-size: 12.5px; gap: 5px; }
+.inspector .tabs button svg { display: none; }
+.insp-scroll { flex: 1; overflow: auto; }
+.isec { padding: 12px 14px; border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: 8px; }
+.isec-h { display: flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 650; text-transform: uppercase; letter-spacing: .05em; color: var(--text-3); }
+.isec-h .spacer + * { text-transform: none; letter-spacing: 0; }
+.crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; font: 11.5px var(--font-mono); color: var(--text-3); }
+.crumbs button { border: 0; background: none; padding: 1px 3px; border-radius: 4px; color: var(--text-2); font: inherit; cursor: pointer; }
+.crumbs button:hover { background: var(--surface-2); color: var(--text); }
+.crumbs button.cur { color: var(--accent); font-weight: 600; }
+.src-link { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-radius: 7px; background: var(--surface-2); font: 11.5px var(--font-mono); color: var(--text-2); border: 0; width: 100%; cursor: pointer; text-align: left; }
+.src-link:hover { color: var(--text); }
+.pgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.prop { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; border-radius: 6px; background: var(--surface-2); border: 1px solid transparent; font-size: 12px; min-width: 0; }
+.prop:focus-within { border-color: var(--accent); background: var(--surface); }
+.prop .k { color: var(--text-3); font-size: 11px; flex: none; min-width: 14px; }
+.prop input, .prop select { flex: 1; min-width: 0; border: 0; background: none; outline: none; font: 12px var(--font); padding: 0; }
+.prop select { appearance: none; cursor: pointer; }
+.prop.full { grid-column: 1 / -1; }
+.prop input[type=color] { flex: none; width: 18px; height: 18px; padding: 0; border-radius: 4px; overflow: hidden; cursor: pointer; }
+.prop input[type=color]::-webkit-color-swatch-wrapper { padding: 0; } .prop input[type=color]::-webkit-color-swatch { border: 0; border-radius: 4px; }
+.token-tag { font: 10.5px var(--font-mono); color: var(--accent); background: var(--accent-soft); padding: 1px 5px; border-radius: 4px; flex: none; }
+.tokens { display: flex; gap: 5px; flex-wrap: wrap; }
+.tokens button { width: 20px; height: 20px; border-radius: 5px; border: 0; cursor: pointer; box-shadow: inset 0 0 0 1px rgba(0,0,0,.12); }
+.tokens button:hover { outline: 2px solid var(--accent); outline-offset: 1px; }
+.boxm { position: relative; border: 1px dashed var(--border-strong); border-radius: 8px; padding: 18px 26px; font: 10.5px var(--font-mono); color: var(--text-3); text-align: center; }
+.boxm .pad { border: 1px solid var(--border-strong); border-radius: 6px; padding: 16px 24px; background: var(--surface-2); position: relative; }
+.boxm .core { height: 22px; border-radius: 4px; background: var(--accent-soft); color: var(--accent); display: grid; place-items: center; }
+.boxm .lbl { position: absolute; top: 3px; left: 6px; font-size: 9.5px; text-transform: uppercase; letter-spacing: .05em; }
+.boxm input { position: absolute; width: 28px; border: 0; background: none; text-align: center; font: 11px var(--font-mono); color: var(--text); outline: none; }
+.boxm input:focus { background: var(--surface); border-radius: 3px; box-shadow: 0 0 0 1px var(--accent); }
+.edits-foot { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--border); background: var(--surface); }
+.citem { display: flex; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--border); cursor: pointer; }
+.citem:hover { background: var(--surface-2); }
+.citem.active { background: var(--accent-soft); }
+.cnum { width: 22px; height: 22px; border-radius: 50% 50% 50% 3px; background: var(--comment); color: #fff; display: grid; place-items: center; font: 700 10.5px var(--font); flex: none; }
+.cnum.sent { background: var(--accent); } .cnum.resolved { background: var(--success); } .cnum.orphaned { background: var(--text-3); }
+.layer { display: flex; align-items: center; gap: 6px; height: 26px; padding-right: 10px; font: 11.5px var(--font-mono); color: var(--text-2); cursor: pointer; white-space: nowrap; }
+.layer:hover { background: var(--surface-2); color: var(--text); }
+.layer.sel { background: var(--accent-soft); color: var(--accent); }
+.layer .cls { color: var(--text-3); overflow: hidden; text-overflow: ellipsis; }
+.layer.sel .cls { color: inherit; opacity: .7; }
+
+/* ================= The user's design (rendered in the preview) ================= */
+.site { container-type: inline-size; --paper: #f5efe4; --ink: #1f1b16; --muted: #6b6255; --terra: #b4532a; --sand: #ece3d3; --line: #e2d8c6;
+  background: var(--paper); color: var(--ink); border-radius: 10px; overflow: hidden; box-shadow: var(--shadow-md);
+  font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Inter", system-ui, sans-serif; position: relative; }
+.site a { color: inherit; text-decoration: none; }
+.site h1, .site h2, .site h3 { font-family: "Instrument Serif", Georgia, serif; font-weight: 400; letter-spacing: -.01em; }
+.site .masthead { display: flex; align-items: center; gap: 28px; padding: 18px 40px; border-bottom: 1px solid var(--line); }
+.site .logo { font: 26px/1 "Instrument Serif", Georgia, serif; }
+.site .links { display: flex; gap: 22px; margin-left: auto; font-size: 14px; color: var(--muted); }
+.site .cta { display: inline-flex; align-items: center; height: 40px; padding: 0 18px; border-radius: 999px; font-size: 14px; font-weight: 600; }
+.site .cta-primary { background: var(--ink); color: var(--paper); }
+.site .cta-ghost { box-shadow: inset 0 0 0 1px var(--ink); }
+.site .hero { display: grid; grid-template-columns: 1.15fr .85fr; gap: 44px; padding: 64px 40px 56px; align-items: center; }
+.site .eyebrow { text-transform: uppercase; letter-spacing: .14em; font-size: 12px; font-weight: 700; color: var(--terra); margin: 0; }
+.site .hero-title { font-size: 62px; line-height: 1.02; margin: 14px 0 16px; }
+.site .hero-sub { font-size: 17px; color: var(--muted); max-width: 470px; margin: 0; }
+.site .hero-actions { display: flex; gap: 10px; margin-top: 26px; }
+.site .live { display: inline-flex; align-items: center; gap: 8px; margin-top: 22px; font-size: 13px; color: var(--muted); }
+.site .live::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #3f9a5b; }
+.site .hero-media { margin: 0; aspect-ratio: 4 / 5; border-radius: 20px; overflow: hidden; position: relative;
+  background:
+    radial-gradient(circle at 72% 22%, #f6d8a8 0 9%, transparent 10%),
+    linear-gradient(170deg, transparent 52%, #5c6b4a 52.5% 64%, transparent 64.5%),
+    linear-gradient(185deg, transparent 60%, #3f4a33 60.5%),
+    linear-gradient(#e9c79a, #d79a6a 55%, #b97650); }
+.site .features { display: grid; grid-template-columns: repeat(3, 1fr); gap: 28px; padding: 16px 40px 64px; }
+.site .feature { border-top: 2px solid var(--ink); padding-top: 16px; }
+.site .feature h3 { font-size: 24px; margin: 0 0 8px; }
+.site .feature p { margin: 0; color: var(--muted); font-size: 14.5px; }
+.site .pricing { padding: 56px 40px 64px; background: var(--sand); }
+.site .pricing h2 { font-size: 40px; margin: 0 0 24px; }
+.site .plans { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; max-width: 760px; }
+.site .plan { background: var(--paper); border: 1px solid var(--line); border-radius: 18px; padding: 26px; position: relative; }
+.site .plan h3 { font-size: 24px; margin: 0; }
+.site .price { font: 44px/1.1 "Instrument Serif", Georgia, serif; margin: 10px 0; }
+.site .plan p { margin: 0; color: var(--muted); font-size: 14px; }
+.site .tag { position: absolute; top: 18px; right: 18px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; padding: 4px 9px; border-radius: 99px; background: var(--terra); color: var(--paper); }
+.site .footer { padding: 26px 40px; font-size: 13px; color: var(--muted); border-top: 1px solid var(--line); }
+@container (max-width: 820px) {
+  .site .hero { grid-template-columns: 1fr; padding: 40px 24px; gap: 28px; }
+  .site .hero-title { font-size: 44px; }
+  .site .hero-media { aspect-ratio: 16 / 10; }
+  .site .features { grid-template-columns: 1fr; padding: 8px 24px 40px; gap: 22px; }
+  .site .pricing { padding: 40px 24px; } .site .plans { grid-template-columns: 1fr; }
+  .site .masthead { padding: 16px 24px; } .site .footer { padding: 22px 24px; }
+}
+@container (max-width: 520px) { .site .links { display: none; } .site .hero-title { font-size: 38px; } .site .masthead .cta { display: none; } }
+.site [contenteditable="true"] { outline: 2px solid var(--comment); outline-offset: 3px; border-radius: 2px; cursor: text; }
+
+.export-opt { display: flex; gap: 12px; align-items: flex-start; padding: 12px; border: 1px solid var(--border); border-radius: 10px; cursor: pointer; }
+.export-opt:hover { border-color: var(--border-strong); }
+.export-opt.on { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.export-opt .ico { width: 34px; height: 34px; border-radius: 8px; background: var(--surface-2); display: grid; place-items: center; flex: none; }
+</style>
+</head>
+<body>
+<div class="studio">
+  <!-- ============ Top bar ============ -->
+  <header class="topbar">
+    <div class="traffic"><span></span><span></span><span></span></div>
+    <a class="btn ghost icon sm" href="home.html" data-tip="Home"><i data-lucide="house"></i></a>
+    <button class="proj-name">Fieldnote landing page <i data-lucide="chevron-down" class="icon-sm subtle"></i></button>
+    <span class="chip sm" title="Active design system"><span class="swatch" style="width:12px;height:12px;background:#b4532a"></span>Editorial</span>
+
+    <div class="center-tools">
+      <div class="seg sm" title="Design or animate"><button class="on"><i data-lucide="pen-tool" class="icon-sm"></i>Design</button><button onclick="location.href='animate.html'"><i data-lucide="wand-sparkles" class="icon-sm"></i>Animate</button></div>
+      <div class="vdivider" style="height:18px;align-self:center"></div>
+      <div class="seg sm" data-seg id="viewSeg">
+        <button class="on" data-value="preview"><i data-lucide="eye" class="icon-sm"></i>Preview</button>
+        <button data-value="split"><i data-lucide="columns-2" class="icon-sm"></i>Split</button>
+        <button data-value="code"><i data-lucide="code-xml" class="icon-sm"></i>Code</button>
+      </div>
+      <div class="seg sm" data-seg id="vpSeg">
+        <button class="on" data-value="1280" data-tip="Desktop · 1280"><i data-lucide="monitor" class="icon-sm"></i></button>
+        <button data-value="768" data-tip="Tablet · 768"><i data-lucide="tablet" class="icon-sm"></i></button>
+        <button data-value="390" data-tip="Mobile · 390"><i data-lucide="smartphone" class="icon-sm"></i></button>
+      </div>
+    </div>
+
+    <span class="spacer"></span>
+    <button class="btn ghost icon sm" data-tip="Undo  ⌘Z" id="undoBtn"><i data-lucide="undo-2"></i></button>
+    <button class="btn ghost icon sm" data-tip="Redo  ⇧⌘Z"><i data-lucide="redo-2"></i></button>
+    <a class="btn ghost sm" href="history.html"><i data-lucide="history" class="icon-sm"></i>History</a>
+    <button class="btn sm" data-open="#exportModal"><i data-lucide="download" class="icon-sm"></i>Export</button>
+  </header>
+
+  <div class="body" id="body">
+    <!-- ============ Chat ============ -->
+    <section class="chat">
+      <div class="chat-head">
+        <strong>Chat</strong>
+        <span class="spacer"></span>
+        <button class="ctx-meter" id="ctxMeter" title="Context used by the next request"><span class="ring" id="ctxRing"></span><span id="ctxPct">61%</span></button>
+        <button class="btn ghost icon sm" data-tip="Usage for this chat" data-open="#usageDrawer"><i data-lucide="activity"></i></button>
+        <button class="btn ghost icon sm" data-tip="New thread"><i data-lucide="square-pen"></i></button>
+        <button class="btn ghost icon sm" data-tip="More"><i data-lucide="ellipsis"></i></button>
+      </div>
+      <div class="ctx-pop hidden" id="ctxPop"></div>
+      <div class="msgs" id="msgs">
+        <div class="msg-user">A landing page for <b>Fieldnote</b>, a note-taking app for field researchers. Offline-first, calm and editorial. Sections: hero, 3 features, pricing (free + $9).</div>
+        <div class="msg-ai">
+          <div class="who"><span class="role-chip lead">Design lead</span>claude-sonnet<span class="spacer"></span><span>2:14 PM</span></div>
+          <span class="thought"><i data-lucide="brain" class="icon-sm"></i>Planned for 6s<i data-lucide="chevron-right" class="icon-sm"></i></span>
+          <div class="tools">
+            <div class="toolcall"><i data-lucide="book-open" class="icon-sm"></i>Read design system<span class="file">Editorial/DESIGN.md</span></div>
+            <div class="toolcall"><i data-lucide="file-plus" class="icon-sm"></i>Wrote<span class="file">index.html</span><span class="spacer"></span><span class="plus">+58</span></div>
+            <div class="toolcall"><i data-lucide="file-plus" class="icon-sm"></i>Wrote<span class="file">styles.css</span><span class="spacer"></span><span class="plus">+141</span></div>
+          </div>
+          <p>Here's a first pass using <b>Editorial</b>: serif display type, warm paper background and one terracotta accent. The hero leads with the offline promise; pricing keeps two plans side by side.</p>
+          <div class="msg-actions"><button class="btn ghost icon sm" data-tip="Copy"><i data-lucide="copy"></i></button><button class="btn ghost icon sm" data-tip="Restore this version"><i data-lucide="rotate-ccw"></i></button></div>
+        </div>
+        <div class="msg-user"><div class="ctx"><span class="ctx-chip">nav.links</span></div>Add a Journal link to the nav.</div>
+        <div class="msg-ai">
+          <div class="who"><span class="role-chip editor">Editor</span>gpt-4.1-mini<span class="subtle">· Auto: 1 selected element</span><span class="spacer"></span><span>2:21 PM</span></div>
+          <div class="callout warning small" style="padding:7px 10px"><i data-lucide="clock" class="icon-sm"></i>Azure returned 429 (rate limited). Retried after 4s.</div>
+          <div class="tools"><div class="toolcall"><i data-lucide="pencil" class="icon-sm"></i>Edited<span class="file">index.html</span><span class="subtle">· 1 element</span><span class="spacer"></span><span class="plus">+1</span></div></div>
+          <p>Added <b>Journal</b> after Pricing. Comment #4 is resolved.</p>
+        </div>
+      </div>
+      <div class="suggest" id="suggest">
+        <button class="chip sm">Add testimonials</button><button class="chip sm">Make it darker</button><button class="chip sm">Tighten mobile spacing</button>
+      </div>
+      <div class="composer">
+        <div class="ctx" id="composerCtx"></div>
+        <textarea id="prompt" rows="2" placeholder="Describe a change, or select elements in the preview…"></textarea>
+        <div class="bar">
+          <button class="btn ghost icon sm" data-tip="Attach image or file"><i data-lucide="paperclip"></i></button>
+          <button class="btn ghost icon sm" data-tip="Add selected element  ⌘E" id="addSelBtn"><i data-lucide="mouse-pointer-click"></i></button>
+          <span class="spacer"></span>
+          <div class="role-wrap">
+            <button class="model-btn" id="roleBtn"><span class="role-chip auto" id="roleTag">Auto</span><span id="roleRoute">→ Design lead</span><i data-lucide="chevron-down" class="icon-sm"></i></button>
+            <div class="role-menu hidden" id="roleMenu"><div class="menu" id="roleMenuInner"></div></div>
+          </div>
+          <button class="send" id="sendBtn" data-tip="Send  ⌘↵"><i data-lucide="arrow-up"></i></button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ Canvas ============ -->
+    <section class="canvas" id="canvas">
+      <div class="canvas-scroll" id="canvasScroll">
+        <div class="frame-bar" id="frameBar">
+          <button class="btn ghost icon sm" data-tip="Reload"><i data-lucide="rotate-cw"></i></button>
+          <div class="url"><i data-lucide="file-code-2" class="icon-sm"></i>index.html<span class="spacer"></span><span class="mono xs subtle" id="vpLabel">1280 × auto</span></div>
+          <span class="badge success"><span class="dot success"></span>Live</span>
+        </div>
+        <div class="frame-wrap mode-select" id="frame">
+          <div class="site" id="site"></div>
+          <div class="ov" id="ov"></div>
+        </div>
+      </div>
+      <div class="mode-banner hidden" id="modeBanner"><i data-lucide="message-square-plus" class="icon-sm"></i><span id="modeText">Comment mode · click any element</span><button class="btn sm" id="modeDone">Done</button></div>
+      <div class="tool-dock">
+        <button class="on" data-mode="select" data-tip="Select  V"><i data-lucide="mouse-pointer-2"></i></button>
+        <button data-mode="comment" data-tip="Comment  C"><i data-lucide="message-square-plus"></i></button>
+        <button data-mode="text" data-tip="Edit text  T"><i data-lucide="type"></i></button>
+        <button data-mode="hand" data-tip="Pan  H"><i data-lucide="hand"></i></button>
+        <div class="vdivider" style="margin:6px 4px"></div>
+        <button id="pinsToggle" class="on" data-tip="Show comment pins"><i data-lucide="map-pin"></i></button>
+        <span class="zoom"><span id="zoomLbl">100%</span><i data-lucide="chevron-down" class="icon-sm"></i></span>
+      </div>
+    </section>
+
+    <!-- ============ Code ============ -->
+    <section class="codeview" id="codeview">
+      <div class="code-tabs"><button class="on">index.html</button><button>styles.css</button><span class="spacer"></span><span class="xs subtle" id="codeHint">Click a line to select its element</span></div>
+      <div class="code-lines" id="codeLines"></div>
+    </section>
+
+    <!-- ============ Inspector ============ -->
+    <aside class="inspector">
+      <div class="tabs" data-tabs="insp">
+        <button class="on" data-tab="inspect"><i data-lucide="scan-search" class="icon-sm"></i>Inspect</button>
+        <button data-tab="comments"><i data-lucide="message-square" class="icon-sm"></i>Comments <span class="badge comment" id="cCount">3</span></button>
+        <button data-tab="layers"><i data-lucide="layers" class="icon-sm"></i>Layers</button>
+      </div>
+
+      <!-- Inspect -->
+      <div class="insp-scroll" data-panel="insp:inspect" id="inspectPanel"></div>
+      <div class="edits-foot" data-panel="insp:inspect" id="editsFoot">
+        <i data-lucide="pencil" class="icon-sm subtle"></i><span class="small muted grow" id="editsText">No manual edits yet</span>
+      </div>
+
+      <!-- Comments -->
+      <div class="hidden" data-panel="insp:comments" style="display:flex;flex-direction:column;min-height:0;flex:1">
+        <div class="row" style="padding:10px 12px;border-bottom:1px solid var(--border)">
+          <div class="seg sm" data-seg id="cFilter">
+            <button class="on" data-value="open">Open</button><button data-value="sent">Sent</button><button data-value="resolved">Resolved</button><button data-value="all">All</button>
+          </div>
+        </div>
+        <div class="insp-scroll" id="commentList"></div>
+        <div style="padding:10px 12px;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:8px">
+          <label class="check small muted"><input type="checkbox" checked>Attach element screenshots<span class="subtle">· model reads images</span></label>
+          <div class="row"><span class="small muted grow" id="cSelText">0 selected</span>
+            <button class="btn sm" id="cAddChat">Add to chat</button>
+            <button class="btn primary sm" id="cSend"><i data-lucide="sparkles" class="icon-sm"></i>Send to agent</button></div>
+        </div>
+      </div>
+
+      <!-- Layers -->
+      <div class="insp-scroll hidden" data-panel="insp:layers" id="layerList" style="padding:6px 0"></div>
+    </aside>
+  </div>
+</div>
+
+<!-- ============ Usage drawer (this chat) ============ -->
+<div class="drawer" id="usageDrawer">
+  <div class="row" style="padding:14px 16px;border-bottom:1px solid var(--border)"><i data-lucide="activity"></i><h3>Usage · this chat</h3><span class="spacer"></span><button class="btn ghost icon sm" data-close><i data-lucide="x"></i></button></div>
+  <div class="scroll" style="flex:1;padding:16px;display:flex;flex-direction:column;gap:16px">
+    <div class="grid c2" style="gap:10px">
+      <div class="kpi"><span class="xs subtle">Tokens</span><b>186.4k</b><span class="xs muted">151.2k in · 21.9k out · 13.3k cached</span></div>
+      <div class="kpi"><span class="xs subtle">Requests</span><b>14</b><span class="xs muted">1 retried (429)</span></div>
+      <div class="kpi"><span class="xs subtle">Est. cost</span><b>$1.84</b><span class="xs muted">from your model prices</span></div>
+      <div class="kpi"><span class="xs subtle">Compactions</span><b id="compCount">0</b><span class="xs muted">auto at 85%</span></div>
+    </div>
+    <div class="col" style="gap:8px"><b class="small">By role</b>
+      <div class="row small"><span class="role-chip lead" style="width:84px">Design lead</span><div class="hbar grow"><span style="width:68%;background:var(--accent)"></span></div><span class="mono xs" style="width:48px;text-align:right">126.7k</span></div>
+      <div class="row small"><span class="role-chip editor" style="width:84px">Editor</span><div class="hbar grow"><span style="width:22%;background:var(--success)"></span></div><span class="mono xs" style="width:48px;text-align:right">41.0k</span></div>
+      <div class="row small"><span class="role-chip vision" style="width:84px">Vision</span><div class="hbar grow"><span style="width:7%;background:var(--warning)"></span></div><span class="mono xs" style="width:48px;text-align:right">13.1k</span></div>
+      <div class="row small"><span class="role-chip" style="width:84px">Utility</span><div class="hbar grow"><span style="width:3%;background:var(--text-3)"></span></div><span class="mono xs" style="width:48px;text-align:right">5.6k</span></div>
+    </div>
+    <div class="col" style="gap:0"><b class="small" style="margin-bottom:6px">Recent requests</b>
+      <table class="table small"><thead><tr><th>Time</th><th>Role</th><th style="text-align:right">In / out</th><th>Status</th></tr></thead><tbody>
+        <tr><td class="mono xs">2:21:40</td><td><span class="role-chip editor">Editor</span></td><td class="mono xs" style="text-align:right">8.2k / 0.4k</td><td><span class="badge success">200</span></td></tr>
+        <tr><td class="mono xs">2:21:31</td><td><span class="role-chip editor">Editor</span></td><td class="mono xs" style="text-align:right">8.1k / —</td><td><span class="badge warning">429 · retried</span></td></tr>
+        <tr><td class="mono xs">2:14:58</td><td><span class="role-chip">Utility</span></td><td class="mono xs" style="text-align:right">1.1k / 0.02k</td><td><span class="badge success">200</span></td></tr>
+        <tr><td class="mono xs">2:14:22</td><td><span class="role-chip lead">Design lead</span></td><td class="mono xs" style="text-align:right">31.4k / 9.8k</td><td><span class="badge success">200</span></td></tr>
+        <tr><td class="mono xs">2:14:07</td><td><span class="role-chip lead">Design lead</span></td><td class="mono xs" style="text-align:right">12.6k / 0.9k</td><td><span class="badge success">200</span></td></tr>
+      </tbody></table>
+    </div>
+    <p class="xs subtle">Counts come from the usage your providers report. Prompt and reply text are not stored.</p>
+  </div>
+  <div class="card-foot" style="justify-content:space-between"><span class="xs subtle">Fieldnote landing page · this chat</span><a class="btn sm" href="usage.html">Open full usage<i data-lucide="arrow-right" class="icon-sm"></i></a></div>
+</div>
+
+<!-- ============ Export modal ============ -->
+<div class="overlay" id="exportModal">
+  <div class="modal">
+    <div class="modal-head"><h2>Export</h2><span class="spacer"></span><button class="btn ghost icon sm" data-close><i data-lucide="x"></i></button></div>
+    <div class="modal-body">
+      <div class="col" id="exportOpts" style="gap:8px">
+        <div class="export-opt on"><div class="ico"><i data-lucide="file-code-2"></i></div><div class="grow"><b>HTML · single file</b><p class="small muted">CSS, scripts and images inlined. Opens anywhere.</p></div></div>
+        <div class="export-opt"><div class="ico"><i data-lucide="folder-archive"></i></div><div class="grow"><b>ZIP · project folder</b><p class="small muted">index.html, styles.css, assets/ exactly as on disk.</p></div></div>
+        <div class="export-opt"><div class="ico"><i data-lucide="file-text"></i></div><div class="grow"><b>PDF</b><p class="small muted">Full page, A4 or Letter. Rendered with the bundled Chromium helper.</p></div></div>
+        <div class="export-opt"><div class="ico"><i data-lucide="image"></i></div><div class="grow"><b>PNG screenshot</b><p class="small muted">Whole page, current viewport, or the selected element.</p></div></div>
+      </div>
+      <div class="grid c2" style="gap:10px">
+        <div class="field"><span class="label">Viewport</span><select class="select"><option>Desktop · 1280</option><option>Tablet · 768</option><option>Mobile · 390</option></select></div>
+        <div class="field"><span class="label">Version</span><select class="select"><option>Current</option><option>Checkpoint: client review v1</option></select></div>
+      </div>
+      <div class="field"><span class="label">Save to</span><div class="input-group"><input class="input mono" value="~/Documents/Kiln/Exports/fieldnote-landing.html"><button class="btn ghost sm" style="margin-right:3px">Change…</button></div></div>
+    </div>
+    <div class="modal-foot"><button class="btn" data-close>Cancel</button><button class="btn primary" data-close data-toast="Exported fieldnote-landing.html">Export</button></div>
+  </div>
+</div>
+
+<script>
+/* ======================================================================
+   The project's index.html exactly as stored on disk. The preview injects
+   it, then maps every element to its source line (what the Rust backend
+   would do with lol_html). Element IDs never get written to the file.
+   ====================================================================== */
+let SOURCE = `<header class="masthead">
+  <a class="logo" href="#">Fieldnote</a>
+  <nav class="links">
+    <a href="#features">Features</a>
+    <a href="#pricing">Pricing</a>
+    <a href="#journal">Journal</a>
+  </nav>
+  <a class="cta cta-ghost" href="#signin">Sign in</a>
+</header>
+<main>
+  <section class="hero">
+    <div class="hero-copy">
+      <p class="eyebrow">For researchers who work outside</p>
+      <h1 class="hero-title">Notes that survive the field.</h1>
+      <p class="hero-sub">Capture observations offline, tag them by site and season, and turn a muddy notebook into a clean report.</p>
+      <div class="hero-actions">
+        <a class="cta cta-primary" href="#start">Start free</a>
+        <a class="cta cta-ghost" href="#tour">Watch the tour</a>
+      </div>
+    </div>
+    <figure class="hero-media" role="img" aria-label="Sunset over hills"></figure>
+  </section>
+  <section class="features" id="features">
+    <article class="feature">
+      <h3>Works offline</h3>
+      <p>Everything is saved on the device first and syncs when you are back in range.</p>
+    </article>
+    <article class="feature">
+      <h3>Tag by site</h3>
+      <p>Group notes by location, season and species without a spreadsheet.</p>
+    </article>
+    <article class="feature">
+      <h3>Reports in minutes</h3>
+      <p>Export a tidy PDF with photos, maps and citations for your team.</p>
+    </article>
+  </section>
+  <section class="pricing" id="pricing">
+    <h2>Simple pricing</h2>
+    <div class="plans">
+      <article class="plan">
+        <h3>Solo</h3>
+        <p class="price">$0</p>
+        <p>Unlimited notes on one device.</p>
+      </article>
+      <article class="plan plan-featured">
+        <h3>Field team</h3>
+        <p class="price">$9</p>
+        <p>Sync, shared sites and PDF reports.</p>
+      </article>
+    </div>
+  </section>
+</main>
+<footer class="footer">© 2026 Fieldnote · Made for people with muddy boots.</footer>`;
+
+const $ = s => document.querySelector(s);
+const site = $("#site"), ov = $("#ov"), frame = $("#frame");
+let mode = "select", selected = [], hovered = null, editCount = 0, showPins = true, openPop = null;
+let composerCtx = [];   // {kind:'el', el} | {kind:'comments', ids:[]}
+let commentFilter = "open", checkedComments = new Set();
+
+/* ---------- render & source map ---------- */
+function render() {
+  site.innerHTML = SOURCE;
+  // a node created at runtime by the page's own script: no static source
+  const live = document.createElement("div");
+  live.className = "live"; live.dataset.dynamic = "1";
+  live.textContent = "1,204 researchers synced today";
+  site.querySelector(".hero-copy").appendChild(live);
+  remap();
+}
+function remap() {
+  const starts = [];
+  const re = /<([a-z][a-z0-9]*)\b/gi; let m;
+  while ((m = re.exec(SOURCE))) starts.push(SOURCE.slice(0, m.index).split("\n").length);
+  const els = [...site.querySelectorAll("*")].filter(e => !e.closest("[data-dynamic]"));
+  els.forEach((el, i) => {
+    el.dataset.odId = "e" + i;
+    el.dataset.line = starts[i];
+    el.dataset.end = starts[i] + (el.outerHTML.match(/\n/g) || []).length;
+  });
+  renderCode();
+}
+function label(el) {
+  const cls = [...el.classList][0];
+  return el.tagName.toLowerCase() + (cls ? "." + cls : "");
+}
+function rectOf(el) {
+  const a = el.getBoundingClientRect(), b = frame.getBoundingClientRect();
+  return { x: a.left - b.left, y: a.top - b.top, w: a.width, h: a.height };
+}
+
+/* ---------- overlay ---------- */
+function drawOverlay() {
+  ov.innerHTML = "";
+  if (hovered && !selected.includes(hovered) && mode !== "hand") {
+    const r = rectOf(hovered); const dyn = hovered.dataset.dynamic;
+    ov.insertAdjacentHTML("beforeend", `<div class="hover-box" style="left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px">
+      <span class="box-label ${dyn ? "warn" : ""}">${label(hovered)}<span class="dim">${Math.round(r.w)}×${Math.round(r.h)}</span>${dyn ? '<span class="dim">no source</span>' : ""}</span></div>`);
+  }
+  selected.forEach((el, i) => {
+    const r = rectOf(el);
+    ov.insertAdjacentHTML("beforeend", `<div class="sel-box ${selected.length > 1 ? "multi" : ""}" style="left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px">
+      ${i === 0 ? `<span class="box-label ${el.dataset.dynamic ? "warn" : ""}">${selected.length > 1 ? selected.length + " selected" : label(el)}<span class="dim">${Math.round(r.w)}×${Math.round(r.h)}</span></span>` : ""}</div>`);
+  });
+  if (selected.length && !openPop) {
+    const r = rectOf(selected[0]);
+    const isText = selected.length === 1 && isTextEl(selected[0]);
+    const top = Math.max(r.y + r.h + 8, 0);
+    ov.insertAdjacentHTML("beforeend", `<div class="sel-bar" style="left:${Math.max(r.x, 0)}px;top:${top}px">
+      <button class="ask" data-act="ask"><i data-lucide="sparkles" class="icon-sm"></i>Ask agent</button>
+      <button data-act="comment"><i data-lucide="message-square-plus" class="icon-sm"></i>Comment</button>
+      ${isText ? '<button data-act="text"><i data-lucide="type" class="icon-sm"></i>Edit text</button>' : ""}
+      <span class="sep"></span>
+      <button data-act="parent" data-tip="Select parent"><i data-lucide="arrow-up-left" class="icon-sm"></i></button>
+      <button data-act="dup" data-tip="Duplicate"><i data-lucide="copy" class="icon-sm"></i></button>
+      <button data-act="del" data-tip="Delete"><i data-lucide="trash-2" class="icon-sm"></i></button></div>`);
+  }
+  if (showPins) comments.filter(c => c.el && (c.status === "open" || c.status === "sent")).forEach(c => {
+    if (!c.el.isConnected) return;
+    const r = rectOf(c.el);
+    ov.insertAdjacentHTML("beforeend", `<div class="pin ${c.status}" data-pin="${c.n}" style="left:${r.x}px;top:${r.y}px" title="${c.text.replace(/"/g, "&quot;")}">${c.n}</div>`);
+  });
+  if (openPop) ov.appendChild(openPop);
+  Kiln.icons();
+}
+const isTextEl = el => el && el.children.length === 0 && el.textContent.trim().length > 0;
+
+/* ---------- canvas events ---------- */
+site.addEventListener("mousemove", e => {
+  if (mode === "hand") return;
+  const t = e.target.closest(".site *"); if (t !== hovered) { hovered = t; drawOverlay(); }
+});
+site.addEventListener("mouseleave", () => { hovered = null; drawOverlay(); });
+site.addEventListener("click", e => {
+  e.preventDefault();
+  const t = e.target.closest(".site *"); if (!t || t.isContentEditable) return;
+  if (mode === "comment") { select([t]); openCommentPop(t); return; }
+  if (mode === "text") { select([t]); startTextEdit(t); return; }
+  if (mode === "hand") return;
+  if (e.shiftKey && selected.length) select(selected.includes(t) ? selected.filter(x => x !== t) : [...selected, t]);
+  else select([t]);
+});
+site.addEventListener("dblclick", e => { const t = e.target.closest(".site *"); if (mode === "select" && isTextEl(t)) startTextEdit(t); });
+ov.addEventListener("click", e => {
+  const pin = e.target.closest("[data-pin]");
+  if (pin) { const c = comments.find(c => c.n == pin.dataset.pin); select([c.el]); openCommentPop(c.el, c); return; }
+  const b = e.target.closest("[data-act]"); if (!b) return;
+  const el = selected[0];
+  ({
+    ask: () => { addCtx({ kind: "el", el: selected.slice() }); $("#prompt").focus(); },
+    comment: () => openCommentPop(el),
+    text: () => startTextEdit(el),
+    parent: () => { if (el.parentElement && el.parentElement !== site) select([el.parentElement]); },
+    dup: () => duplicate(el),
+    del: () => removeEl(el),
+  })[b.dataset.act]();
+});
+/* fit the chosen viewport width into the canvas with zoom (like a device preview) */
+let vpWidth = 1280, zoom = 1;
+function fit() {
+  const avail = $("#canvasScroll").clientWidth - 48;
+  zoom = Math.min(1, avail / vpWidth);
+  frame.style.width = vpWidth + "px"; frame.style.zoom = zoom; ov.style.zoom = 1 / zoom;
+  $("#frameBar").style.maxWidth = Math.round(vpWidth * zoom) + "px";
+  $("#zoomLbl").textContent = Math.round(zoom * 100) + "%";
+  drawOverlay();
+}
+new ResizeObserver(fit).observe($("#canvasScroll"));
+
+function select(list) {
+  selected = list.filter(Boolean); openPop = null;
+  drawOverlay(); renderInspector(); renderLayers(); highlightCode();
+}
+
+/* ---------- modes ---------- */
+function setMode(m) {
+  mode = m; frame.className = "frame-wrap mode-" + m;
+  document.querySelectorAll("[data-mode]").forEach(b => b.classList.toggle("on", b.dataset.mode === m));
+  const banner = $("#modeBanner");
+  const txt = { comment: "Comment mode · click any element to leave a note for the agent", text: "Text mode · click any text to edit it in place" }[m];
+  banner.classList.toggle("hidden", !txt); if (txt) $("#modeText").textContent = txt;
+}
+document.querySelectorAll("[data-mode]").forEach(b => b.onclick = () => setMode(b.dataset.mode));
+$("#modeDone").onclick = () => setMode("select");
+$("#pinsToggle").onclick = e => { showPins = !showPins; e.currentTarget.classList.toggle("on", showPins); drawOverlay(); };
+document.addEventListener("keydown", e => {
+  if (e.target.closest("input, textarea, [contenteditable=true]")) return;
+  const k = { v: "select", c: "comment", t: "text", h: "hand" }[e.key.toLowerCase()];
+  if (k && !e.metaKey) setMode(k);
+  if (e.key === "Escape") { openPop = null; select([]); }
+  if ((e.key === "Backspace" || e.key === "Delete") && selected.length === 1) removeEl(selected[0]);
+});
+
+/* ---------- manual edits ---------- */
+function sourceLines() { return SOURCE.split("\n"); }
+function recordEdit(msg) {
+  editCount++;
+  $("#editsText").innerHTML = `<b>${editCount}</b> manual edit${editCount > 1 ? "s" : ""} · saved as revisions`;
+  const foot = $("#editsFoot");
+  if (!foot.querySelector("[data-undo]")) foot.insertAdjacentHTML("beforeend", '<button class="btn sm" data-undo onclick="Kiln.toast(\'Undid last edit\',\'undo-2\')">Undo</button>');
+  Kiln.toast(msg, "pencil");
+}
+function startTextEdit(el) {
+  if (!isTextEl(el)) { Kiln.toast("Pick an element that only contains text", "info"); return; }
+  if (el.dataset.dynamic) { Kiln.toast("Created by script at runtime — edit app.js instead", "triangle-alert"); return; }
+  const before = el.textContent; openPop = null;
+  el.contentEditable = "true"; el.focus();
+  const range = document.createRange(); range.selectNodeContents(el); getSelection().removeAllRanges(); getSelection().addRange(range);
+  const done = () => {
+    el.contentEditable = "false"; el.removeEventListener("keydown", key);
+    const after = el.textContent;
+    if (after !== before) {
+      const ln = +el.dataset.line - 1, lines = sourceLines();
+      lines[ln] = lines[ln].replace(before, after); SOURCE = lines.join("\n");
+      renderCode(); flashLine(ln + 1); recordEdit(`Text updated · index.html:${ln + 1}`);
+    }
+    drawOverlay(); renderInspector();
+  };
+  const key = e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); el.blur(); } if (e.key === "Escape") { el.textContent = before; el.blur(); } };
+  el.addEventListener("blur", done, { once: true }); el.addEventListener("keydown", key);
+  drawOverlay();
+}
+function removeEl(el) {
+  if (el.dataset.dynamic) { Kiln.toast("Created by script at runtime — can't delete from source", "triangle-alert"); return; }
+  const s = +el.dataset.line, e = +el.dataset.end, lines = sourceLines();
+  lines.splice(s - 1, e - s + 1); SOURCE = lines.join("\n");
+  el.remove(); remap(); select([]); recordEdit(`Deleted ${label(el)} · index.html:${s}–${e}`);
+}
+function duplicate(el) {
+  if (el.dataset.dynamic) return;
+  const s = +el.dataset.line, e = +el.dataset.end, lines = sourceLines();
+  lines.splice(e, 0, ...lines.slice(s - 1, e)); SOURCE = lines.join("\n");
+  const clone = el.cloneNode(true); el.after(clone); remap(); select([clone]);
+  recordEdit(`Duplicated ${label(el)} · index.html:${e + 1}`);
+}
+
+/* ---------- inspector ---------- */
+const TOKENS = [["ink", "#1f1b16"], ["paper", "#f5efe4"], ["terracotta", "#b4532a"], ["muted", "#6b6255"], ["sand", "#ece3d3"], ["moss", "#3f9a5b"]];
+const toHex = c => { const m = c.match(/\d+(\.\d+)?/g); if (!m) return "#000000"; if (m.length === 4 && +m[3] === 0) return "transparent"; return "#" + m.slice(0, 3).map(x => (+x).toString(16).padStart(2, "0")).join(""); };
+const tokenFor = hex => (TOKENS.find(t => t[1] === hex) || [])[0];
+const px = v => Math.round(parseFloat(v) || 0);
+
+function renderInspector() {
+  const p = $("#inspectPanel");
+  if (!selected.length) {
+    p.innerHTML = `<div class="empty" style="padding:40px 20px">
+      <div class="empty-icon"><i data-lucide="mouse-pointer-click"></i></div>
+      <b style="color:var(--text)">Select an element</b>
+      <p class="small">Click anything in the preview to inspect and edit it, or attach it to a message.</p>
+      <div class="col small" style="gap:6px;margin-top:6px;text-align:left">
+        <span class="row"><span class="kbd">V</span>Select · <span class="kbd">⇧</span>+click to multi-select</span>
+        <span class="row"><span class="kbd">C</span>Comment on an element</span>
+        <span class="row"><span class="kbd">T</span>Edit text in place</span>
+        <span class="row"><span class="kbd">⌫</span>Delete selected</span></div></div>`;
+    Kiln.icons(); return;
+  }
+  if (selected.length > 1) {
+    p.innerHTML = `<div class="isec"><div class="isec-h">Selection</div><b>${selected.length} elements</b>
+      <div class="col" style="gap:4px">${selected.map(e => `<span class="ctx-chip">${label(e)} <span class="subtle">:${e.dataset.line || "–"}</span></span>`).join("")}</div>
+      <div class="row"><button class="btn sm grow" onclick="openCommentPop(selected[0])"><i data-lucide="message-square-plus" class="icon-sm"></i>Comment on all</button>
+      <button class="btn primary sm grow" onclick="addCtx({kind:'el',el:selected.slice()});$('#prompt').focus()"><i data-lucide="sparkles" class="icon-sm"></i>Ask agent</button></div></div>`;
+    Kiln.icons(); return;
+  }
+  const el = selected[0], cs = getComputedStyle(el), dyn = el.dataset.dynamic;
+  const chain = []; for (let a = el; a && a !== site; a = a.parentElement) chain.unshift(a);
+  const color = toHex(cs.color), bg = toHex(cs.backgroundColor);
+  const tokChip = h => tokenFor(h) ? `<span class="token-tag">${tokenFor(h)}</span>` : (h === "transparent" ? "" : '<span class="badge warning xs" title="Not a design token">raw</span>');
+  p.innerHTML = `
+    <div class="isec">
+      <div class="row"><b class="mono" style="font-size:13px">${label(el)}</b><span class="spacer"></span><span class="subtle xs">${Math.round(el.offsetWidth)} × ${Math.round(el.offsetHeight)}</span></div>
+      <div class="crumbs">${chain.map((a, i) => `${i ? "›" : ""}<button class="${a === el ? "cur" : ""}" data-crumb="${i}">${label(a)}</button>`).join("")}</div>
+      ${dyn ? `<div class="callout warning small" style="padding:8px 10px"><i data-lucide="triangle-alert" class="icon-sm"></i><span>Created at runtime by a script, so it has no line in index.html. Comments still work (sent with a CSS selector and HTML snapshot).</span></div>`
+            : `<button class="src-link" id="srcLink"><i data-lucide="file-code-2" class="icon-sm"></i>index.html<span class="subtle">:${el.dataset.line}${el.dataset.end !== el.dataset.line ? "–" + el.dataset.end : ""}</span><span class="spacer"></span><i data-lucide="arrow-up-right" class="icon-sm"></i></button>`}
+    </div>
+    ${isTextEl(el) ? `<div class="isec"><div class="isec-h">Content</div><textarea class="textarea" rows="2" id="txt">${el.textContent.trim()}</textarea></div>` : ""}
+    ${el.tagName === "A" ? `<div class="isec"><div class="isec-h">Link</div><div class="prop full"><span class="k"><i data-lucide="link" class="icon-sm"></i></span><input value="${el.getAttribute("href")}"></div></div>` : ""}
+    <div class="isec">
+      <div class="isec-h">Typography<span class="spacer"></span></div>
+      <div class="pgrid">
+        <div class="prop full"><span class="k">Aa</span><select data-style="fontFamily"><option>${cs.fontFamily.includes("Instrument") ? "Instrument Serif" : "Inter (system)"}</option><option>Instrument Serif</option><option>Inter (system)</option></select><span class="token-tag">${cs.fontFamily.includes("Instrument") ? "font/display" : "font/body"}</span></div>
+        <div class="prop"><span class="k">Size</span><input data-style="fontSize" data-unit="px" value="${px(cs.fontSize)}"></div>
+        <div class="prop"><span class="k">Wt</span><select data-style="fontWeight">${[300, 400, 500, 600, 700].map(w => `<option ${+cs.fontWeight === w ? "selected" : ""}>${w}</option>`).join("")}</select></div>
+        <div class="prop"><span class="k">LH</span><input data-style="lineHeight" value="${cs.lineHeight === "normal" ? "normal" : (parseFloat(cs.lineHeight) / parseFloat(cs.fontSize)).toFixed(2)}"></div>
+        <div class="prop"><span class="k">LS</span><input data-style="letterSpacing" data-unit="em" value="${cs.letterSpacing === "normal" ? 0 : (parseFloat(cs.letterSpacing) / parseFloat(cs.fontSize)).toFixed(2)}"></div>
+        <div class="prop full"><input type="color" data-style="color" value="${color}"><input data-style="color" value="${color}">${tokChip(color)}</div>
+      </div>
+      <div class="tokens" data-target="color">${TOKENS.map(t => `<button style="background:${t[1]}" title="${t[0]}" data-tok="${t[1]}"></button>`).join("")}</div>
+    </div>
+    <div class="isec">
+      <div class="isec-h">Fill & border</div>
+      <div class="pgrid">
+        <div class="prop full"><input type="color" data-style="backgroundColor" value="${bg === "transparent" ? "#ffffff" : bg}"><input data-style="backgroundColor" value="${bg}">${tokChip(bg)}</div>
+        <div class="prop"><span class="k">Radius</span><input data-style="borderRadius" data-unit="px" value="${px(cs.borderTopLeftRadius)}"></div>
+        <div class="prop"><span class="k">Border</span><input data-style="borderWidth" data-unit="px" value="${px(cs.borderTopWidth)}"></div>
+      </div>
+      <div class="tokens" data-target="backgroundColor">${TOKENS.map(t => `<button style="background:${t[1]}" title="${t[0]}" data-tok="${t[1]}"></button>`).join("")}</div>
+    </div>
+    <div class="isec">
+      <div class="isec-h">Layout</div>
+      <div class="pgrid">
+        <div class="prop"><span class="k">W</span><input data-style="width" data-unit="px" value="${px(cs.width)}"></div>
+        <div class="prop"><span class="k">H</span><input data-style="height" data-unit="px" value="${px(cs.height)}"></div>
+      </div>
+      <div class="boxm"><span class="lbl">margin</span>
+        <input style="top:2px;left:50%;margin-left:-14px" data-style="marginTop" data-unit="px" value="${px(cs.marginTop)}">
+        <input style="bottom:2px;left:50%;margin-left:-14px" data-style="marginBottom" data-unit="px" value="${px(cs.marginBottom)}">
+        <input style="left:0;top:50%;margin-top:-8px" data-style="marginLeft" data-unit="px" value="${px(cs.marginLeft)}">
+        <input style="right:0;top:50%;margin-top:-8px" data-style="marginRight" data-unit="px" value="${px(cs.marginRight)}">
+        <div class="pad"><span class="lbl">padding</span>
+          <input style="top:1px;left:50%;margin-left:-14px" data-style="paddingTop" data-unit="px" value="${px(cs.paddingTop)}">
+          <input style="bottom:1px;left:50%;margin-left:-14px" data-style="paddingBottom" data-unit="px" value="${px(cs.paddingBottom)}">
+          <input style="left:-2px;top:50%;margin-top:-8px" data-style="paddingLeft" data-unit="px" value="${px(cs.paddingLeft)}">
+          <input style="right:-2px;top:50%;margin-top:-8px" data-style="paddingRight" data-unit="px" value="${px(cs.paddingRight)}">
+          <div class="core">${px(cs.width)} × ${px(cs.height)}</div></div></div>
+    </div>
+    <div class="isec">
+      <div class="row small"><span class="muted grow">Write style changes to</span>
+        <select class="select" style="width:auto;height:26px;font-size:12px"><option>.${[...el.classList][0] || el.tagName.toLowerCase()} in styles.css</option><option>inline style attribute</option></select></div>
+      <label class="row small muted" style="cursor:pointer"><span class="switch"><input type="checkbox" checked><span></span></span>Snap values to Editorial tokens</label>
+    </div>
+    <div class="isec"><div class="row">
+      <button class="btn sm grow" onclick="openCommentPop(selected[0])"><i data-lucide="message-square-plus" class="icon-sm"></i>Comment</button>
+      <button class="btn sm grow" onclick="addCtx({kind:'el',el:selected.slice()});$('#prompt').focus()"><i data-lucide="sparkles" class="icon-sm"></i>Ask agent</button></div></div>`;
+  Kiln.icons();
+  p.querySelectorAll("[data-crumb]").forEach(b => b.onclick = () => select([chain[+b.dataset.crumb]]));
+  const sl = $("#srcLink"); if (sl) sl.onclick = () => { setView("split"); highlightCode(true); };
+  const txt = $("#txt"); if (txt) txt.onchange = () => { const before = el.textContent; el.textContent = txt.value; const ln = +el.dataset.line - 1, lines = sourceLines(); lines[ln] = lines[ln].replace(before.trim(), txt.value); SOURCE = lines.join("\n"); renderCode(); recordEdit(`Text updated · index.html:${ln + 1}`); drawOverlay(); };
+  p.querySelectorAll("[data-style]").forEach(inp => inp.addEventListener("change", () => {
+    const v = inp.value + (inp.dataset.unit && /^-?[\d.]+$/.test(inp.value) ? inp.dataset.unit : "");
+    el.style[inp.dataset.style] = v;
+    recordEdit(`${inp.dataset.style} → ${v} · styles.css .${[...el.classList][0] || el.tagName.toLowerCase()}`);
+    drawOverlay(); renderInspector();
+  }));
+  p.querySelectorAll(".tokens button").forEach(b => b.onclick = () => {
+    const prop = b.parentElement.dataset.target; el.style[prop] = b.dataset.tok;
+    recordEdit(`${prop} → var(--${b.title})`); drawOverlay(); renderInspector();
+  });
+}
+
+/* ---------- layers ---------- */
+function renderLayers() {
+  const list = $("#layerList"); const rows = [];
+  const walk = (node, depth) => [...node.children].forEach(ch => {
+    rows.push(`<div class="layer ${selected.includes(ch) ? "sel" : ""}" data-lid="${ch.dataset.odId || "dyn"}" style="padding-left:${12 + depth * 14}px">
+      <i data-lucide="${ch.children.length ? "chevron-down" : (isTextEl(ch) ? "type" : "square")}" class="icon-sm"></i>${ch.tagName.toLowerCase()}<span class="cls">${ch.className ? "." + [...ch.classList].join(".") : ""}</span>
+      ${ch.dataset.dynamic ? '<span class="badge warning xs" title="No static source">runtime</span>' : ""}</div>`);
+    walk(ch, depth + 1);
+  });
+  walk(site, 0); list.innerHTML = rows.join(""); Kiln.icons();
+  list.querySelectorAll(".layer").forEach(r => {
+    const el = r.dataset.lid === "dyn" ? site.querySelector("[data-dynamic]") : site.querySelector(`[data-od-id="${r.dataset.lid}"]`);
+    r.onmouseenter = () => { hovered = el; drawOverlay(); };
+    r.onclick = () => { select([el]); el.scrollIntoView({ block: "center", behavior: "smooth" }); };
+  });
+}
+
+/* ---------- code view ---------- */
+const esc = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const hl = s => esc(s).replace(/(&lt;\/?[a-z0-9]+)|("[^"]*")|(\s[a-z-]+)(?==)|(&gt;)/gi, (m, tag, str, attr, gt) =>
+  tag ? `<span class="tok-tag">${tag}</span>` : str ? `<span class="tok-str">${str}</span>` : attr ? `<span class="tok-attr">${attr}</span>` : `<span class="tok-tag">${gt}</span>`);
+function renderCode() {
+  $("#codeLines").innerHTML = sourceLines().map((l, i) => `<div class="cl" data-ln="${i + 1}"><span class="ln">${i + 1}</span><span>${hl(l) || " "}</span></div>`).join("");
+  highlightCode();
+}
+function highlightCode(scroll) {
+  document.querySelectorAll(".cl.hl").forEach(l => l.classList.remove("hl"));
+  selected.forEach(el => { if (!el.dataset.line) return; for (let i = +el.dataset.line; i <= +el.dataset.end; i++) { const l = document.querySelector(`.cl[data-ln="${i}"]`); l && l.classList.add("hl"); } });
+  if (scroll && selected[0]) { const l = document.querySelector(`.cl[data-ln="${selected[0].dataset.line}"]`); l && l.scrollIntoView({ block: "center" }); }
+}
+function flashLine(n) { const l = document.querySelector(`.cl[data-ln="${n}"]`); if (l) { l.classList.remove("flash"); void l.offsetWidth; l.classList.add("flash"); } }
+$("#codeLines").addEventListener("click", e => {
+  const l = e.target.closest(".cl"); if (!l) return;
+  const n = +l.dataset.ln;
+  const hits = [...site.querySelectorAll("[data-line]")].filter(el => +el.dataset.line <= n && +el.dataset.end >= n);
+  const best = hits.sort((a, b) => (a.dataset.end - a.dataset.line) - (b.dataset.end - b.dataset.line))[0];
+  if (best) { select([best]); best.scrollIntoView({ block: "center", behavior: "smooth" }); }
+});
+function setView(v) {
+  const body = $("#body"); body.classList.toggle("split", v === "split"); body.classList.toggle("code-only", v === "code");
+  document.querySelectorAll("#viewSeg button").forEach(b => b.classList.toggle("on", b.dataset.value === v));
+  // in split view the code pane sits between canvas and inspector
+  const cv = $("#codeview"); if (v !== "preview") $(".inspector").before(cv);
+  requestAnimationFrame(drawOverlay);
+}
+$("#viewSeg").addEventListener("segchange", e => setView(e.detail));
+$("#vpSeg").addEventListener("segchange", e => {
+  vpWidth = +e.detail; $("#vpLabel").textContent = `${vpWidth} × auto`; fit();
+});
+
+/* ---------- comments ---------- */
+let comments = [];
+function seedComments() {
+  comments = [
+    { n: 1, el: site.querySelector(".hero-title"), text: "Headline feels generic. Make it about notes getting lost to rain, mud and no signal.", status: "open", time: "12 min ago" },
+    { n: 2, el: site.querySelector(".hero-actions .cta-primary"), text: "Use the terracotta accent token here instead of ink.", status: "open", time: "9 min ago" },
+    { n: 3, el: site.querySelector(".plan-featured"), text: "This plan should stand out — add a “Most popular” tag.", status: "open", time: "6 min ago" },
+    { n: 4, el: site.querySelector(".links"), text: "Add a Journal link.", status: "resolved", time: "1 h ago" },
+    { n: 5, el: null, label: "div.testimonial-slider", text: "Slow the testimonial slider down.", status: "orphaned", time: "2 h ago" },
+  ];
+}
+function renderComments() {
+  const open = comments.filter(c => c.status === "open").length;
+  $("#cCount").textContent = open; $("#cCount").classList.toggle("hidden", !open);
+  const vis = comments.filter(c => commentFilter === "all" || c.status === commentFilter || (commentFilter === "resolved" && c.status === "orphaned"));
+  const badge = { open: "", sent: '<span class="badge accent">Sent · agent working</span>', resolved: '<span class="badge success">Resolved</span>', orphaned: '<span class="badge">Element removed</span>' };
+  $("#commentList").innerHTML = vis.length ? vis.map(c => `
+    <div class="citem ${selected[0] && c.el === selected[0] ? "active" : ""}" data-c="${c.n}">
+      ${c.status === "open" ? `<input type="checkbox" class="check" style="margin-top:4px;accent-color:var(--accent)" data-ck="${c.n}" ${checkedComments.has(c.n) ? "checked" : ""}>` : ""}
+      <span class="cnum ${c.status}">${c.n}</span>
+      <div class="grow col" style="gap:4px">
+        <div class="row"><span class="ctx-chip" style="height:19px">${c.el ? label(c.el) : c.label}</span>${c.el && c.el.dataset.line ? `<span class="xs subtle mono">:${c.el.dataset.line}</span>` : ""}<span class="spacer"></span><span class="xs subtle">${c.time}</span></div>
+        <div class="small">${c.text}</div>
+        ${badge[c.status] ? `<div>${badge[c.status]}</div>` : ""}
+        ${c.status === "orphaned" ? '<span class="xs subtle">The agent removed this element in a later edit.</span>' : ""}
+      </div></div>`).join("")
+    : `<div class="empty"><div class="empty-icon"><i data-lucide="message-square-dashed"></i></div><b style="color:var(--text)">No ${commentFilter} comments</b><p class="small">Press <span class="kbd">C</span> and click an element in the preview.</p></div>`;
+  $("#cSelText").textContent = checkedComments.size ? `${checkedComments.size} selected` : `${open} open`;
+  Kiln.icons();
+  $("#commentList").querySelectorAll("[data-ck]").forEach(ck => ck.onclick = e => { e.stopPropagation(); ck.checked ? checkedComments.add(+ck.dataset.ck) : checkedComments.delete(+ck.dataset.ck); renderComments(); });
+  $("#commentList").querySelectorAll("[data-c]").forEach(r => r.onclick = () => { const c = comments.find(x => x.n == r.dataset.c); if (c.el && c.el.isConnected) { select([c.el]); c.el.scrollIntoView({ block: "center", behavior: "smooth" }); renderComments(); } });
+}
+$("#cFilter").addEventListener("segchange", e => { commentFilter = e.detail; renderComments(); });
+const targetIds = () => checkedComments.size ? [...checkedComments] : comments.filter(c => c.status === "open").map(c => c.n);
+$("#cAddChat").onclick = () => { const ids = targetIds(); if (!ids.length) return; addCtx({ kind: "comments", ids }); checkedComments.clear(); renderComments(); $("#prompt").focus(); };
+$("#cSend").onclick = () => { const ids = targetIds(); if (!ids.length) return; checkedComments.clear(); sendMessage("", [{ kind: "comments", ids }]); };
+
+function openCommentPop(el, existing) {
+  const r = rectOf(el); const pop = document.createElement("div"); pop.className = "cpop";
+  const left = Math.min(r.x + r.w + 12, frame.getBoundingClientRect().width - 300); pop.style.left = Math.max(left, 8) + "px"; pop.style.top = Math.max(r.y, 8) + "px";
+  if (existing) {
+    pop.innerHTML = `<div class="cpop-head"><span class="cnum ${existing.status}">${existing.n}</span><span class="ctx-chip">${label(el)}</span><span class="spacer"></span><button class="btn ghost icon sm" data-x><i data-lucide="x"></i></button></div>
+      <div class="cpop-body"><div class="row small"><span class="avatar">RS</span><b>You</b><span class="subtle xs">${existing.time}</span></div><p>${existing.text}</p></div>
+      <div class="cpop-foot"><button class="btn ghost sm" data-res><i data-lucide="check" class="icon-sm"></i>Resolve</button><span class="spacer"></span>
+      <button class="btn sm" data-chat>Add to chat</button><button class="btn primary sm" data-send><i data-lucide="sparkles" class="icon-sm"></i>Send</button></div>`;
+  } else {
+    const targets = selected.length > 1 ? selected.slice() : [el];
+    pop.innerHTML = `<div class="cpop-head"><span class="cnum">${comments.length + 1}</span>${targets.map(t => `<span class="ctx-chip">${label(t)}</span>`).join("")}<span class="spacer"></span><button class="btn ghost icon sm" data-x><i data-lucide="x"></i></button></div>
+      <div class="cpop-body"><textarea class="textarea" placeholder="What should change here? The agent gets this note plus the element's code, styles and a screenshot."></textarea>
+      ${el.dataset.dynamic ? '<span class="xs" style="color:var(--warning)">No source line — sent with a selector and HTML snapshot.</span>' : `<span class="xs subtle mono">index.html:${el.dataset.line}${el.dataset.end !== el.dataset.line ? "–" + el.dataset.end : ""}</span>`}</div>
+      <div class="cpop-foot"><button class="btn ghost sm" data-x>Cancel</button><span class="spacer"></span><button class="btn sm" data-save>Save</button><button class="btn primary sm" data-savechat>Save & add to chat</button></div>`;
+    pop.targets = targets;
+  }
+  pop.addEventListener("click", e => {
+    e.stopPropagation();
+    if (e.target.closest("[data-x]")) { openPop = null; drawOverlay(); return; }
+    if (existing) {
+      if (e.target.closest("[data-res]")) { existing.status = "resolved"; Kiln.toast(`Comment #${existing.n} resolved`); }
+      if (e.target.closest("[data-chat]")) addCtx({ kind: "comments", ids: [existing.n] });
+      if (e.target.closest("[data-send]")) { openPop = null; sendMessage("", [{ kind: "comments", ids: [existing.n] }]); return; }
+      if (e.target.closest("[data-res], [data-chat]")) { openPop = null; drawOverlay(); renderComments(); }
+      return;
+    }
+    const save = e.target.closest("[data-save]"), saveChat = e.target.closest("[data-savechat]");
+    if (save || saveChat) {
+      const text = pop.querySelector("textarea").value.trim() || "Tighten this up.";
+      const n = comments.length + 1;
+      comments.push({ n, el: pop.targets[0], text: pop.targets.length > 1 ? `${text} (applies to ${pop.targets.length} elements)` : text, status: "open", time: "just now" });
+      if (saveChat) addCtx({ kind: "comments", ids: [n] });
+      openPop = null; drawOverlay(); renderComments(); Kiln.toast(`Comment #${n} added`, "message-square-plus");
+    }
+  });
+  openPop = pop; drawOverlay(); setTimeout(() => { const t = pop.querySelector("textarea"); t && t.focus(); }, 0);
+}
+
+/* ---------- model roles, routing, context meter, compaction ---------- */
+const ROLES = {
+  lead:    { name: "Design lead", model: "claude-sonnet", prov: "Local LiteLLM", win: 200000, cls: "lead",    desc: "Thinking and major design: drafts, new sections, layout changes" },
+  editor:  { name: "Editor",      model: "gpt-4.1-mini",  prov: "Azure — prod",  win: 1000000, cls: "editor", desc: "Small scoped edits: selected elements, comment fixes, copy" },
+  vision:  { name: "Vision",      model: "gpt-4o",        prov: "Azure — prod",  win: 128000, cls: "vision",  desc: "Reads screenshots and reference images" },
+  motion:  { name: "Motion",      model: "claude-sonnet", prov: "Local LiteLLM", win: 200000, cls: "motion",  desc: "Designs UI animations (same as Design lead)" },
+  utility: { name: "Utility",     model: "gpt-4o-mini",   prov: "Local LiteLLM", win: 128000, cls: "",        desc: "Titles, summaries, context compaction" },
+};
+let rolePick = "auto", keepForChat = false, planApply = false;
+let ctxTokens = 122400, compactions = 0;
+const fmtK = n => n >= 1e6 ? (n / 1e6).toFixed(n % 1e6 ? 1 : 0) + "M" : (n / 1000).toFixed(n >= 100000 ? 0 : 1) + "k";
+function routeRole(text, ctx) {
+  if (rolePick !== "auto") return { role: rolePick, why: "pinned" };
+  const els = ctx.filter(c => c.kind === "el").reduce((n, c) => n + c.el.length, 0);
+  const cm = ((ctx.find(c => c.kind === "comments") || {}).ids || []).length;
+  if (/animat|motion|stagger|transition|hover effect/i.test(text)) return { role: "motion", why: "motion request" };
+  if (/redesign|whole page|every section|new section|restyle/i.test(text)) return { role: "lead", why: "page-wide change" };
+  if (els + cm > 0 && els + cm <= 5) return { role: "editor", why: `${els ? els + " selected element" + (els > 1 ? "s" : "") : ""}${els && cm ? " + " : ""}${cm ? cm + " comment" + (cm > 1 ? "s" : "") : ""}` };
+  if (els + cm > 5) return { role: "lead", why: "more than 5 elements" };
+  return { role: "lead", why: "open-ended request" };
+}
+function updateRoute() {
+  const r = routeRole($("#prompt").value, composerCtx);
+  $("#roleTag").textContent = rolePick === "auto" ? "Auto" : ROLES[rolePick].name;
+  $("#roleTag").className = "role-chip " + (rolePick === "auto" ? "auto" : ROLES[rolePick].cls);
+  $("#roleRoute").textContent = rolePick === "auto" ? `→ ${ROLES[r.role].name}` : ROLES[rolePick].model;
+  updateMeter();
+}
+function updateMeter() {
+  const r = routeRole($("#prompt").value, composerCtx), R = ROLES[r.role];
+  const pct = ctxTokens / R.win * 100, m = $("#ctxMeter");
+  $("#ctxPct").textContent = (pct < 1 ? "<1" : Math.round(pct)) + "%";
+  $("#ctxRing").style.setProperty("--p", Math.min(pct, 100));
+  m.classList.toggle("warn", pct >= 70 && pct < 90); m.classList.toggle("danger", pct >= 90);
+  m.title = `${fmtK(ctxTokens)} of ${fmtK(R.win)} tokens · ${R.name} · ${R.model}`;
+  if (!$("#ctxPop").classList.contains("hidden")) renderCtxPop();
+}
+function renderCtxPop() {
+  const r = routeRole($("#prompt").value, composerCtx), R = ROLES[r.role];
+  const hist = Math.max(ctxTokens - 52000, 4000) * (compactions ? 1 : 1);
+  const parts = compactions
+    ? [["System prompt & skills", 4200, "var(--text-3)"], ["Design system (Editorial)", 2800, "#b4532a"], ["Project files", 3100, "var(--accent)"], ["Compacted summary + recent turns", ctxTokens - 10100, "var(--success)"]]
+    : [["System prompt & skills", 9200, "var(--text-3)"], ["Design system (Editorial)", 6100, "#b4532a"], ["Project files in context", 32400, "var(--accent)"], ["Chat history", hist, "var(--success)"], ["Screenshots", 4300, "var(--warning)"]];
+  const total = parts.reduce((a, p) => a + p[1], 0);
+  const pct = ctxTokens / R.win * 100;
+  $("#ctxPop").innerHTML = `
+    <div class="row"><b>Context for the next request</b><span class="spacer"></span><button class="btn ghost icon sm" onclick="$('#ctxPop').classList.add('hidden')"><i data-lucide="x"></i></button></div>
+    <div class="row small" style="margin-top:4px"><span class="mono">${fmtK(ctxTokens)} / ${fmtK(R.win)}</span><span class="muted">· ${Math.round(pct)}% of</span><span class="role-chip ${R.cls}">${R.name}</span><span class="muted">${R.model}</span></div>
+    <div class="ctx-bar">${parts.map(p => `<span style="width:${p[1] / R.win * 100}%;background:${p[2]}"></span>`).join("")}</div>
+    ${parts.map(p => `<div class="ctx-row"><span class="sw" style="background:${p[2]}"></span><span class="grow">${p[0]}</span><span class="v">${fmtK(p[1])}</span></div>`).join("")}
+    <div class="ctx-row"><span class="sw" style="background:var(--surface-3)"></span><span class="grow">Reserved for the reply</span><span class="v">8.0k</span></div>
+    <div class="divider"></div>
+    <p class="xs subtle">Switching models changes the percentage: the same ${fmtK(ctxTokens)} tokens is ${Math.round(ctxTokens / ROLES.lead.win * 100)}% of the Design lead's window and ${Math.max(1, Math.round(ctxTokens / ROLES.editor.win * 100))}% of the Editor's.</p>
+    <div class="row" style="margin-top:10px"><span class="xs muted grow">Auto-compact at 85% · <a href="settings.html#agent">Settings</a></span>
+      <button class="btn sm" id="compactBtn" ${compactions && ctxTokens < 30000 ? "disabled" : ""}><i data-lucide="fold-vertical" class="icon-sm"></i>Compact now</button></div>`;
+  Kiln.icons();
+  $("#compactBtn").onclick = () => compact(false);
+}
+$("#ctxMeter").onclick = e => { e.stopPropagation(); const p = $("#ctxPop"); p.classList.toggle("hidden"); if (!p.classList.contains("hidden")) renderCtxPop(); };
+document.addEventListener("click", e => { if (!e.target.closest("#ctxPop, #ctxMeter")) $("#ctxPop").classList.add("hidden"); if (!e.target.closest(".role-wrap")) $("#roleMenu").classList.add("hidden"); });
+
+function compact(auto) {
+  $("#ctxPop").classList.add("hidden");
+  const kids = [...msgs.children].filter(k => !k.classList.contains("compacted"));
+  const keep = 2, old = kids.slice(0, Math.max(0, kids.length - keep));
+  if (!old.length) return;
+  const before = ctxTokens;
+  const div = document.createElement("div"); div.className = "compacted";
+  div.innerHTML = `<div class="row"><i data-lucide="loader" class="icon-sm" style="animation:spin 1s linear infinite"></i><span>Compacting with <span class="role-chip">Utility</span> gpt-4o-mini…</span></div>`;
+  kids[kids.length - keep] ? msgs.insertBefore(div, kids[kids.length - keep]) : msgs.appendChild(div);
+  Kiln.icons(); scrollMsgs();
+  setTimeout(() => {
+    old.forEach(o => o.classList.add("old"));
+    ctxTokens = 14200 + 1800 * compactions; compactions++;
+    $("#compCount").textContent = compactions;
+    div.innerHTML = `<div class="row"><i data-lucide="fold-vertical" class="icon-sm"></i><b style="color:var(--text)">${auto ? "Auto-compacted at 85%" : "Context compacted"}</b><span class="mono xs">${fmtK(before)} → ${fmtK(ctxTokens)}</span><span class="spacer"></span><span class="role-chip">Utility</span></div>
+      <span>Older messages above are kept for you but no longer sent. The last ${keep} turns stay word for word.</span>
+      <details><summary style="cursor:pointer">Summary sent instead</summary><ul style="margin-top:6px">
+        <li>Fieldnote landing page, Editorial system: serif display, paper background, terracotta accent.</li>
+        <li>Sections: nav (Features, Pricing, Journal), hero, 3 features, 2 pricing plans, footer.</li>
+        <li>User prefers calm copy aimed at field researchers; keep one accent color.</li>
+        <li>Open comments: ${comments.filter(c => c.status === "open").map(c => "#" + c.n).join(", ") || "none"}.</li></ul></details>
+      <div class="row"><button class="btn ghost sm" id="undoCompact"><i data-lucide="undo-2" class="icon-sm"></i>Undo compaction</button></div>`;
+    Kiln.icons(); updateMeter();
+    div.querySelector("#undoCompact").onclick = () => { old.forEach(o => o.classList.remove("old")); ctxTokens = before; compactions--; $("#compCount").textContent = compactions; div.remove(); updateMeter(); Kiln.toast("Full history restored", "undo-2"); };
+    Kiln.toast(`Context compacted · ${fmtK(before)} → ${fmtK(ctxTokens)}`, "fold-vertical");
+  }, 1100);
+}
+
+function renderRoleMenu() {
+  const r = routeRole($("#prompt").value, composerCtx);
+  const opt = (key, title, desc, chip) => `<button data-role="${key}" class="${rolePick === key ? "cur" : ""}"><span class="grow"><span class="rm-t">${chip}${title}</span><span class="rm-d" style="display:block">${desc}</span></span>${rolePick === key ? '<i data-lucide="check" class="icon-sm"></i>' : ""}</button>`;
+  $("#roleMenuInner").innerHTML = `
+    <div class="menu-label">Who handles this message</div>
+    ${opt("auto", "Auto", `Picks a role from what you send. Now: ${ROLES[r.role].name} (${r.why})`, '<span class="role-chip auto">Auto</span>')}
+    <div class="sep"></div>
+    ${["lead", "editor", "vision", "motion"].map(k => opt(k, `<span class="mono xs muted">${ROLES[k].model}</span>`, ROLES[k].desc, `<span class="role-chip ${ROLES[k].cls}">${ROLES[k].name}</span>`)).join("")}
+    <div class="sep"></div>
+    <button data-other><i data-lucide="cpu" class="icon-sm"></i><span class="grow">Specific model…</span><i data-lucide="chevron-right" class="icon-sm"></i></button>
+    <div class="sep"></div>
+    <label class="row small" style="padding:6px 8px;cursor:pointer"><span class="switch"><input type="checkbox" id="planApply" ${planApply ? "checked" : ""}><span></span></span><span class="grow">Plan with Design lead, apply with Editor</span></label>
+    <label class="row small" style="padding:6px 8px;cursor:pointer"><span class="switch"><input type="checkbox" id="keepChat" ${keepForChat ? "checked" : ""}><span></span></span><span class="grow">Keep this choice for the rest of the chat</span></label>
+    <a href="settings.html#roles" class="small"><i data-lucide="settings-2" class="icon-sm"></i>Edit role defaults</a>`;
+  Kiln.icons();
+  $("#roleMenuInner").querySelectorAll("[data-role]").forEach(b => b.onclick = () => { rolePick = b.dataset.role; $("#roleMenu").classList.add("hidden"); updateRoute(); });
+  $("#roleMenuInner").querySelector("[data-other]").onclick = () => Kiln.toast("Lists every model from your providers", "cpu");
+  $("#planApply").onchange = e => { planApply = e.target.checked; };
+  $("#keepChat").onchange = e => { keepForChat = e.target.checked; };
+}
+$("#roleBtn").onclick = e => { e.stopPropagation(); const m = $("#roleMenu"); m.classList.toggle("hidden"); if (!m.classList.contains("hidden")) renderRoleMenu(); };
+$("#prompt").addEventListener("input", updateRoute);
+
+/* ---------- composer & fake agent ---------- */
+function addCtx(item) {
+  if (item.kind === "comments") {
+    const ex = composerCtx.find(c => c.kind === "comments");
+    if (ex) item.ids.forEach(i => !ex.ids.includes(i) && ex.ids.push(i)); else composerCtx.push(item);
+  } else composerCtx.push(item);
+  renderCtx();
+}
+function ctxHTML(c, i, removable) {
+  const x = removable ? `<button data-rm="${i}"><i data-lucide="x" class="icon-sm"></i></button>` : "";
+  if (c.kind === "comments") return `<span class="ctx-chip c"><i data-lucide="message-square" class="icon-sm"></i>${c.ids.length} comment${c.ids.length > 1 ? "s" : ""} · #${c.ids.join(", #")}${x}</span>`;
+  return c.el.map(e => `<span class="ctx-chip"><i data-lucide="mouse-pointer-2" class="icon-sm"></i>${label(e)}${e.dataset.line ? ' <span style="opacity:.6">:' + e.dataset.line + "</span>" : ""}${x}</span>`).join("");
+}
+function renderCtx() {
+  $("#composerCtx").innerHTML = composerCtx.map((c, i) => ctxHTML(c, i, true)).join("");
+  $("#composerCtx").querySelectorAll("[data-rm]").forEach(b => b.onclick = () => { composerCtx.splice(+b.dataset.rm, 1); renderCtx(); });
+  Kiln.icons(); updateRoute();
+}
+$("#addSelBtn").onclick = () => selected.length ? addCtx({ kind: "el", el: selected.slice() }) : Kiln.toast("Select an element in the preview first", "info");
+document.querySelectorAll("#suggest .chip").forEach(c => c.onclick = () => { $("#prompt").value = c.textContent; $("#prompt").focus(); });
+$("#sendBtn").onclick = () => sendMessage($("#prompt").value.trim(), composerCtx);
+$("#prompt").addEventListener("keydown", e => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) $("#sendBtn").click(); });
+
+const msgs = $("#msgs");
+const scrollMsgs = () => msgs.scrollTop = msgs.scrollHeight;
+function streamText(node, text, done) {
+  const words = text.split(" "); let i = 0;
+  const t = setInterval(() => { node.innerHTML += (i ? " " : "") + words[i++]; scrollMsgs(); if (i >= words.length) { clearInterval(t); done && done(); } }, 35);
+}
+function sendMessage(text, ctx) {
+  if (!text && !ctx.length) return;
+  const ctxCopy = ctx.map(c => ({ ...c, ids: c.ids && c.ids.slice(), el: c.el && c.el.slice() }));
+  const commentIds = (ctxCopy.find(c => c.kind === "comments") || {}).ids || [];
+  let route = routeRole(text, ctxCopy);
+  if (planApply && route.role === "lead") route = { role: "lead", why: "plan, then Editor applies", plan: true };
+  const needsEscalation = route.role === "editor" && /redesign|every|whole|all sections/i.test(text);
+  if (!keepForChat) rolePick = "auto";
+  msgs.insertAdjacentHTML("beforeend", `<div class="msg-user">${ctxCopy.length ? `<div class="ctx">${ctxCopy.map((c, i) => ctxHTML(c, i, false)).join("")}</div>` : ""}${text ? esc(text) : (commentIds.length ? "Address these comments." : "")}</div>`);
+  $("#prompt").value = ""; composerCtx = []; renderCtx(); openPop = null;
+  commentIds.forEach(n => { const c = comments.find(c => c.n === n); if (c) c.status = "sent"; }); renderComments(); drawOverlay();
+
+  const ai = document.createElement("div"); ai.className = "msg-ai";
+  const R = () => ROLES[route.role];
+  const whoHTML = () => `<span class="role-chip ${R().cls}">${R().name}</span>${R().model}<span class="subtle">· ${rolePick !== "auto" && keepForChat ? "pinned" : "Auto: " + route.why}</span><span class="spacer"></span><span>now</span>`;
+  ai.innerHTML = `<div class="who">${whoHTML()}</div><div class="typing"><span></span><span></span><span></span></div>`;
+  msgs.appendChild(ai); Kiln.icons(); scrollMsgs();
+  const send = $("#sendBtn"); send.classList.add("stop"); send.innerHTML = '<i data-lucide="square"></i>'; Kiln.icons();
+
+  setTimeout(() => {
+    ai.querySelector(".typing").remove();
+    if (needsEscalation) {
+      ai.insertAdjacentHTML("beforeend", `<div class="escalate"><div class="row"><i data-lucide="triangle-alert" class="icon-sm"></i><b>Bigger than a small edit</b></div>
+        <span>This touches 14 elements across index.html and styles.css. The Editor is set up for scoped changes.</span>
+        <div class="row"><button class="btn primary sm" data-esc="lead"><i data-lucide="arrow-up-right" class="icon-sm"></i>Escalate to Design lead</button><button class="btn sm" data-esc="editor">Continue with Editor</button></div></div>`);
+      Kiln.icons(); scrollMsgs();
+      ai.querySelectorAll("[data-esc]").forEach(b => b.onclick = () => {
+        ai.querySelector(".escalate").remove();
+        if (b.dataset.esc === "lead") { route = { role: "lead", why: "escalated from Editor" }; ai.querySelector(".who").innerHTML = whoHTML(); }
+        run();
+      });
+      return;
+    }
+    run();
+  }, 900);
+  function run() {
+    const tools = document.createElement("div"); tools.className = "tools"; ai.appendChild(tools);
+    const steps = commentIds.length
+      ? [["eye", '<span class="role-chip vision">Vision</span> gpt-4o read', `${commentIds.length} element screenshot${commentIds.length > 1 ? "s" : ""}`], ["pencil", "Edited", "index.html", `+${commentIds.length + 1}`, `−${commentIds.length}`], ["pencil", "Edited", "styles.css", "+6", "−1"]]
+      : route.plan
+      ? [["list-checks", '<span class="role-chip lead">Design lead</span> wrote a plan', "4 steps"], ["pencil", '<span class="role-chip editor">Editor</span> applied', "index.html", "+9", "−4"], ["pencil", '<span class="role-chip editor">Editor</span> applied', "styles.css", "+12", "−3"]]
+      : [["file-search", "Read", "index.html"], ["pencil", "Edited", "index.html", "+3", "−2"]];
+    let i = 0;
+    const next = () => {
+      if (i > 0) { const prev = tools.lastElementChild; prev.classList.remove("run"); prev.querySelector("i,svg").outerHTML = `<i data-lucide="${steps[i - 1][0]}" class="icon-sm"></i>`; }
+      if (i >= steps.length) { Kiln.icons(); finish(); return; }
+      const s = steps[i++];
+      tools.insertAdjacentHTML("beforeend", `<div class="toolcall run"><i data-lucide="loader" class="icon-sm"></i>${s[1]}<span class="file">${s[2]}</span><span class="spacer"></span>${s[3] ? `<span class="plus">${s[3]}</span><span class="minus">${s[4]}</span>` : ""}</div>`);
+      Kiln.icons(); scrollMsgs(); setTimeout(next, 650);
+    };
+    next();
+  }
+
+  function finish() {
+    if (commentIds.length) applyCommentFixes(commentIds);
+    const p = document.createElement("p"); ai.appendChild(p);
+    const summary = commentIds.length ? `Done. I only touched the ${commentIds.length} commented element${commentIds.length > 1 ? "s" : ""}; everything else is unchanged.` : "Done. I kept the change scoped to what you described; the rest of the page is untouched.";
+    streamText(p, summary, () => {
+      if (commentIds.length) {
+        ai.insertAdjacentHTML("beforeend", `<div class="resolved-list">${commentIds.map(n => { const c = comments.find(c => c.n === n);
+          return `<div><span class="cnum resolved" style="width:18px;height:18px;font-size:9.5px">${n}</span><span class="grow">${c ? c.text : ""}</span><i data-lucide="check" class="icon-sm" style="color:var(--success)"></i></div>`; }).join("")}</div>
+          <div class="row"><button class="btn sm" onclick="Kiln.toast('Reverted to the version before this reply','rotate-ccw')"><i data-lucide="rotate-ccw" class="icon-sm"></i>Revert</button><a class="btn ghost sm" href="history.html">View diff</a></div>`);
+      }
+      const send = $("#sendBtn"); send.classList.remove("stop"); send.innerHTML = '<i data-lucide="arrow-up"></i>';
+      ai.insertAdjacentHTML("beforeend", `<div class="xs subtle mono">${fmtK(route.role === "editor" ? 9300 : 28600)} in · ${fmtK(route.role === "editor" ? 600 : 3100)} out · ${route.role === "editor" ? "1.9s" : "7.4s"}</div>`);
+      ctxTokens += route.role === "editor" ? 6400 : 11800; updateRoute();
+      Kiln.icons(); scrollMsgs();
+      if (ctxTokens / ROLES.lead.win >= 0.85) setTimeout(() => compact(true), 600);
+    });
+  }
+}
+function applyCommentFixes(ids) {
+  const lines = () => sourceLines();
+  ids.forEach(n => {
+    const c = comments.find(c => c.n === n); if (!c || !c.el) return;
+    const el = c.el;
+    if (el.classList.contains("hero-title")) { const before = el.textContent; el.textContent = "Field notes that survive rain, mud and no signal."; SOURCE = SOURCE.replace(before, el.textContent); }
+    else if (el.classList.contains("cta-primary")) { el.style.background = "#b4532a"; }
+    else if (el.classList.contains("plan-featured")) {
+      el.style.borderColor = "#b4532a"; el.style.boxShadow = "0 12px 30px rgba(180,83,42,.18)";
+      const h = el.querySelector("h3"); const tag = document.createElement("span"); tag.className = "tag"; tag.textContent = "Most popular"; h.after(tag);
+      const L = lines(); const i = L.findIndex(l => l.includes("<h3>Field team</h3>")); L.splice(i + 1, 0, '        <span class="tag">Most popular</span>'); SOURCE = L.join("\n");
+    }
+    c.status = "resolved";
+  });
+  remap(); renderComments(); renderLayers(); drawOverlay(); renderInspector();
+  Kiln.toast(`${ids.length} comment${ids.length > 1 ? "s" : ""} resolved`, "check");
+}
+
+/* ---------- boot ---------- */
+document.querySelectorAll("#exportOpts .export-opt").forEach(o => o.onclick = () => document.querySelectorAll("#exportOpts .export-opt").forEach(x => x.classList.toggle("on", x === o)));
+render(); seedComments(); renderComments(); renderLayers(); renderInspector(); updateRoute();
+setTimeout(() => { select([site.querySelector(".hero-title")]); }, 60);
+window.addEventListener("resize", drawOverlay);
+</script>
+</body>
+</html>

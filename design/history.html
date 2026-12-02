@@ -1,0 +1,458 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kiln — History</title>
+<link rel="stylesheet" href="assets/app.css">
+<script src="https://unpkg.com/lucide@0.469.0/dist/umd/lucide.min.js"></script>
+<script src="assets/app.js"></script>
+<style>
+  .topbar { height: 46px; display: flex; align-items: center; gap: 8px; padding: 0 10px 0 12px; border-bottom: 1px solid var(--border); background: var(--surface); -webkit-app-region: drag; }
+  .topbar .btn, .topbar a { -webkit-app-region: no-drag; }
+  .crumb { display: flex; align-items: center; gap: 6px; font-weight: 600; }
+  .crumb .sepc { color: var(--text-3); font-weight: 400; }
+
+  .hist { flex: 1; display: grid; grid-template-columns: 320px 1fr; min-height: 0; }
+  .hist-side { border-right: 1px solid var(--border); background: var(--surface-2); display: flex; flex-direction: column; min-height: 0; }
+  .hist-side .side-head { padding: 12px 12px 8px; display: flex; flex-direction: column; gap: 10px; }
+  .timeline { flex: 1; overflow: auto; padding: 0 8px 16px; }
+  .day { padding: 14px 8px 6px; font-size: 11px; font-weight: 600; color: var(--text-3); text-transform: uppercase; letter-spacing: .04em; }
+
+  .rev { position: relative; display: grid; grid-template-columns: 28px 1fr; gap: 10px; padding: 9px 10px; border-radius: var(--r-md); cursor: pointer; border: 1px solid transparent; }
+  .rev:hover { background: var(--surface-3); }
+  .rev.on { background: var(--surface); border-color: var(--border); box-shadow: var(--shadow-sm); }
+  .rev::before { content: ""; position: absolute; left: 23px; top: 38px; bottom: -10px; width: 1px; background: var(--border-strong); }
+  .rev.last::before { display: none; }
+  .rev .ico { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; background: var(--surface); border: 1px solid var(--border); color: var(--text-2); position: relative; z-index: 1; }
+  .rev .ico svg.lucide { width: 14px; height: 14px; }
+  .rev.agent .ico { background: var(--accent-soft); border-color: transparent; color: var(--accent); }
+  .rev.comments .ico { background: var(--comment-soft); border-color: transparent; color: var(--comment); }
+  .rev.checkpoint .ico { background: var(--text); color: var(--surface); border-color: transparent; }
+  .rev.restore .ico { background: var(--warning-soft); border-color: transparent; color: var(--warning); }
+  .rev .t { display: flex; align-items: baseline; gap: 6px; }
+  .rev .t .kind { font-size: 11px; font-weight: 600; color: var(--text-3); }
+  .rev .t .time { margin-left: auto; font-size: 11px; color: var(--text-3); white-space: nowrap; }
+  .rev .sum { margin-top: 2px; color: var(--text); line-height: 1.4; }
+  .rev.checkpoint .sum { font-weight: 650; }
+  .rev .files { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+  .fchip { display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 6px; border-radius: 5px; background: var(--surface-2); border: 1px solid var(--border); font: 11px var(--font-mono); color: var(--text-2); }
+  .rev.on .fchip { background: var(--surface-2); }
+  .add { color: var(--success); } .del { color: var(--danger); }
+  .current-tag { margin-left: 6px; }
+
+  .hist-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+  .detail { padding: 14px 20px 12px; border-bottom: 1px solid var(--border); background: var(--surface); display: flex; flex-direction: column; gap: 10px; }
+  .detail .prompt { padding: 8px 12px; border-left: 3px solid var(--accent); background: var(--surface-2); border-radius: 0 var(--r-sm) var(--r-sm) 0; color: var(--text-2); }
+  .detail .clist { display: flex; flex-direction: column; gap: 4px; }
+  .detail .clist div { display: flex; align-items: center; gap: 8px; }
+  .pin { width: 18px; height: 18px; border-radius: 50% 50% 50% 2px; background: var(--comment); color: #fff; font-size: 10px; font-weight: 700; display: grid; place-items: center; flex: none; }
+
+  .cmpbar { display: flex; align-items: center; gap: 8px; padding: 10px 20px; border-bottom: 1px solid var(--border); background: var(--surface); flex-wrap: wrap; }
+  .cmpbar .select { width: auto; height: 28px; }
+  .revpill { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: var(--r-sm); background: var(--surface-2); border: 1px solid var(--border); font-weight: 560; }
+
+  .stage { flex: 1; overflow: auto; background: var(--canvas); padding: 20px; }
+  .sbs { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+  .pane-label { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-weight: 560; }
+
+  /* mini browser frame + fake page (content colours = Editorial design system) */
+  .frame { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); overflow: hidden; box-shadow: var(--shadow-md); }
+  .frame-bar { height: 26px; display: flex; align-items: center; gap: 5px; padding: 0 9px; border-bottom: 1px solid var(--border); background: var(--surface-2); }
+  .frame-bar i { width: 7px; height: 7px; border-radius: 50%; background: var(--border-strong); display: block; }
+  .frame-bar .url { margin-left: 8px; font: 10.5px var(--font-mono); color: var(--text-3); }
+  .fpage { --pbg: #f7f1e6; --pink: #2a2118; --pacc: #b4532a; --psoft: #e6d8bf; background: var(--pbg); color: var(--pink); font-family: Georgia, "Times New Roman", serif; padding: 0 0 18px; }
+  .fpage .pnav { display: flex; align-items: center; gap: 14px; padding: 12px 22px; font: 11px var(--font); }
+  .fpage .pnav b { font-family: Georgia, serif; font-size: 14px; margin-right: auto; }
+  .fpage .pnav span { opacity: .65; }
+  .fpage .phero { padding: 22px 22px 8px; display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
+  .fpage h1 { font-family: Georgia, serif; font-weight: 400; font-size: 28px; line-height: 1.1; letter-spacing: -.01em; max-width: 15em; }
+  .fpage .lede { font: 12.5px/1.5 var(--font); opacity: .78; max-width: 34em; }
+  .fpage .pbtn { display: inline-flex; align-items: center; height: 30px; padding: 0 14px; font: 600 11.5px var(--font); color: #fff; margin-top: 4px; }
+  .fpage .pproof { margin: 14px 22px 0; padding: 10px 0; border-top: 1px solid var(--psoft); border-bottom: 1px solid var(--psoft); display: flex; align-items: center; gap: 12px; font: 10.5px var(--font); }
+  .fpage .pproof span { opacity: .7; }
+  .fpage .pproof i { width: 38px; height: 8px; border-radius: 3px; background: var(--pink); opacity: .22; display: block; }
+  .fpage .ptesti { margin: 14px 22px 0; padding: 12px 14px; background: var(--psoft); font: italic 12px/1.5 Georgia, serif; border-radius: 4px; }
+  .fpage .pfeat { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; padding: 16px 22px 0; }
+  .fpage .pfeat div { height: 54px; border-radius: 4px; background: var(--psoft); }
+  [data-k] { position: relative; }
+  .changed { outline: 2px dashed var(--accent); outline-offset: 4px; border-radius: 3px; }
+  .changed.removed { outline-color: var(--danger); }
+  .changed::after { content: attr(data-change); position: absolute; top: -18px; right: -4px; font: 600 9.5px var(--font); color: #fff; background: var(--accent); padding: 1px 5px; border-radius: 3px; white-space: nowrap; font-style: normal; }
+  .changed.removed::after { background: var(--danger); }
+
+  /* overlay slider */
+  .ovl { position: relative; max-width: 760px; margin: 0 auto; user-select: none; }
+  .ovl .layer { position: absolute; inset: 0; }
+  .ovl .layer.after { clip-path: inset(0 0 0 var(--split, 50%)); }
+  .ovl .handle { position: absolute; top: 0; bottom: 0; left: var(--split, 50%); width: 2px; margin-left: -1px; background: var(--accent); cursor: ew-resize; z-index: 3; }
+  .ovl .handle span { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 28px; height: 28px; border-radius: 50%; background: var(--accent); color: var(--accent-text); display: grid; place-items: center; box-shadow: var(--shadow-md); }
+  .ovl .tag { position: absolute; top: 34px; z-index: 2; }
+  .ovl .tag.l { left: 10px; } .ovl .tag.r { right: 10px; }
+
+  /* code diff */
+  .diff { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); overflow: hidden; max-width: 980px; margin: 0 auto; }
+  .diff-head { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-bottom: 1px solid var(--border); background: var(--surface-2); }
+  .dl { display: grid; grid-template-columns: 44px 44px 18px 1fr; font: 12px/1.65 var(--font-mono); }
+  .dl span { padding: 0 6px; white-space: pre-wrap; word-break: break-word; }
+  .dl .n { text-align: right; color: var(--text-3); user-select: none; }
+  .dl .m { text-align: center; user-select: none; }
+  .dl.add { background: var(--success-soft); } .dl.add .m { color: var(--success); }
+  .dl.del { background: var(--danger-soft); } .dl.del .m { color: var(--danger); }
+  .dl.hunk { background: var(--accent-soft); color: var(--accent); }
+  .dl.hunk span:last-child { grid-column: 1 / -1; padding: 2px 10px; }
+</style>
+</head>
+<body>
+<div class="app no-sidebar">
+  <main class="main">
+    <div class="topbar">
+      <div class="traffic"><span></span><span></span><span></span></div>
+      <a class="btn ghost icon sm" href="studio.html" data-tip="Back to Studio"><i data-lucide="arrow-left"></i></a>
+      <div class="crumb">
+        <span class="swatch" style="width:14px;height:14px;border-radius:4px;background:#d9c7a7"></span>
+        <a href="studio.html" style="color:var(--text)">Fieldnote landing page</a>
+        <span class="sepc">/</span>
+        <span class="row" style="gap:6px"><i data-lucide="history" class="icon-sm"></i>History</span>
+      </div>
+      <span class="spacer"></span>
+      <button class="btn sm" data-open="#checkpointModal"><i data-lucide="flag" class="icon-sm"></i>Create checkpoint</button>
+      <button class="btn sm" data-open="#exportModal"><i data-lucide="download" class="icon-sm"></i>Export this version</button>
+      <button class="btn sm primary" id="restoreBtn" data-open="#restoreModal"><i data-lucide="rotate-ccw" class="icon-sm"></i>Restore this version</button>
+      <div class="vdivider" style="margin:10px 2px"></div>
+      <a class="btn sm ghost" href="studio.html"><i data-lucide="x" class="icon-sm"></i>Close</a>
+    </div>
+
+    <div class="hist">
+      <aside class="hist-side">
+        <div class="side-head">
+          <div class="row"><h3>Revisions</h3><span class="badge" id="revCount">8</span><span class="spacer"></span>
+            <button class="btn ghost icon sm" data-tip="Revisions are stored per project in .kiln/history"><i data-lucide="info"></i></button></div>
+          <div class="seg sm" data-seg id="filterSeg" style="align-self:flex-start">
+            <button class="on" data-value="all">All</button>
+            <button data-value="agent">Agent</button>
+            <button data-value="manual">Manual</button>
+            <button data-value="checkpoint">Checkpoints</button>
+          </div>
+        </div>
+        <div class="timeline" id="timeline"></div>
+      </aside>
+
+      <section class="hist-main">
+        <div class="detail" id="detail"></div>
+        <div class="cmpbar">
+          <span class="muted">Compare</span>
+          <span class="revpill" id="selPill"></span>
+          <span class="muted">with</span>
+          <select class="select" id="baseSel">
+            <option value="prev">Previous revision</option>
+            <option value="current">Current version</option>
+            <option value="checkpoint">Checkpoint: client review v1</option>
+          </select>
+          <span class="spacer"></span>
+          <div class="seg sm" data-seg id="viewSeg">
+            <button class="on" data-value="sbs"><i data-lucide="columns-2" class="icon-sm"></i>Side by side</button>
+            <button data-value="overlay"><i data-lucide="split" class="icon-sm"></i>Overlay</button>
+            <button data-value="code"><i data-lucide="file-diff" class="icon-sm"></i>Code diff</button>
+          </div>
+        </div>
+        <div class="stage" id="stage"></div>
+      </section>
+    </div>
+  </main>
+</div>
+
+<!-- restore -->
+<div class="overlay" id="restoreModal">
+  <div class="modal" style="width:min(460px,100%)">
+    <div class="modal-head"><h2>Restore <span id="restoreName"></span>?</h2><span class="spacer"></span><button class="btn ghost icon sm" data-close><i data-lucide="x"></i></button></div>
+    <div class="modal-body">
+      <p class="muted">The project files go back to how they were at this revision. Restoring adds a <b>new</b> revision on top of the history — nothing is lost, and you can undo it the same way.</p>
+      <div class="callout info"><i data-lucide="shield-check" style="color:var(--accent)"></i><span class="small">Comments stay attached. Any whose element no longer exists are marked <b>orphaned</b> instead of deleted.</span></div>
+      <label class="check"><input type="checkbox" checked> Create a checkpoint of the current version first</label>
+    </div>
+    <div class="modal-foot"><button class="btn" data-close>Cancel</button><button class="btn primary" id="restoreConfirm"><i data-lucide="rotate-ccw"></i>Restore</button></div>
+  </div>
+</div>
+
+<!-- checkpoint -->
+<div class="overlay" id="checkpointModal">
+  <div class="modal" style="width:min(440px,100%)">
+    <div class="modal-head"><h2>Create checkpoint</h2><span class="spacer"></span><button class="btn ghost icon sm" data-close><i data-lucide="x"></i></button></div>
+    <div class="modal-body">
+      <div class="field"><label class="label" for="cpName">Name</label><input class="input" id="cpName" value="Client review v2"></div>
+      <div class="field"><label class="label" for="cpNote">Note <span class="subtle" style="font-weight:400">(optional)</span></label>
+        <textarea class="textarea" id="cpNote" rows="3" placeholder="What's in this version?">Shortened headline, terracotta CTA, social proof row.</textarea></div>
+      <p class="hint">Checkpoints are named revisions. They're easy to find, compare against and restore.</p>
+    </div>
+    <div class="modal-foot"><button class="btn" data-close>Cancel</button><button class="btn primary" id="cpSave"><i data-lucide="flag"></i>Create checkpoint</button></div>
+  </div>
+</div>
+
+<!-- export -->
+<div class="overlay" id="exportModal">
+  <div class="modal" style="width:min(460px,100%)">
+    <div class="modal-head"><h2>Export <span id="exportName"></span></h2><span class="spacer"></span><button class="btn ghost icon sm" data-close><i data-lucide="x"></i></button></div>
+    <div class="modal-body">
+      <div class="col" style="gap:6px" id="exportOpts">
+        <label class="check card card-pad" style="padding:10px 12px"><input type="radio" name="fmt" checked> <span class="grow"><b>HTML</b> <span class="subtle small">· single file, CSS/JS/images inlined</span></span></label>
+        <label class="check card card-pad" style="padding:10px 12px"><input type="radio" name="fmt"> <span class="grow"><b>ZIP</b> <span class="subtle small">· the project folder at this revision</span></span></label>
+        <label class="check card card-pad" style="padding:10px 12px"><input type="radio" name="fmt"> <span class="grow"><b>PDF</b> <span class="subtle small">· printed page</span></span></label>
+        <label class="check card card-pad" style="padding:10px 12px"><input type="radio" name="fmt"> <span class="grow"><b>PNG</b> <span class="subtle small">· full-page screenshot</span></span></label>
+      </div>
+      <p class="hint">Exports this revision only. Your current files are not changed.</p>
+    </div>
+    <div class="modal-foot"><button class="btn" data-close>Cancel</button><button class="btn primary" id="exportGo"><i data-lucide="download"></i>Export…</button></div>
+  </div>
+</div>
+
+<script>
+(function () {
+  /* ---------- page states (what the project looked like after each revision) ---------- */
+  const INK = "#2a2118", ACC = "#b4532a";
+  const S = {
+    s5:  { headline: "Notes that keep up with your fieldwork", sub: "Capture observations, photos and coordinates offline. Sync when you're back in range.", cta: "Start free trial", color: INK, colorTok: "--ink", radius: "6px", proof: false, testi: false },
+  };
+  S.s6  = { ...S.s5, radius: "999px" };
+  S.s7  = { ...S.s6, testi: true };
+  S.s8  = { ...S.s6 };                       // restored revision 6 → testimonials removed
+  S.s9  = { ...S.s8 };                       // checkpoint
+  S.s10 = { ...S.s9, sub: "Capture observations, photos and GPS offline — everything syncs when you're back in range." };
+  S.s11 = { ...S.s10, headline: "Field notes, without the signal.", color: ACC, colorTok: "--terracotta", proof: true };
+  S.s12 = { ...S.s11, headline: "Field notes that work without signal.", sub: "Capture observations, photos and GPS offline. Everything syncs the moment you're back in range.", cta: "Start 14-day trial" };
+
+  /* ---------- revisions, newest first ---------- */
+  const REVS = [
+    { id: 12, kind: "agent", label: "Agent edit", day: "Today", time: "10:42", state: "s12",
+      sum: "Tightened hero copy and trial CTA", prompt: "Make the hero more confident and mention the trial length on the button.",
+      files: [["index.html", 3, 3]], model: "Azure · gpt-4.1" },
+    { id: 11, kind: "comments", label: "Comments sent", day: "Today", time: "10:31", state: "s11",
+      sum: "3 comments resolved by the agent", comments: ["Headline is too long — make it punchier", "CTA should use the accent colour from the design system", "Add a social-proof row under the hero"],
+      files: [["index.html", 9, 1], ["styles.css", 1, 1]], model: "Azure · gpt-4.1" },
+    { id: 10, kind: "manual", label: "Manual edit", day: "Today", time: "10:12", state: "s10",
+      sum: "Edited hero subheading text", files: [["index.html", 1, 1]], how: "Inline text edit in the preview" },
+    { id: 9, kind: "checkpoint", label: "Checkpoint", day: "Today", time: "09:58", state: "s9",
+      sum: "Checkpoint: client review v1", note: "Version shared with the client on Monday.", files: [] },
+    { id: 8, kind: "restore", label: "Restore", day: "Yesterday", time: "17:20", state: "s8",
+      sum: "Restored revision 6", files: [["index.html", 0, 38]], how: "Testimonials section removed by restoring an earlier version" },
+    { id: 7, kind: "agent", label: "Agent edit", day: "Yesterday", time: "16:55", state: "s7",
+      sum: "Added testimonials section", prompt: "Add a short testimonial from a field ecologist under the hero.",
+      files: [["index.html", 38, 0]], model: "LiteLLM · qwen3-coder" },
+    { id: 6, kind: "manual", label: "Manual edit", day: "Yesterday", time: "16:40", state: "s6",
+      sum: "Changed CTA radius 6px → pill", files: [["styles.css", 1, 1]], how: "Style panel · Border radius" },
+    { id: 5, kind: "agent", label: "Agent edit", day: "Yesterday", time: "15:03", state: "s5",
+      sum: "Initial landing page from brief", prompt: "A landing page for Fieldnote, an offline-first note app for field researchers. Editorial feel, warm paper tones.",
+      files: [["index.html", 142, 0], ["styles.css", 210, 0], ["app.js", 18, 0]], model: "Azure · gpt-4.1" },
+  ];
+  const ICON = { agent: "sparkles", manual: "pencil", comments: "message-square", checkpoint: "flag", restore: "rotate-ccw" };
+  const st = { sel: 11, base: "prev", view: "sbs", filter: "all", split: 50 };
+
+  /* ---------- timeline ---------- */
+  function renderTimeline() {
+    const list = REVS.filter(r => st.filter === "all" || r.kind === st.filter || (st.filter === "agent" && r.kind === "comments"));
+    let html = "", day = null;
+    list.forEach((r, i) => {
+      if (r.day !== day) { day = r.day; html += `<div class="day">${day}</div>`; }
+      const nextSameDay = list[i + 1] && list[i + 1].day === r.day;
+      html += `<div class="rev ${r.kind} ${r.id === st.sel ? "on" : ""} ${nextSameDay ? "" : "last"}" data-id="${r.id}" tabindex="0">
+        <div class="ico"><i data-lucide="${ICON[r.kind]}"></i></div>
+        <div style="min-width:0">
+          <div class="t"><span class="kind">${r.label} · r${r.id}</span>${r.id === 12 ? '<span class="badge accent current-tag">Current</span>' : ""}<span class="time">${r.time}</span></div>
+          <div class="sum">${r.sum}</div>
+          ${r.files.length ? `<div class="files">${r.files.map(f => `<span class="fchip">${f[0]} ${f[1] ? `<span class="add">+${f[1]}</span>` : ""}${f[2] ? `<span class="del">−${f[2]}</span>` : ""}</span>`).join("")}</div>` : ""}
+        </div></div>`;
+    });
+    document.getElementById("timeline").innerHTML = html || `<div class="empty small">No revisions of this kind yet.</div>`;
+    document.getElementById("revCount").textContent = REVS.length;
+  }
+
+  /* ---------- detail strip ---------- */
+  function renderDetail(r) {
+    let body = "";
+    if (r.prompt) body = `<div class="prompt small"><span class="subtle xs" style="display:block;margin-bottom:2px">Prompt · ${r.model}</span>“${r.prompt}”</div>`;
+    if (r.comments) body = `<div class="clist small">${r.comments.map((c, i) => `<div><span class="pin">${i + 1}</span><span class="grow">${c}</span><span class="badge success"><i data-lucide="check" style="width:11px;height:11px"></i>Resolved</span></div>`).join("")}</div>`;
+    if (r.how) body = `<div class="row small muted"><i data-lucide="mouse-pointer-click" class="icon-sm"></i>${r.how}</div>`;
+    if (r.note) body = `<div class="row small muted"><i data-lucide="sticky-note" class="icon-sm"></i>${r.note}</div>`;
+    document.getElementById("detail").innerHTML = `
+      <div class="row">
+        <h2>${r.sum}</h2>
+        <span class="badge ${r.kind === "agent" ? "accent" : r.kind === "comments" ? "comment" : r.kind === "restore" ? "warning" : ""}">${r.label}</span>
+        <span class="spacer"></span>
+        <span class="small subtle">r${r.id} · ${r.day}, ${r.time}</span>
+      </div>${body}`;
+    document.getElementById("selPill").innerHTML = `<i data-lucide="${ICON[r.kind]}" class="icon-sm"></i>r${r.id} · ${r.sum.length > 34 ? r.sum.slice(0, 32) + "…" : r.sum}`;
+    document.getElementById("restoreBtn").disabled = r.id === 12;
+    document.getElementById("restoreName").textContent = "r" + r.id;
+    document.getElementById("exportName").textContent = "r" + r.id;
+  }
+
+  /* ---------- which two states to compare (older on the left) ---------- */
+  function pair() {
+    const idx = REVS.findIndex(r => r.id === st.sel);
+    const sel = REVS[idx];
+    let other;
+    if (st.base === "current") other = REVS[0];
+    else if (st.base === "checkpoint") other = REVS.find(r => r.kind === "checkpoint");
+    else other = REVS[idx + 1] || null;
+    if (!other || other.id === sel.id) {
+      return { before: null, after: sel };
+    }
+    return other.id < sel.id ? { before: other, after: sel } : { before: sel, after: other };
+  }
+
+  /* ---------- mini page render ---------- */
+  function page(s, diffAgainst, side) {
+    const isChanged = k => diffAgainst && s[k] !== diffAgainst[k];
+    const cls = (k, base) => isChanged(k)
+      ? ` class="${base} changed ${side === "before" ? "removed" : ""}" data-change="${side === "after" ? "Changed" : "Before"}"`
+      : ` class="${base}"`;
+    const ctaChanged = diffAgainst && (s.cta !== diffAgainst.cta || s.color !== diffAgainst.color || s.radius !== diffAgainst.radius);
+    // whole sections that only exist on one side
+    const secCls = k => isChanged(k) ? "changed" + (side === "before" ? " removed" : "") : "";
+    const secLbl = side === "before" ? "Removed" : "Added";
+    return `<div class="fpage">
+      <div class="pnav"><b>Fieldnote</b><span>Features</span><span>Pricing</span><span>Field guide</span><span>Sign in</span></div>
+      <div class="phero">
+        <h1 data-k="headline"${cls("headline", "")}>${s.headline}</h1>
+        <p data-k="sub"${cls("sub", "lede")}>${s.sub}</p>
+        <span data-k="cta" class="pbtn ${ctaChanged ? "changed " + (side === "before" ? "removed" : "") : ""}" ${ctaChanged ? `data-change="${side === "after" ? "Changed" : "Before"}"` : ""} style="background:${s.color};border-radius:${s.radius}">${s.cta} →</span>
+      </div>
+      ${s.proof ? `<div class="pproof ${secCls("proof")}" data-change="${secLbl}"><span>Trusted by 2,000+ field teams</span><i></i><i></i><i></i><i></i></div>` : ""}
+      ${s.testi ? `<div class="ptesti ${secCls("testi")}" data-change="${secLbl}">“I logged 400 bird counts in a valley with zero bars. It all synced on the drive home.” — Field ecologist</div>` : ""}
+      <div class="pfeat"><div></div><div></div><div></div></div>
+    </div>`;
+  }
+  const frame = (inner, url = "fieldnote/index.html") =>
+    `<div class="frame"><div class="frame-bar"><i></i><i></i><i></i><span class="url">${url}</span></div>${inner}</div>`;
+
+  /* ---------- code generation + line diff ---------- */
+  function htmlLines(s) {
+    const L = [
+      `<header class="hero">`,
+      `  <nav class="site-nav">…</nav>`,
+      `  <h1>${s.headline}</h1>`,
+      `  <p class="lede">${s.sub}</p>`,
+      `  <a class="btn btn-primary" href="/signup">${s.cta} →</a>`,
+      `</header>`,
+    ];
+    if (s.proof) L.push(`<section class="proof">`, `  <p>Trusted by 2,000+ field teams</p>`, `  <ul class="logos">…</ul>`, `</section>`);
+    if (s.testi) L.push(`<section class="testimonial">`, `  <blockquote>`, `    “I logged 400 bird counts in a valley with zero bars.`, `    It all synced on the drive home.”`, `  </blockquote>`, `  <cite>Field ecologist</cite>`, `</section>`);
+    L.push(`<section class="features">`, `  <article class="feature">Offline first</article>`, `  <article class="feature">Photo + GPS</article>`, `  <article class="feature">Exports</article>`, `</section>`);
+    return L;
+  }
+  function cssLines(s) {
+    return [`.btn-primary {`, `  background: var(${s.colorTok});`, `  color: var(--paper);`, `  border-radius: ${s.radius};`, `  padding: 0 1.25rem;`, `}`];
+  }
+  function diff(a, b) {
+    const n = a.length, m = b.length, dp = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0));
+    for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--)
+      dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+    const out = []; let i = 0, j = 0;
+    while (i < n && j < m) {
+      if (a[i] === b[j]) { out.push(["ctx", i + 1, j + 1, a[i]]); i++; j++; }
+      else if (dp[i + 1][j] >= dp[i][j + 1]) { out.push(["del", i + 1, "", a[i]]); i++; }
+      else { out.push(["add", "", j + 1, b[j]]); j++; }
+    }
+    while (i < n) { out.push(["del", i + 1, "", a[i]]); i++; }
+    while (j < m) { out.push(["add", "", j + 1, b[j]]); j++; }
+    return out;
+  }
+  const esc = t => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  function diffBlock(file, a, b) {
+    const rows = diff(a, b);
+    const adds = rows.filter(r => r[0] === "add").length, dels = rows.filter(r => r[0] === "del").length;
+    const body = rows.map(r => `<div class="dl ${r[0] === "ctx" ? "" : r[0]}"><span class="n">${r[1]}</span><span class="n">${r[2]}</span><span class="m">${r[0] === "add" ? "+" : r[0] === "del" ? "−" : ""}</span><span>${esc(r[3])}</span></div>`).join("");
+    return `<div class="diff" style="margin-bottom:16px">
+      <div class="diff-head"><i data-lucide="file-code" class="icon-sm subtle"></i><span class="mono" style="font-weight:600">${file}</span>
+        <span class="add mono small">+${adds}</span><span class="del mono small">−${dels}</span><span class="spacer"></span>
+        <button class="btn ghost sm" data-toast="Opened ${file} in the Studio code view"><i data-lucide="code" class="icon-sm"></i>Open in code view</button></div>
+      <div class="dl hunk"><span>@@ ${file} @@</span></div>${body}</div>`;
+  }
+
+  /* ---------- stage ---------- */
+  function renderStage() {
+    const { before, after } = pair();
+    const A = after && S[after.state], B = before && S[before.state];
+    const stage = document.getElementById("stage");
+    const lbl = (r, tag) => r ? `<div class="pane-label"><span class="badge ${tag === "after" ? "accent" : ""}">${tag === "after" ? "After" : "Before"}</span>r${r.id} · ${r.sum}<span class="spacer"></span><span class="xs subtle">${r.day}, ${r.time}</span></div>` : "";
+
+    if (!B) {
+      stage.innerHTML = `<div class="callout" style="max-width:760px;margin:0 auto 16px"><i data-lucide="info" class="subtle"></i><span class="small">This is the first revision — there's nothing earlier to compare with. Choose “Current version” to see everything that changed since.</span></div>
+        <div style="max-width:760px;margin:0 auto">${lbl(after, "after")}${frame(page(A))}</div>`;
+      Kiln.icons(); return;
+    }
+    if (st.view === "sbs") {
+      stage.innerHTML = `<div class="sbs">
+        <div>${lbl(before, "before")}${frame(page(B, A, "before"))}</div>
+        <div>${lbl(after, "after")}${frame(page(A, B, "after"))}</div></div>
+        <p class="small subtle" style="text-align:center;margin-top:14px"><i data-lucide="scan-search" class="icon-sm" style="vertical-align:-2px"></i> Changed regions are outlined. Click one in the Studio to comment on it.</p>`;
+    } else if (st.view === "overlay") {
+      stage.innerHTML = `<div class="ovl" id="ovl" style="--split:${st.split}%">
+          <div style="visibility:hidden">${frame(page(A))}</div>
+          <div class="layer">${frame(page(B))}</div>
+          <div class="layer after">${frame(page(A))}</div>
+          <span class="badge tag l">Before · r${before.id}</span><span class="badge accent tag r">After · r${after.id}</span>
+          <div class="handle" id="handle"><span><i data-lucide="chevrons-left-right" class="icon-sm"></i></span></div>
+        </div>
+        <p class="small subtle" style="text-align:center;margin-top:14px">Drag the handle, or use ← → when it's focused.</p>`;
+      wireOverlay();
+    } else {
+      let html = "";
+      const files = new Set([...(after.files || []).map(f => f[0])]);
+      const hl = diff(htmlLines(B), htmlLines(A)).some(r => r[0] !== "ctx");
+      const cs = diff(cssLines(B), cssLines(A)).some(r => r[0] !== "ctx");
+      if (hl || files.has("index.html")) html += diffBlock("index.html", htmlLines(B), htmlLines(A));
+      if (cs || files.has("styles.css")) html += diffBlock("styles.css", cssLines(B), cssLines(A));
+      if (!html) html = `<div class="empty"><div class="empty-icon"><i data-lucide="equal"></i></div><b style="color:var(--text)">No file changes</b><span class="small">These two versions are identical. Checkpoints only name a version.</span></div>`;
+      stage.innerHTML = `<div class="row" style="max-width:980px;margin:0 auto 10px"><span class="small muted">Comparing <b>r${before.id}</b> → <b>r${after.id}</b></span><span class="spacer"></span><span class="xs subtle">Unified diff · project files only</span></div>` + html;
+    }
+    Kiln.icons();
+  }
+
+  function wireOverlay() {
+    const ovl = document.getElementById("ovl"), h = document.getElementById("handle");
+    h.tabIndex = 0;
+    const set = v => { st.split = Math.max(0, Math.min(100, v)); ovl.style.setProperty("--split", st.split + "%"); };
+    const move = e => { const r = ovl.getBoundingClientRect(); set(((e.clientX - r.left) / r.width) * 100); };
+    h.addEventListener("pointerdown", e => { h.setPointerCapture(e.pointerId); h.addEventListener("pointermove", move); });
+    h.addEventListener("pointerup", () => h.removeEventListener("pointermove", move));
+    ovl.addEventListener("click", e => { if (e.target !== h && !h.contains(e.target)) move(e); });
+    h.addEventListener("keydown", e => { if (e.key === "ArrowLeft") set(st.split - 4); if (e.key === "ArrowRight") set(st.split + 4); });
+  }
+
+  function select(id) {
+    st.sel = id;
+    renderTimeline();
+    renderDetail(REVS.find(r => r.id === id));
+    renderStage();
+  }
+
+  /* ---------- events ---------- */
+  document.getElementById("timeline").addEventListener("click", e => { const r = e.target.closest(".rev"); if (r) select(+r.dataset.id); });
+  document.getElementById("timeline").addEventListener("keydown", e => {
+    const list = [...document.querySelectorAll(".rev")]; const i = list.findIndex(x => +x.dataset.id === st.sel);
+    if (e.key === "ArrowDown" && list[i + 1]) { e.preventDefault(); select(+list[i + 1].dataset.id); document.querySelector(".rev.on").focus(); }
+    if (e.key === "ArrowUp" && list[i - 1]) { e.preventDefault(); select(+list[i - 1].dataset.id); document.querySelector(".rev.on").focus(); }
+  });
+  document.getElementById("baseSel").addEventListener("change", e => { st.base = e.target.value; renderStage(); });
+  document.getElementById("viewSeg").addEventListener("segchange", e => { st.view = e.detail; renderStage(); });
+  document.getElementById("filterSeg").addEventListener("segchange", e => { st.filter = e.detail; renderTimeline(); Kiln.icons(); });
+
+  document.getElementById("restoreConfirm").onclick = () => {
+    document.getElementById("restoreModal").classList.remove("open");
+    Kiln.toast(`Restored r${st.sel} as a new revision`, "rotate-ccw");
+  };
+  document.getElementById("cpSave").onclick = () => {
+    document.getElementById("checkpointModal").classList.remove("open");
+    Kiln.toast(`Checkpoint “${document.getElementById("cpName").value}” created`, "flag");
+  };
+  document.getElementById("exportGo").onclick = () => {
+    document.getElementById("exportModal").classList.remove("open");
+    Kiln.toast(`Exporting r${st.sel}… choose where to save`, "download");
+  };
+
+  document.addEventListener("DOMContentLoaded", () => select(st.sel));
+})();
+</script>
+</body>
+</html>

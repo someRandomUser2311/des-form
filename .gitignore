@@ -1,0 +1,21 @@
+# deps & builds
+node_modules/
+/build/
+/.svelte-kit/
+/target/
+src-tauri/target/
+src-tauri/gen/schemas/
+
+# env & local
+.env
+.env.*
+!.env.example
+.DS_Store
+*.log
+.vite/
+coverage/
+test-results/
+playwright-report/
+
+# Claude Code local settings
+.claude/settings.local.json

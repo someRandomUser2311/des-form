@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kiln — Home</title>
+<link rel="stylesheet" href="assets/app.css">
+<script src="https://unpkg.com/lucide@0.469.0/dist/umd/lucide.min.js"></script>
+<script src="assets/app.js"></script>
+<style>
+.home { max-width: 760px; margin: 0 auto; padding: 56px 32px 64px; }
+.hello { text-align: center; margin-bottom: 26px; }
+.hello h1 { font: 400 44px/1.1 var(--font-display); letter-spacing: -.01em; }
+.hello p { margin-top: 8px; color: var(--text-2); font-size: 14px; }
+.composer { background: var(--surface); border: 1px solid var(--border-strong); border-radius: 18px; box-shadow: var(--shadow-md); position: relative; }
+.composer:focus-within { border-color: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft), var(--shadow-md); }
+.composer textarea { display: block; width: 100%; min-height: 96px; max-height: 260px; padding: 16px 18px 6px; border: 0; outline: none; resize: none; background: transparent; font-size: 15px; line-height: 1.55; }
+.composer .types { display: flex; gap: 6px; padding: 4px 14px 10px; flex-wrap: wrap; }
+.composer .bar { display: flex; align-items: center; gap: 6px; padding: 8px 10px 10px 12px; border-top: 1px solid var(--border); }
+.pick { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 9px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text-2); cursor: pointer; font-size: 12.5px; font-weight: 520; position: relative; }
+.pick:hover { color: var(--text); border-color: var(--border-strong); }
+.pick .swatch { width: 14px; height: 14px; border-radius: 4px; }
+.go { height: 34px; padding: 0 14px; border-radius: 10px; }
+.menu-pop { position: absolute; top: calc(100% + 6px); left: 0; z-index: 30; }
+.menu-pop .menu { min-width: 260px; }
+.ds-row { display: flex; align-items: center; gap: 10px; }
+.ds-row .pal { display: flex; } .ds-row .pal span { width: 10px; height: 18px; } .ds-row .pal span:first-child { border-radius: 4px 0 0 4px; } .ds-row .pal span:last-child { border-radius: 0 4px 4px 0; }
+.examples { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 18px; }
+.ex { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface); cursor: pointer; text-align: left; transition: border-color .12s, transform .12s; }
+.ex:hover { border-color: var(--border-strong); transform: translateY(-1px); }
+.ex .t { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--text-3); font-weight: 600; }
+.ex p { font-size: 13px; color: var(--text); }
+.section-h { display: flex; align-items: center; gap: 8px; margin: 40px 0 12px; }
+.recent { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
+.rcard { display: flex; flex-direction: column; gap: 8px; color: var(--text); }
+.rcard .thumb { transition: box-shadow .12s; }
+.rcard:hover .thumb { box-shadow: var(--shadow-md); }
+.mini { position: absolute; inset: 10px; border-radius: 6px; overflow: hidden; display: flex; flex-direction: column; gap: 5px; padding: 9px; }
+.mini i { display: block; border-radius: 3px; }
+.creating { position: absolute; inset: 0; border-radius: 18px; background: color-mix(in srgb, var(--surface) 88%, transparent); display: none; align-items: center; justify-content: center; gap: 10px; font-weight: 560; z-index: 5; }
+.creating.on { display: flex; }
+.creating svg { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.drop-note { display: flex; align-items: center; gap: 6px; padding: 6px 14px 0; flex-wrap: wrap; }
+.att { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 8px; border-radius: 7px; background: var(--surface-2); font-size: 12px; }
+@media (max-width: 900px) { .examples { grid-template-columns: 1fr 1fr; } .recent { grid-template-columns: 1fr 1fr; } }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar" data-sidebar="home"></aside>
+  <main class="main">
+    <div class="titlebar"><span class="spacer"></span><a class="btn ghost sm" href="library.html"><i data-lucide="book-open" class="icon-sm"></i>Browse templates</a></div>
+    <div class="page">
+      <div class="home">
+        <div class="hello">
+          <h1>What are we designing today?</h1>
+          <p>Describe it in a sentence or two. Kiln drafts it in your design system, then you refine it with chat, edits and comments.</p>
+        </div>
+
+        <div class="composer" id="composer">
+          <div class="creating" id="creating"><i data-lucide="loader"></i>Creating project and drafting the first version…</div>
+          <textarea id="brief" placeholder="e.g. A pricing page for a bike-repair subscription. Three tiers, FAQ, warm and friendly."></textarea>
+          <div class="drop-note hidden" id="atts"><span class="att"><i data-lucide="image" class="icon-sm"></i>moodboard.png<button class="btn ghost icon sm" style="width:18px;height:18px" onclick="this.parentElement.remove()"><i data-lucide="x" class="icon-sm"></i></button></span></div>
+          <div class="types" data-chips="single" id="types">
+            <button class="chip on"><i data-lucide="mouse-pointer-click" class="icon-sm"></i>Prototype</button>
+            <button class="chip"><i data-lucide="panels-top-left" class="icon-sm"></i>Landing page</button>
+            <button class="chip"><i data-lucide="chart-column" class="icon-sm"></i>Dashboard</button>
+            <button class="chip"><i data-lucide="presentation" class="icon-sm"></i>Slide deck</button>
+            <button class="chip"><i data-lucide="smartphone" class="icon-sm"></i>Mobile app</button>
+          </div>
+          <div class="bar">
+            <button class="btn ghost icon sm" data-tip="Attach images or files" onclick="document.getElementById('atts').classList.remove('hidden')"><i data-lucide="paperclip"></i></button>
+            <div style="position:relative">
+              <button class="pick" id="dsBtn"><span class="swatch" id="dsSw" style="background:#2b59c3"></span><span id="dsName">Acme Brand</span><i data-lucide="chevron-down" class="icon-sm"></i></button>
+              <div class="menu-pop hidden" id="dsMenu"><div class="menu">
+                <div class="menu-label">Design system</div>
+                <button data-ds="Acme Brand" data-c="#2b59c3"><span class="ds-row"><span class="pal"><span style="background:#2b59c3"></span><span style="background:#f2b705"></span><span style="background:#0f172a"></span></span>Acme Brand</span><span class="spacer"></span><span class="badge accent">Default</span></button>
+                <button data-ds="Editorial" data-c="#b4532a"><span class="ds-row"><span class="pal"><span style="background:#f5efe4"></span><span style="background:#b4532a"></span><span style="background:#1f1b16"></span></span>Editorial</span></button>
+                <button data-ds="Paper" data-c="#e7e2d6"><span class="ds-row"><span class="pal"><span style="background:#fbfaf7"></span><span style="background:#e7e2d6"></span><span style="background:#2a2a2a"></span></span>Paper</span></button>
+                <button data-ds="Mono" data-c="#111111"><span class="ds-row"><span class="pal"><span style="background:#fff"></span><span style="background:#888"></span><span style="background:#111"></span></span>Mono</span></button>
+                <button data-ds="Bento" data-c="#7c5cff"><span class="ds-row"><span class="pal"><span style="background:#f4f1ff"></span><span style="background:#7c5cff"></span><span style="background:#1d1640"></span></span>Bento</span></button>
+                <button data-ds="Neo-brutal" data-c="#ffde59"><span class="ds-row"><span class="pal"><span style="background:#ffde59"></span><span style="background:#ff5c5c"></span><span style="background:#000"></span></span>Neo-brutal</span></button>
+                <div class="sep"></div>
+                <a href="design-systems.html"><i data-lucide="palette" class="icon-sm"></i>Browse all design systems</a>
+                <a href="design-systems.html"><i data-lucide="sparkles" class="icon-sm"></i>Create one with the agent…</a>
+              </div></div>
+            </div>
+            <div style="position:relative">
+              <button class="pick" id="skBtn"><i data-lucide="wand-sparkles" class="icon-sm"></i><span id="skName">Skill: Auto</span><i data-lucide="chevron-down" class="icon-sm"></i></button>
+              <div class="menu-pop hidden" id="skMenu"><div class="menu">
+                <div class="menu-label">Skill or template</div>
+                <button data-sk="Auto"><i data-lucide="sparkles" class="icon-sm"></i>Auto <span class="subtle small">· picked from your brief</span></button>
+                <button data-sk="Marketing landing"><i data-lucide="panels-top-left" class="icon-sm"></i>Marketing landing</button>
+                <button data-sk="SaaS dashboard"><i data-lucide="chart-column" class="icon-sm"></i>SaaS dashboard</button>
+                <button data-sk="Pitch deck"><i data-lucide="presentation" class="icon-sm"></i>Pitch deck</button>
+                <button data-sk="Mobile onboarding"><i data-lucide="smartphone" class="icon-sm"></i>Mobile onboarding</button>
+                <div class="sep"></div>
+                <a href="library.html"><i data-lucide="book-open" class="icon-sm"></i>Browse skills & templates</a>
+              </div></div>
+            </div>
+            <span class="spacer"></span>
+            <button class="pick" title="Model for this project"><span class="dot success"></span>gpt-4.1 · Azure prod<i data-lucide="chevron-down" class="icon-sm"></i></button>
+            <button class="btn primary go" id="createBtn"><i data-lucide="arrow-up"></i>Create</button>
+          </div>
+        </div>
+        <div class="row xs subtle" style="justify-content:center;margin-top:10px;gap:14px">
+          <span><span class="kbd">⌘</span> <span class="kbd">↵</span> create</span><span><i data-lucide="lock" class="icon-sm" style="vertical-align:-2px"></i> Files stay in ~/Documents/Kiln</span>
+        </div>
+
+        <div class="examples" id="examples">
+          <button class="ex"><span class="t"><i data-lucide="panels-top-left" class="icon-sm"></i>Landing page</span><p>Launch page for a calm budgeting app — hero, 3 benefits, testimonials, signup.</p></button>
+          <button class="ex"><span class="t"><i data-lucide="chart-column" class="icon-sm"></i>Dashboard</span><p>Support team dashboard: open tickets, response time trend, top issues table.</p></button>
+          <button class="ex"><span class="t"><i data-lucide="presentation" class="icon-sm"></i>Slide deck</span><p>8-slide quarterly update with metrics, wins, risks and next steps.</p></button>
+          <button class="ex"><span class="t"><i data-lucide="smartphone" class="icon-sm"></i>Mobile app</span><p>Three onboarding screens for a plant-care app with progress dots.</p></button>
+          <button class="ex"><span class="t"><i data-lucide="mouse-pointer-click" class="icon-sm"></i>Prototype</span><p>Settings page with profile, notifications and a danger zone.</p></button>
+          <button class="ex"><span class="t"><i data-lucide="mail" class="icon-sm"></i>Email</span><p>Welcome email that matches our brand, with one clear call to action.</p></button>
+        </div>
+
+        <div class="section-h"><h3>Recent projects</h3><span class="spacer"></span><a class="btn ghost sm" href="projects.html">View all<i data-lucide="arrow-right" class="icon-sm"></i></a></div>
+        <div class="recent">
+          <a class="rcard" href="studio.html">
+            <div class="thumb"><div class="mini" style="background:#f5efe4"><i style="height:5px;width:30%;background:#1f1b16"></i><i style="height:14px;width:80%;background:#1f1b16;margin-top:8px"></i><i style="height:5px;width:60%;background:#6b6255"></i><i style="height:10px;width:28%;background:#b4532a;border-radius:99px;margin-top:4px"></i></div></div>
+            <div><b class="small">Fieldnote landing page</b><div class="xs subtle">Editorial · edited 4 min ago</div></div></a>
+          <a class="rcard" href="studio.html">
+            <div class="thumb"><div class="mini" style="background:#111;flex-direction:row;align-items:flex-end;gap:4px;padding:12px"><i style="width:14%;height:40%;background:#555"></i><i style="width:14%;height:70%;background:#777"></i><i style="width:14%;height:55%;background:#999"></i><i style="width:14%;height:85%;background:#eee"></i><i style="width:14%;height:62%;background:#bbb"></i></div></div>
+            <div><b class="small">Ops metrics dashboard</b><div class="xs subtle">Mono · edited 2 h ago</div></div></a>
+          <a class="rcard" href="studio.html">
+            <div class="thumb"><div class="mini" style="background:#eef2ff;justify-content:center;align-items:center"><i style="height:12px;width:60%;background:#1e3a8a"></i><i style="height:5px;width:40%;background:#6366f1"></i></div></div>
+            <div><b class="small">Q4 board update deck</b><div class="xs subtle">Corporate · yesterday</div></div></a>
+          <a class="rcard" href="studio.html">
+            <div class="thumb"><div class="mini" style="background:#f0fdf4;flex-direction:row;justify-content:center;gap:8px"><i style="width:22%;height:100%;background:#fff;border:1px solid #bbf7d0;border-radius:6px"></i><i style="width:22%;height:100%;background:#fff;border:1px solid #bbf7d0;border-radius:6px"></i><i style="width:22%;height:100%;background:#fff;border:1px solid #bbf7d0;border-radius:6px"></i></div></div>
+            <div><b class="small">Onboarding flow v2</b><div class="xs subtle">Paper · 3 days ago</div></div></a>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+<script>
+const $ = s => document.querySelector(s);
+const brief = $("#brief");
+function pop(btn, menu) {
+  $(btn).onclick = e => { e.stopPropagation(); document.querySelectorAll(".menu-pop").forEach(m => m !== $(menu) && m.classList.add("hidden")); $(menu).classList.toggle("hidden"); };
+}
+pop("#dsBtn", "#dsMenu"); pop("#skBtn", "#skMenu");
+document.addEventListener("click", () => document.querySelectorAll(".menu-pop").forEach(m => m.classList.add("hidden")));
+document.querySelectorAll("[data-ds]").forEach(b => b.onclick = () => { $("#dsName").textContent = b.dataset.ds; $("#dsSw").style.background = b.dataset.c; });
+document.querySelectorAll("[data-sk]").forEach(b => b.onclick = () => { $("#skName").textContent = "Skill: " + b.dataset.sk; });
+document.querySelectorAll(".ex").forEach(x => x.onclick = () => {
+  brief.value = x.querySelector("p").textContent;
+  const type = x.querySelector(".t").textContent.trim();
+  document.querySelectorAll("#types .chip").forEach(c => c.classList.toggle("on", c.textContent.trim() === type || (type === "Email" && c.textContent.trim() === "Prototype")));
+  brief.focus();
+});
+function create() {
+  if (!brief.value.trim()) { brief.focus(); Kiln.toast("Write a short brief first", "info"); return; }
+  $("#creating").classList.add("on"); Kiln.icons();
+  setTimeout(() => location.href = "studio.html", 1300);
+}
+$("#createBtn").onclick = create;
+brief.addEventListener("keydown", e => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) create(); });
+brief.addEventListener("input", () => { brief.style.height = "auto"; brief.style.height = brief.scrollHeight + "px"; });
+</script>
+</body>
+</html>

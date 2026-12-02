@@ -1,0 +1,28 @@
+//! Shared domain types, ids and errors used across Kiln crates.
+
+use serde::Serialize;
+
+/// Errors surfaced to the UI. Messages must never contain secrets (API keys, auth headers).
+#[derive(Debug, thiserror::Error, Serialize)]
+#[serde(tag = "kind", content = "message", rename_all = "camelCase")]
+pub enum KilnError {
+    #[error("not found: {0}")]
+    NotFound(String),
+    #[error("invalid input: {0}")]
+    Invalid(String),
+    #[error("{0}")]
+    Internal(String),
+}
+
+pub type Result<T, E = KilnError> = std::result::Result<T, E>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn errors_serialize_with_kind_tag() {
+        let json = serde_json::to_string(&KilnError::NotFound("project".into())).unwrap();
+        assert_eq!(json, r#"{"kind":"notFound","message":"project"}"#);
+    }
+}

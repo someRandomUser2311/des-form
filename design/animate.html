@@ -1,0 +1,1154 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kiln — Animate</title>
+<link rel="stylesheet" href="assets/app.css">
+<script src="https://unpkg.com/lucide@0.469.0/dist/umd/lucide.min.js"></script>
+<script src="assets/app.js"></script>
+<style>
+/* ================= Layout (mirrors studio.html) ================= */
+.studio { height: 100vh; display: grid; grid-template-rows: 46px 1fr; }
+.topbar { display: flex; align-items: center; gap: 8px; padding: 0 10px 0 12px; background: var(--surface); border-bottom: 1px solid var(--border); -webkit-app-region: drag; position: relative; }
+.topbar > * { -webkit-app-region: no-drag; }
+.topbar .traffic { -webkit-app-region: drag; margin-right: 4px; }
+.proj-name { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; padding: 4px 8px; border-radius: 6px; border: 0; background: none; cursor: pointer; }
+.proj-name:hover { background: var(--surface-2); }
+.center-tools { position: absolute; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; }
+.rm-toggle { display: inline-flex; align-items: center; gap: 7px; height: 26px; padding: 0 8px; border-radius: 7px; font-size: 12px; color: var(--text-2); cursor: pointer; }
+.rm-toggle:hover { background: var(--surface-2); color: var(--text); }
+.body { display: grid; grid-template-columns: 320px minmax(0, 1fr) 300px; min-height: 0; }
+
+/* ================= Chat (copied from studio) ================= */
+.chat { display: flex; flex-direction: column; min-height: 0; background: var(--surface); border-right: 1px solid var(--border); }
+.chat-head { display: flex; align-items: center; gap: 6px; padding: 8px 10px 8px 14px; border-bottom: 1px solid var(--border); }
+.msgs { flex: 1; overflow: auto; padding: 16px 14px; display: flex; flex-direction: column; gap: 18px; }
+.msg-user { align-self: flex-end; max-width: 90%; background: var(--surface-2); border: 1px solid var(--border); border-radius: 14px 14px 4px 14px; padding: 9px 12px; }
+.msg-user .ctx { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
+.msg-ai { display: flex; flex-direction: column; gap: 8px; }
+.msg-ai .who { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-3); white-space: nowrap; min-width: 0; }
+.ai-mark { width: 18px; height: 18px; border-radius: 5px; background: var(--text); color: var(--surface); display: grid; place-items: center; font-size: 10px; font-weight: 700; flex: none; }
+.tools { display: flex; flex-direction: column; gap: 4px; }
+.toolcall { display: flex; align-items: center; gap: 8px; padding: 5px 9px; border: 1px solid var(--border); border-radius: 8px; font-size: 12px; background: var(--surface); color: var(--text-2); }
+.toolcall .file { font-family: var(--font-mono); font-size: 11.5px; color: var(--text); }
+.toolcall .plus { color: var(--success); font-family: var(--font-mono); font-size: 11px; }
+.toolcall .minus { color: var(--danger); font-family: var(--font-mono); font-size: 11px; }
+.toolcall.run svg { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.ctx-chip { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 7px; border-radius: 6px; font-size: 11.5px; background: var(--accent-soft); color: var(--accent); font-family: var(--font-mono); }
+.ctx-chip.c { background: var(--comment-soft); color: var(--comment); font-family: var(--font); font-weight: 560; }
+.ctx-chip button { border: 0; background: none; color: inherit; padding: 0; cursor: pointer; display: inline-flex; opacity: .7; }
+.typing { display: inline-flex; gap: 3px; padding: 6px 0; }
+.typing span { width: 6px; height: 6px; border-radius: 50%; background: var(--text-3); animation: blink 1.2s infinite; }
+.typing span:nth-child(2) { animation-delay: .2s; } .typing span:nth-child(3) { animation-delay: .4s; }
+@keyframes blink { 0%, 80%, 100% { opacity: .25; } 40% { opacity: 1; } }
+.composer { margin: 10px; border: 1px solid var(--border-strong); border-radius: 14px; background: var(--surface); box-shadow: var(--shadow-sm); }
+.composer:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.composer .ctx { display: flex; flex-wrap: wrap; gap: 4px; padding: 8px 10px 0; }
+.composer textarea { width: 100%; border: 0; outline: none; resize: none; padding: 9px 12px 4px; background: transparent; min-height: 44px; max-height: 160px; line-height: 1.5; }
+.composer .bar { display: flex; align-items: center; gap: 4px; padding: 6px 8px; }
+.send { width: 28px; height: 28px; border-radius: 8px; border: 0; background: var(--text); color: var(--surface); display: grid; place-items: center; cursor: pointer; }
+.model-btn { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 8px; border-radius: 6px; border: 0; background: none; color: var(--text-2); font-size: 12px; cursor: pointer; white-space: nowrap; }
+.model-btn:hover { background: var(--surface-2); }
+.role-chip { display: inline-flex; align-items: center; gap: 4px; height: 18px; padding: 0 6px; border-radius: 5px; font-size: 11px; font-weight: 650; background: var(--surface-2); color: var(--text-2); white-space: nowrap; }
+.role-chip.motion { background: color-mix(in srgb, #a855f7 16%, transparent); color: #9b4dea; }
+.role-chip.auto { background: var(--text); color: var(--surface); }
+.ctx-meter { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 8px; border-radius: 7px; border: 1px solid var(--border); background: var(--surface); color: var(--text-2); font: 600 11.5px var(--font-mono); }
+.ring { --p: 0; --c: var(--accent); width: 14px; height: 14px; border-radius: 50%; flex: none;
+  background: conic-gradient(var(--c) calc(var(--p) * 1%), var(--surface-3) 0);
+  -webkit-mask: radial-gradient(circle 4px, transparent 97%, #000 100%); mask: radial-gradient(circle 4px, transparent 97%, #000 100%); }
+
+/* ================= Center: canvas + timeline ================= */
+.center { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.canvas { position: relative; flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--canvas); }
+.canvas-scroll { flex: 1; overflow: auto; padding: 14px 24px 24px; }
+.frame-bar { display: flex; align-items: center; gap: 8px; max-width: 1280px; margin: 0 auto 8px; color: var(--text-3); font-size: 12px; }
+.frame-bar .url { flex: 1; display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; background: var(--surface); border: 1px solid var(--border); border-radius: 7px; color: var(--text-2); }
+.frame-wrap { position: relative; margin: 0 auto; width: 1280px; }
+.frame-wrap .site * { cursor: pointer; }
+.ov { position: absolute; left: 0; top: 0; width: 0; height: 0; overflow: visible; pointer-events: none; z-index: 5; }
+.sel-box { position: absolute; border-radius: 2px; outline: 2px solid var(--accent); }
+.sel-box.hov { outline: 1.5px dashed var(--accent); background: color-mix(in srgb, var(--accent) 6%, transparent); }
+.box-label { position: absolute; left: -2px; top: -21px; height: 19px; padding: 0 6px; display: inline-flex; align-items: center; gap: 6px; border-radius: 4px 4px 4px 0; background: var(--accent); color: #fff; font: 600 10.5px/1 var(--font-mono); white-space: nowrap; }
+.box-label .dim { opacity: .75; font-weight: 500; }
+.rm-banner { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; padding: 5px 12px; border-radius: 99px; background: var(--text); color: var(--surface); font-size: 12px; font-weight: 540; box-shadow: var(--shadow-md); z-index: 10; }
+
+/* timeline */
+.tl { height: 280px; flex: none; display: flex; flex-direction: column; background: var(--surface); border-top: 1px solid var(--border); position: relative; min-height: 160px; }
+.tl-grip { position: absolute; top: -5px; left: 0; right: 0; height: 10px; cursor: row-resize; z-index: 8; }
+.tl-grip::after { content: ""; position: absolute; left: 50%; top: 3px; width: 38px; height: 4px; margin-left: -19px; border-radius: 3px; background: var(--border-strong); }
+.tl-head { display: flex; align-items: center; gap: 6px; padding: 7px 10px; border-bottom: 1px solid var(--border); flex-wrap: nowrap; overflow: hidden; }
+.tl-head .select { height: 28px; width: auto; min-width: 190px; font-weight: 560; font-size: 12.5px; }
+.readout { font: 600 12px var(--font-mono); color: var(--text); padding: 0 6px; white-space: nowrap; }
+.readout span { color: var(--text-3); font-weight: 500; }
+.zoom-r { width: 80px; accent-color: var(--accent); }
+.tl-body { flex: 1; overflow: auto; position: relative; }
+.tl-grid { position: relative; min-height: 100%; }
+.tl-ruler { display: flex; height: 26px; position: sticky; top: 0; z-index: 6; background: var(--surface); border-bottom: 1px solid var(--border); }
+.tl-label { width: 200px; flex: none; position: sticky; left: 0; z-index: 4; background: var(--surface); border-right: 1px solid var(--border); display: flex; align-items: center; gap: 6px; padding: 0 8px 0 10px; min-width: 0; cursor: pointer; }
+.tl-ruler .tl-label { z-index: 7; cursor: default; font-size: 11.5px; color: var(--text-2); font-weight: 600; }
+.tl-ticks { position: relative; cursor: ew-resize; }
+.tick { position: absolute; bottom: 0; width: 1px; height: 5px; background: var(--border-strong); }
+.tick.major { height: 11px; background: var(--text-3); }
+.tick span { position: absolute; bottom: 11px; left: 3px; font: 10px var(--font-mono); color: var(--text-3); white-space: nowrap; }
+.ph-knob { position: absolute; top: 3px; width: 12px; height: 16px; margin-left: -6px; background: var(--danger); border-radius: 3px 3px 7px 7px; cursor: ew-resize; z-index: 2; }
+.playhead { position: absolute; top: 26px; bottom: 0; width: 0; border-left: 1.5px solid var(--danger); z-index: 3; pointer-events: none; }
+.tl-row { display: flex; height: 34px; border-bottom: 1px solid var(--border); }
+.tl-row.child { height: 26px; }
+.tl-row.child .tl-label { padding-left: 34px; color: var(--text-2); }
+.tl-row:hover .tl-label, .tl-row.hov .tl-label { background: var(--surface-2); }
+.tl-row.sel .tl-label { background: var(--accent-soft); }
+.tl-row.sel .tl-lane { background-color: color-mix(in srgb, var(--accent) 5%, transparent); }
+.tl-lane { position: relative; background-image: linear-gradient(to right, var(--border) 1px, transparent 1px); }
+.tl-sel { font: 11.5px var(--font-mono); color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.tl-line { font: 10.5px var(--font-mono); color: var(--text-3); flex: none; }
+.tl-twist { width: 18px; height: 18px; border: 0; background: none; color: var(--text-3); display: grid; place-items: center; cursor: pointer; border-radius: 4px; padding: 0; flex: none; }
+.tl-twist:hover { background: var(--surface-3); color: var(--text); }
+.tl-twist.open svg { transform: rotate(90deg); }
+.perf { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--success); }
+.perf.paint { background: var(--warning); } .perf.layout { background: var(--danger); }
+.glyph { flex: none; color: var(--text-3); }
+.tl-bar { position: absolute; top: 9px; height: 16px; border-radius: 5px; cursor: grab; overflow: hidden;
+  background: color-mix(in srgb, var(--accent) 18%, transparent); border: 1px solid color-mix(in srgb, var(--accent) 50%, transparent); }
+.tl-bar.paint { background: color-mix(in srgb, var(--warning) 18%, transparent); border-color: color-mix(in srgb, var(--warning) 55%, transparent); }
+.tl-bar:active { cursor: grabbing; }
+.tl-bar .bar-name { position: absolute; left: 8px; top: 0; line-height: 14px; font-size: 10.5px; font-weight: 600; color: var(--text-2); white-space: nowrap; }
+.tl-row.child .tl-bar { top: 6px; height: 13px; cursor: default; opacity: .75; }
+.kd { position: absolute; top: 11px; width: 11px; height: 11px; margin-left: -5.5px; background: var(--surface); border: 2px solid var(--accent); transform: rotate(45deg); border-radius: 2px; cursor: ew-resize; z-index: 2; }
+.kd:hover { background: var(--accent); }
+.kd.paint { border-color: var(--warning); } .kd.paint:hover { background: var(--warning); }
+.tl-row.child .kd { top: 8px; width: 8px; height: 8px; margin-left: -4px; border-width: 1.5px; cursor: default; }
+.cmark { position: absolute; top: 5px; width: 22px; height: 22px; margin-left: -4px; border-radius: 50% 50% 50% 3px; background: var(--comment); color: #fff; display: grid; place-items: center; font: 700 10.5px var(--font); z-index: 3; cursor: pointer; box-shadow: 0 0 0 2px var(--surface), 0 2px 6px rgba(0,0,0,.2); }
+.tl-foot { position: sticky; left: 0; display: flex; align-items: center; gap: 6px; padding: 8px 12px; font-size: 12px; color: var(--text-3); width: max-content; }
+
+/* popover */
+.cpop { position: fixed; width: 300px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow-lg); z-index: 50; }
+.cpop-head { display: flex; align-items: center; gap: 6px; padding: 10px 10px 6px 12px; }
+.cpop-body { padding: 0 12px 10px; display: flex; flex-direction: column; gap: 8px; }
+.cpop-foot { display: flex; gap: 6px; justify-content: flex-end; padding: 8px 10px; border-top: 1px solid var(--border); }
+.cnum { width: 22px; height: 22px; border-radius: 50% 50% 50% 3px; background: var(--comment); color: #fff; display: grid; place-items: center; font: 700 10.5px var(--font); flex: none; }
+
+/* ================= Inspector ================= */
+.inspector { display: flex; flex-direction: column; min-height: 0; background: var(--surface); border-left: 1px solid var(--border); }
+.inspector .tabs { padding: 0 6px; }
+.inspector .tabs button { padding: 0 8px; font-size: 12.5px; }
+.insp-scroll { flex: 1; overflow: auto; }
+.isec { padding: 12px 14px; border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: 8px; }
+.isec-h { display: flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 650; text-transform: uppercase; letter-spacing: .05em; color: var(--text-3); }
+.isec-h .seg, .isec-h .btn { text-transform: none; letter-spacing: 0; }
+.pgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.prop { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; border-radius: 6px; background: var(--surface-2); border: 1px solid transparent; font-size: 12px; min-width: 0; }
+.prop:focus-within { border-color: var(--accent); background: var(--surface); }
+.prop .k { color: var(--text-3); font-size: 11px; flex: none; min-width: 14px; }
+.prop input, .prop select { flex: 1; min-width: 0; border: 0; background: none; outline: none; font: 12px var(--font); padding: 0; color: var(--text); }
+.prop select { appearance: none; cursor: pointer; }
+.prop.full { grid-column: 1 / -1; }
+.bez { width: 100%; display: block; background: var(--surface-2); border-radius: 10px; touch-action: none; }
+.bez .h { cursor: grab; }
+.bez-val { display: flex; align-items: center; gap: 6px; font: 11.5px var(--font-mono); color: var(--text-2); }
+.slider-row { display: grid; grid-template-columns: 70px 1fr 38px; align-items: center; gap: 8px; font-size: 12px; }
+.slider-row input { accent-color: var(--accent); width: 100%; }
+.slider-row .v { font: 11.5px var(--font-mono); text-align: right; color: var(--text-2); }
+.snippet { font: 10.5px/1.5 var(--font-mono); background: var(--code-bg); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; word-break: break-all; color: var(--text-2); max-height: 74px; overflow: auto; }
+.kft { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+.kft th { text-align: left; font-weight: 600; color: var(--text-3); font-size: 10.5px; padding: 0 3px 4px; white-space: nowrap; }
+.kft td { padding: 2px 3px; }
+.kft input, .kft select { width: 100%; height: 24px; border: 1px solid transparent; border-radius: 5px; background: var(--surface-2); padding: 0 5px; font: 11.5px var(--font-mono); outline: none; color: var(--text); min-width: 0; }
+.kft input:focus { border-color: var(--accent); background: var(--surface); }
+.state-chip { font-family: var(--font-mono); }
+.presets { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 12px 14px; }
+.preset { display: flex; flex-direction: column; gap: 6px; padding: 7px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); cursor: pointer; text-align: left; }
+.preset:hover { border-color: var(--accent); }
+.preset b { font-size: 12px; padding: 0 2px; }
+.pv { height: 58px; border-radius: 7px; background: var(--surface-2); position: relative; overflow: hidden; display: grid; place-items: center; }
+.pv .blk { width: 34px; height: 22px; border-radius: 5px; background: var(--accent); }
+.code-lines { font: 11.5px/19px var(--font-mono); padding: 6px 0 16px; }
+.cl { display: flex; white-space: pre; padding-right: 12px; }
+.cl .ln { width: 34px; flex: none; text-align: right; padding-right: 10px; color: var(--text-3); user-select: none; }
+.cl.hl { background: var(--accent-soft); }
+.cl.hl .ln { color: var(--accent); font-weight: 600; }
+
+/* preset demo thumbnails (CSS only, looping) */
+@keyframes pv-fadeup { 0%, 15% { opacity: 0; transform: translateY(14px); } 55%, 100% { opacity: 1; transform: none; } }
+@keyframes pv-scale { 0%, 15% { opacity: 0; transform: scale(.6); } 55%, 100% { opacity: 1; transform: none; } }
+@keyframes pv-slide { 0%, 15% { opacity: 0; transform: translateX(-26px); } 55%, 100% { opacity: 1; transform: none; } }
+@keyframes pv-mask { 0%, 15% { clip-path: inset(0 0 100% 0); } 60%, 100% { clip-path: inset(0 0 0 0); } }
+@keyframes pv-lift { 0%, 30% { transform: none; box-shadow: 0 0 0 rgba(0,0,0,0); } 60%, 100% { transform: translateY(-4px); box-shadow: 0 8px 14px rgba(0,0,0,.25); } }
+@keyframes pv-press { 0%, 30% { transform: scale(1); } 42% { transform: scale(.86); } 58% { transform: scale(1.06); } 70%, 100% { transform: scale(1); } }
+@keyframes pv-shimmer { from { background-position: 120% 0; } to { background-position: -20% 0; } }
+@keyframes pv-toast { 0%, 10% { transform: translateY(30px); opacity: 0; } 30%, 75% { transform: none; opacity: 1; } 90%, 100% { transform: translateY(30px); opacity: 0; } }
+@keyframes pv-modal { 0%, 15% { transform: scale(.85); opacity: 0; } 45%, 100% { transform: none; opacity: 1; } }
+@keyframes pv-bg { 0%, 15% { opacity: 0; } 45%, 100% { opacity: 1; } }
+@keyframes pv-acc { 0%, 20% { height: 8px; } 55%, 100% { height: 34px; } }
+@keyframes pv-marq { to { transform: translateX(-50%); } }
+.pv.fadeup .blk { animation: pv-fadeup 2s ease-out infinite; }
+.pv.scale .blk { animation: pv-scale 2s cubic-bezier(.34,1.56,.64,1) infinite; }
+.pv.slide .blk { animation: pv-slide 2s cubic-bezier(.2,0,0,1) infinite; }
+.pv.mask .blk { width: 46px; height: 34px; animation: pv-mask 2s cubic-bezier(.2,0,0,1) infinite; }
+.pv.stagger { display: flex; gap: 5px; justify-content: center; }
+.pv.stagger .blk { width: 14px; height: 30px; animation: pv-fadeup 2s ease-out infinite; }
+.pv.stagger .blk:nth-child(2) { animation-delay: .12s; } .pv.stagger .blk:nth-child(3) { animation-delay: .24s; } .pv.stagger .blk:nth-child(4) { animation-delay: .36s; }
+.pv.lift .blk { animation: pv-lift 2s ease-out infinite alternate; }
+.pv.press .blk { border-radius: 99px; width: 44px; animation: pv-press 1.6s ease-out infinite; }
+.pv.shimmer .blk { width: 80%; height: 10px; border-radius: 4px; background: linear-gradient(90deg, var(--surface-3) 30%, var(--surface) 50%, var(--surface-3) 70%); background-size: 200% 100%; animation: pv-shimmer 1.4s linear infinite; box-shadow: 0 14px 0 var(--surface-3), 0 -14px 0 var(--surface-3); }
+.pv.toast { align-items: end; padding-bottom: 6px; } .pv.toast .blk { width: 60px; height: 14px; border-radius: 99px; background: var(--text); animation: pv-toast 2.4s cubic-bezier(.2,0,0,1) infinite; }
+.pv.modal::before { content: ""; position: absolute; inset: 0; background: rgba(0,0,0,.25); animation: pv-bg 2s ease-out infinite; }
+.pv.modal .blk { position: relative; width: 50px; height: 34px; background: var(--surface); animation: pv-modal 2s cubic-bezier(.34,1.4,.64,1) infinite; box-shadow: var(--shadow-md); }
+.pv.acc { align-content: center; gap: 4px; } .pv.acc .blk { width: 70px; height: 8px; border-radius: 4px; background: var(--surface-3); }
+.pv.acc .blk.open { background: var(--accent-soft); border: 1px solid var(--accent); animation: pv-acc 2s cubic-bezier(.2,0,0,1) infinite alternate; }
+.pv.count { font: 700 22px var(--font-mono); color: var(--accent); }
+.pv.marq { justify-items: start; } .pv.marq .track { display: flex; gap: 6px; width: max-content; animation: pv-marq 3s linear infinite; }
+.pv.marq .track span { width: 26px; height: 14px; border-radius: 99px; background: var(--accent); opacity: .7; }
+@media (prefers-reduced-motion: reduce) { .pv * , .pv::before { animation-duration: 0s !important; } }
+
+/* ================= The user's design (identical to studio.html) ================= */
+.site { container-type: inline-size; --paper: #f5efe4; --ink: #1f1b16; --muted: #6b6255; --terra: #b4532a; --sand: #ece3d3; --line: #e2d8c6;
+  background: var(--paper); color: var(--ink); border-radius: 10px; overflow: hidden; box-shadow: var(--shadow-md);
+  font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Inter", system-ui, sans-serif; position: relative; }
+.site a { color: inherit; text-decoration: none; }
+.site h1, .site h2, .site h3 { font-family: "Instrument Serif", Georgia, serif; font-weight: 400; letter-spacing: -.01em; }
+.site .masthead { display: flex; align-items: center; gap: 28px; padding: 18px 40px; border-bottom: 1px solid var(--line); }
+.site .logo { font: 26px/1 "Instrument Serif", Georgia, serif; }
+.site .links { display: flex; gap: 22px; margin-left: auto; font-size: 14px; color: var(--muted); }
+.site .cta { display: inline-flex; align-items: center; height: 40px; padding: 0 18px; border-radius: 999px; font-size: 14px; font-weight: 600; }
+.site .cta-primary { background: var(--terra); color: var(--paper); }
+.site .cta-ghost { box-shadow: inset 0 0 0 1px var(--ink); }
+.site .hero { display: grid; grid-template-columns: 1.15fr .85fr; gap: 44px; padding: 64px 40px 56px; align-items: center; }
+.site .eyebrow { text-transform: uppercase; letter-spacing: .14em; font-size: 12px; font-weight: 700; color: var(--terra); margin: 0; }
+.site .hero-title { font-size: 62px; line-height: 1.02; margin: 14px 0 16px; }
+.site .hero-sub { font-size: 17px; color: var(--muted); max-width: 470px; margin: 0; }
+.site .hero-actions { display: flex; gap: 10px; margin-top: 26px; }
+.site .hero-media { margin: 0; aspect-ratio: 4 / 5; border-radius: 20px; overflow: hidden; position: relative;
+  background:
+    radial-gradient(circle at 72% 22%, #f6d8a8 0 9%, transparent 10%),
+    linear-gradient(170deg, transparent 52%, #5c6b4a 52.5% 64%, transparent 64.5%),
+    linear-gradient(185deg, transparent 60%, #3f4a33 60.5%),
+    linear-gradient(#e9c79a, #d79a6a 55%, #b97650); }
+.site .features { display: grid; grid-template-columns: repeat(3, 1fr); gap: 28px; padding: 16px 40px 64px; }
+.site .feature { border-top: 2px solid var(--ink); padding-top: 16px; }
+.site .feature h3 { font-size: 24px; margin: 0 0 8px; }
+.site .feature p { margin: 0; color: var(--muted); font-size: 14.5px; }
+.site .pricing { padding: 56px 40px 64px; background: var(--sand); }
+.site .pricing h2 { font-size: 40px; margin: 0 0 24px; }
+.site .plans { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; max-width: 760px; }
+.site .plan { background: var(--paper); border: 1px solid var(--line); border-radius: 18px; padding: 26px; position: relative; }
+.site .plan-featured { border-color: var(--terra); }
+.site .plan h3 { font-size: 24px; margin: 0; }
+.site .price { font: 44px/1.1 "Instrument Serif", Georgia, serif; margin: 10px 0; }
+.site .plan p { margin: 0; color: var(--muted); font-size: 14px; }
+.site .tag { position: absolute; top: 18px; right: 18px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; padding: 4px 9px; border-radius: 99px; background: var(--terra); color: var(--paper); }
+.site .footer { padding: 26px 40px; font-size: 13px; color: var(--muted); border-top: 1px solid var(--line); }
+@container (max-width: 820px) {
+  .site .hero { grid-template-columns: 1fr; padding: 40px 24px; gap: 28px; }
+  .site .hero-title { font-size: 44px; }
+  .site .hero-media { aspect-ratio: 16 / 10; }
+  .site .features { grid-template-columns: 1fr; padding: 8px 24px 40px; gap: 22px; }
+  .site .pricing { padding: 40px 24px; } .site .plans { grid-template-columns: 1fr; }
+  .site .masthead { padding: 16px 24px; } .site .footer { padding: 22px 24px; }
+}
+@container (max-width: 520px) { .site .links { display: none; } .site .hero-title { font-size: 38px; } .site .masthead .cta { display: none; } }
+</style>
+</head>
+<body>
+<div class="studio">
+  <!-- ============ Top bar ============ -->
+  <header class="topbar">
+    <div class="traffic"><span></span><span></span><span></span></div>
+    <a class="btn ghost icon sm" href="home.html" data-tip="Home"><i data-lucide="house"></i></a>
+    <button class="proj-name">Fieldnote landing page <i data-lucide="chevron-down" class="icon-sm subtle"></i></button>
+    <span class="chip sm" title="Active design system"><span class="swatch" style="width:12px;height:12px;background:#b4532a"></span>Editorial</span>
+
+    <div class="center-tools">
+      <div class="seg sm">
+        <button onclick="location.href='studio.html'"><i data-lucide="pen-tool" class="icon-sm"></i>Design</button>
+        <button class="on"><i data-lucide="wand-sparkles" class="icon-sm"></i>Animate</button>
+      </div>
+      <div class="seg sm" data-seg id="vpSeg">
+        <button class="on" data-value="1280" data-tip="Desktop · 1280"><i data-lucide="monitor" class="icon-sm"></i></button>
+        <button data-value="768" data-tip="Tablet · 768"><i data-lucide="tablet" class="icon-sm"></i></button>
+        <button data-value="390" data-tip="Mobile · 390"><i data-lucide="smartphone" class="icon-sm"></i></button>
+      </div>
+    </div>
+
+    <span class="spacer"></span>
+    <label class="rm-toggle" data-tip="Preview with prefers-reduced-motion"><span class="switch"><input type="checkbox" id="rmToggle"><span></span></span>Reduced motion</label>
+    <a class="btn ghost sm" href="history.html"><i data-lucide="history" class="icon-sm"></i>History</a>
+    <a class="btn sm" href="studio.html"><i data-lucide="download" class="icon-sm"></i>Export</a>
+  </header>
+
+  <div class="body">
+    <!-- ============ Chat ============ -->
+    <section class="chat">
+      <div class="chat-head">
+        <strong>Chat</strong><span class="role-chip motion"><i data-lucide="wand-sparkles" class="icon-sm"></i>Motion</span>
+        <span class="spacer"></span>
+        <span class="ctx-meter" data-tip="Context for the next request"><span class="ring" style="--p:31"></span>31%</span>
+        <button class="btn ghost icon sm" data-tip="More"><i data-lucide="ellipsis"></i></button>
+      </div>
+      <div class="msgs" id="msgs">
+        <div class="msg-user">Stagger the hero in on load, reveal the feature cards on scroll, and give the primary button a springy press.</div>
+        <div class="msg-ai">
+          <div class="who"><span class="ai-mark">K</span><span class="role-chip motion">Motion</span>claude-sonnet · Local LiteLLM<span class="spacer"></span><span>3:02 PM</span></div>
+          <div class="tools">
+            <div class="toolcall"><i data-lucide="book-open" class="icon-sm"></i>Read motion tokens<span class="file">Editorial/DESIGN.md</span></div>
+            <div class="toolcall"><i data-lucide="braces" class="icon-sm"></i>write_motion<span class="file">motion.json</span><span class="spacer"></span><span class="plus">+3 scenes</span></div>
+            <div class="toolcall"><i data-lucide="file-code-2" class="icon-sm"></i>Generated<span class="file">motion.css</span><span class="spacer"></span><span class="plus">+46</span></div>
+            <div class="toolcall"><i data-lucide="file-code-2" class="icon-sm"></i>Generated<span class="file">motion.js</span><span class="spacer"></span><span class="plus">+18</span></div>
+          </div>
+          <p>Added three scenes. The hero eases in top to bottom in about 1.3s, the feature cards fade up 100ms apart when they scroll into view, and the primary button presses to 96% with a spring. Everything falls back to a plain fade when reduced motion is on.</p>
+        </div>
+        <div class="msg-user">Also lift the button on hover, and make the featured plan pop when it opens.</div>
+        <div class="msg-ai">
+          <div class="who"><span class="ai-mark">K</span><span class="role-chip motion">Motion</span>claude-sonnet · Local LiteLLM<span class="spacer"></span><span>3:05 PM</span></div>
+          <div class="tools">
+            <div class="toolcall"><i data-lucide="braces" class="icon-sm"></i>write_motion<span class="file">motion.json</span><span class="spacer"></span><span class="plus">+2 scenes</span></div>
+            <div class="toolcall"><i data-lucide="file-code-2" class="icon-sm"></i>Generated<span class="file">motion.css</span><span class="spacer"></span><span class="plus">+14</span></div>
+          </div>
+          <p>The hover is a plain CSS transition (160ms), so it reverses on its own when the pointer leaves. The plan lifts 6px and gets a warm glow when <code>.is-open</code> is added.</p>
+        </div>
+      </div>
+      <div class="composer">
+        <div class="ctx" id="composerCtx"></div>
+        <textarea id="prompt" rows="2" placeholder="Describe motion, or select a track or element…"></textarea>
+        <div class="bar">
+          <button class="btn ghost icon sm" data-tip="Add selected track" id="addCtxBtn"><i data-lucide="mouse-pointer-click"></i></button>
+          <span class="spacer"></span>
+          <button class="model-btn" data-tip="Auto routes animation work to the Motion role"><span class="role-chip auto">Auto</span><i data-lucide="arrow-right" class="icon-sm"></i><span class="role-chip motion">Motion</span>claude-sonnet<i data-lucide="chevron-down" class="icon-sm"></i></button>
+          <button class="send" id="sendBtn" data-tip="Send  ⌘↵"><i data-lucide="arrow-up"></i></button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ Canvas + timeline ============ -->
+    <section class="center">
+      <div class="canvas">
+        <div class="canvas-scroll" id="canvasScroll">
+          <div class="frame-bar" id="frameBar">
+            <button class="btn ghost icon sm" data-tip="Replay scene" onclick="restart()"><i data-lucide="rotate-cw"></i></button>
+            <div class="url"><i data-lucide="file-code-2" class="icon-sm"></i>index.html<span class="subtle">+ motion.css, motion.js</span><span class="spacer"></span><span class="mono xs subtle" id="vpLabel">1280 × auto</span></div>
+            <span class="badge" id="zoomLbl">100%</span>
+          </div>
+          <div class="frame-wrap" id="frame">
+            <div class="site" id="site"></div>
+            <div class="ov" id="ov"></div>
+          </div>
+        </div>
+        <div class="rm-banner hidden" id="rmBanner"><i data-lucide="accessibility" class="icon-sm"></i>Previewing reduced motion · movement replaced by fades</div>
+      </div>
+
+      <div class="tl" id="tl">
+        <div class="tl-grip" id="tlGrip" title="Drag to resize"></div>
+        <div class="tl-head">
+          <select class="select" id="sceneSel"></select>
+          <div class="vdivider" style="margin:4px 2px"></div>
+          <button class="btn ghost icon sm" data-tip="Restart" onclick="restart()"><i data-lucide="skip-back"></i></button>
+          <button class="btn icon sm" id="playBtn" data-tip="Play / pause  Space"><i data-lucide="play"></i></button>
+          <button class="btn ghost icon sm" id="loopBtn" data-tip="Loop"><i data-lucide="repeat"></i></button>
+          <div class="seg sm" data-seg id="speedSeg"><button data-value="0.25">0.25×</button><button data-value="0.5">0.5×</button><button class="on" data-value="1">1×</button></div>
+          <span class="readout" id="readout">0.00s <span>/ 1.60s</span></span>
+          <span class="spacer"></span>
+          <i data-lucide="zoom-out" class="icon-sm subtle"></i><input type="range" class="zoom-r" id="zoomR" min="200" max="800" value="420"><i data-lucide="zoom-in" class="icon-sm subtle"></i>
+          <button class="btn sm" id="addAnim"><i data-lucide="plus" class="icon-sm"></i>Add animation</button>
+        </div>
+        <div class="tl-body" id="tlBody"><div class="tl-grid" id="tlGrid"></div></div>
+      </div>
+    </section>
+
+    <!-- ============ Inspector ============ -->
+    <aside class="inspector">
+      <div class="tabs" data-tabs="insp">
+        <button class="on" data-tab="anim">Animation</button>
+        <button data-tab="presets">Presets</button>
+        <button data-tab="code">Code</button>
+      </div>
+      <div class="insp-scroll" data-panel="insp:anim" id="animPanel"></div>
+      <div class="insp-scroll hidden" data-panel="insp:presets">
+        <div class="isec" style="border-bottom:0;padding-bottom:0"><p class="small muted" id="presetHint">Pick a preset to apply it to the selected element. You can tweak it afterwards.</p></div>
+        <div class="presets" id="presetGrid"></div>
+      </div>
+      <div class="hidden" data-panel="insp:code" style="display:flex;flex-direction:column;flex:1;min-height:0">
+        <div class="row" style="padding:8px 10px;border-bottom:1px solid var(--border)">
+          <div class="seg sm" data-seg id="codeSeg"><button class="on" data-value="css">motion.css</button><button data-value="js">motion.js</button><button data-value="json">motion.json</button></div>
+        </div>
+        <div class="callout warning small" style="margin:10px 10px 0;padding:8px 10px"><i data-lucide="lock" class="icon-sm"></i><span><b>1 custom animation.</b> The <code>.footer</code> marquee in motion.css was edited by hand, so it shows as “Custom code” and is read-only on the timeline.</span></div>
+        <div class="insp-scroll"><div class="code-lines" id="codeLines"></div></div>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<script>
+/* ======================================================================
+   The project's index.html (same as the Studio). Animations live in
+   motion.json and are generated into motion.css / motion.js.
+   ====================================================================== */
+const SOURCE = `<header class="masthead">
+  <a class="logo" href="#">Fieldnote</a>
+  <nav class="links">
+    <a href="#features">Features</a>
+    <a href="#pricing">Pricing</a>
+    <a href="#journal">Journal</a>
+  </nav>
+  <a class="cta cta-ghost" href="#signin">Sign in</a>
+</header>
+<main>
+  <section class="hero">
+    <div class="hero-copy">
+      <p class="eyebrow">For researchers who work outside</p>
+      <h1 class="hero-title">Field notes that survive rain, mud and no signal.</h1>
+      <p class="hero-sub">Capture observations offline, tag them by site and season, and turn a muddy notebook into a clean report.</p>
+      <div class="hero-actions">
+        <a class="cta cta-primary" href="#start">Start free</a>
+        <a class="cta cta-ghost" href="#tour">Watch the tour</a>
+      </div>
+    </div>
+    <figure class="hero-media" role="img" aria-label="Sunset over hills"></figure>
+  </section>
+  <section class="features" id="features">
+    <article class="feature">
+      <h3>Works offline</h3>
+      <p>Everything is saved on the device first and syncs when you are back in range.</p>
+    </article>
+    <article class="feature">
+      <h3>Tag by site</h3>
+      <p>Group notes by location, season and species without a spreadsheet.</p>
+    </article>
+    <article class="feature">
+      <h3>Reports in minutes</h3>
+      <p>Export a tidy PDF with photos, maps and citations for your team.</p>
+    </article>
+  </section>
+  <section class="pricing" id="pricing">
+    <h2>Simple pricing</h2>
+    <div class="plans">
+      <article class="plan">
+        <h3>Solo</h3>
+        <p class="price">$0</p>
+        <p>Unlimited notes on one device.</p>
+      </article>
+      <article class="plan plan-featured">
+        <h3>Field team</h3>
+        <span class="tag">Most popular</span>
+        <p class="price">$9</p>
+        <p>Sync, shared sites and PDF reports.</p>
+      </article>
+    </div>
+  </section>
+</main>
+<footer class="footer">© 2026 Fieldnote · Made for people with muddy boots.</footer>`;
+
+const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+const site = $("#site"), ov = $("#ov"), frame = $("#frame");
+site.innerHTML = SOURCE;
+(() => { // map every element to its source line, like the Studio
+  const starts = []; const re = /<([a-z][a-z0-9]*)\b/gi; let m;
+  while ((m = re.exec(SOURCE))) starts.push(SOURCE.slice(0, m.index).split("\n").length);
+  [...site.querySelectorAll("*")].forEach((el, i) => el.dataset.line = starts[i]);
+})();
+const label = el => el ? el.tagName.toLowerCase() + ([...el.classList][0] ? "." + [...el.classList][0] : "") : "";
+const esc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+/* ---------------- easing ---------------- */
+const BEZ = { "ease-out": [0, 0, .58, 1], smooth: [.2, .8, .2, 1], emphasized: [.2, 0, 0, 1], overshoot: [.34, 1.56, .64, 1], linear: [0, 0, 1, 1] };
+const bz = v => ({ t: "bezier", v: v.slice() });
+const spring = (k, c, m) => ({ t: "spring", k, c, m });
+const springCache = {};
+function springSamples(k, c, m) {
+  const key = k + "/" + c + "/" + m; if (springCache[key]) return springCache[key];
+  let x = 0, v = 0, t = 0, settle = 0, still = 0; const dt = 1 / 1000, raw = [];
+  while (t < 3) {
+    const a = (-k * (x - 1) - c * v) / m; v += a * dt; x += v * dt; t += dt; raw.push(x);
+    if (Math.abs(x - 1) < 0.002 && Math.abs(v) < 0.02) { still += dt; if (still > 0.04) { settle = t; break; } } else still = 0;
+  }
+  if (!settle) settle = t;
+  const N = 32, pts = [];
+  for (let i = 0; i <= N; i++) pts.push(i === 0 ? 0 : i === N ? 1 : raw[Math.min(raw.length - 1, Math.round(i / N * (raw.length - 1)))]);
+  return springCache[key] = { pts, settle };
+}
+function easingCSS(e) {
+  if (e.t === "spring") return `linear(${springSamples(e.k, e.c, e.m).pts.map(p => +p.toFixed(3)).join(", ")})`;
+  return `cubic-bezier(${e.v.map(n => +(+n).toFixed(2)).join(", ")})`;
+}
+function easeName(e) {
+  if (e.t === "spring") return `spring ${e.k}/${e.c}/${e.m}`;
+  const hit = Object.entries(BEZ).find(([, v]) => v.every((n, i) => Math.abs(n - e.v[i]) < .005));
+  return hit ? hit[0] : "custom";
+}
+function easeSamples(e, n = 24) { // [x,y] pairs for drawing
+  if (e.t === "spring") return springSamples(e.k, e.c, e.m).pts.map((y, i, a) => [i / (a.length - 1), y]);
+  const [x1, y1, x2, y2] = e.v, pts = [];
+  for (let i = 0; i <= n; i++) { const s = i / n, u = 1 - s; pts.push([3 * u * u * s * x1 + 3 * u * s * s * x2 + s ** 3, 3 * u * u * s * y1 + 3 * u * s * s * y2 + s ** 3]); }
+  return pts;
+}
+const glyph = e => `<svg class="glyph" width="22" height="14" viewBox="0 0 22 14"><polyline fill="none" stroke="currentColor" stroke-width="1.5" points="${easeSamples(e, 14).map(([x, y]) => `${(1 + x * 20).toFixed(1)},${(12 - y * 10).toFixed(1)}`).join(" ")}"/></svg>`;
+
+/* ---------------- motion.json (the spec the timeline edits) ---------------- */
+const SHADOW = ["0 0 0 rgba(31,27,22,0)", "0 10px 22px rgba(31,27,22,.22)", "0 22px 44px rgba(180,83,42,.28)"];
+const SCENES = [
+  { id: "load", name: "Page load", trigger: "Page load", note: "Plays once when the page loads.", min: 1.6, tracks: [
+    { id: "eyebrow", sel: ".eyebrow", name: "fade up", delay: 0, dur: .5, ease: bz(BEZ.smooth), kf: [{ o: 0, opacity: 0, y: 12 }, { o: 1, opacity: 1, y: 0 }] },
+    { id: "title", sel: ".hero-title", name: "fade up", delay: .32, dur: .6, ease: bz(BEZ.emphasized), kf: [{ o: 0, opacity: 0, y: 24 }, { o: 1, opacity: 1, y: 0 }] },
+    { id: "sub", sel: ".hero-sub", name: "fade in", delay: .52, dur: .5, ease: bz(BEZ.smooth), kf: [{ o: 0, opacity: 0, y: 8 }, { o: 1, opacity: 1, y: 0 }] },
+    { id: "actions", sel: ".hero-actions", group: ".cta", stagger: .06, order: "first", name: "stagger up", delay: .68, dur: .5, ease: spring(260, 22, 1), kf: [{ o: 0, opacity: 0, y: 10, scale: .96 }, { o: 1, opacity: 1, y: 0, scale: 1 }] },
+    { id: "media", sel: ".hero-media", name: "mask reveal", delay: .15, dur: 1.1, ease: bz(BEZ.emphasized), kf: [{ o: 0, clip: 100, scale: 1.06 }, { o: 1, clip: 0, scale: 1 }] },
+  ] },
+  { id: "scroll", name: "Scroll: .features", trigger: "Scroll into view", note: "Starts when .features is 20% visible (IntersectionObserver, runs once).", min: 1.2, tracks: [
+    { id: "cards", sel: ".features", group: ".feature", stagger: .1, order: "first", name: "fade up", delay: 0, dur: .55, ease: bz(BEZ.smooth), kf: [{ o: 0, opacity: 0, y: 28 }, { o: 1, opacity: 1, y: 0 }] },
+  ] },
+  { id: "hover", name: "Hover: .cta-primary", trigger: "Hover", note: "CSS transition. Reverses on its own when the pointer leaves.", min: .5, tracks: [
+    { id: "lift", sel: ".cta-primary", name: "hover lift", delay: 0, dur: .16, ease: bz(BEZ["ease-out"]), kf: [{ o: 0, y: 0, shadow: 0 }, { o: 1, y: -2, shadow: 1 }] },
+  ] },
+  { id: "press", name: "Press: .cta-primary", trigger: "Press", note: "Web Animations API on pointerdown, so it can interrupt and restart cleanly.", min: .8, tracks: [
+    { id: "press", sel: ".cta-primary", name: "springy press", delay: 0, dur: .6, ease: spring(420, 14, 1), kf: [{ o: 0, scale: 1 }, { o: .2, scale: .96 }, { o: 1, scale: 1 }] },
+  ] },
+  { id: "state", name: "State: .plan-featured.is-open", trigger: "State change", note: "Runs when .is-open is added to .plan-featured; plays backwards when removed.", min: .8, tracks: [
+    { id: "open", sel: ".plan-featured", name: "lift & glow", delay: 0, dur: .42, ease: bz(BEZ.emphasized), kf: [{ o: 0, y: 0, shadow: 0 }, { o: 1, y: -6, shadow: 2 }] },
+    { id: "tagpop", sel: ".plan-featured .tag", name: "pop in", delay: .12, dur: .45, ease: spring(380, 18, 1), kf: [{ o: 0, opacity: 0, scale: .6 }, { o: 1, opacity: 1, scale: 1 }] },
+  ] },
+];
+const TRIGGERS = ["Page load", "Scroll into view", "Hover", "Press", "Focus", "State change", "Loop"];
+let COMMENTS = [{ n: 1, scene: "load", track: "title", at: .40, text: "Title arrives too late — overlap it with the eyebrow.", status: "open" }];
+
+/* ---------------- helpers on the spec ---------------- */
+let scene = SCENES[0], t = 0, playing = false, loop = false, speed = 1, pps = 420, reduced = false;
+let selTrack = null, selEl = null, hoverTrack = null, forced = null;
+const expanded = new Set(["actions"]);
+const LABEL = 200;
+const allTracks = () => SCENES.flatMap(s => s.tracks);
+const findTrack = id => allTracks().find(t => t.id === id);
+const rootOf = tr => tr.el || site.querySelector(tr.sel);
+function targets(tr) { const r = rootOf(tr); if (!r) return []; return tr.group ? [...r.querySelectorAll(":scope > " + tr.group)] : [r]; }
+function orderIdx(i, n, order) {
+  if (order === "last") return n - 1 - i;
+  if (order === "center") return Math.abs(i - (n - 1) / 2);
+  if (order === "random") return [2, 0, 3, 1, 4][i % 5] % n;
+  return i;
+}
+function childDelay(tr, i, n) { return tr.delay + (tr.group ? orderIdx(i, n, tr.order) * tr.stagger : 0); }
+function trackEnd(tr) { const n = Math.max(1, targets(tr).length); let m = 0; for (let i = 0; i < n; i++) m = Math.max(m, childDelay(tr, i, n)); return m + tr.dur; }
+const sceneLen = sc => Math.max(sc.min || .6, Math.ceil((Math.max(0, ...sc.tracks.map(trackEnd)) + .2) * 10) / 10);
+const PROPS = ["opacity", "x", "y", "scale", "rotate", "blur", "clip", "shadow"];
+const UNIT = { x: "px", y: "px", rotate: "°", blur: "px", clip: "%" };
+function perfOf(tr) {
+  const keys = new Set(tr.kf.flatMap(k => Object.keys(k)));
+  if (keys.has("width") || keys.has("height")) return { cls: "layout", text: "Animates layout. Every frame recalculates layout — likely to stutter on slower machines." };
+  if (keys.has("clip") || keys.has("blur") || keys.has("shadow")) return { cls: "paint", text: `Repaints every frame (${["clip", "blur", "shadow"].filter(k => keys.has(k)).map(k => ({ clip: "clip-path", blur: "blur", shadow: "box-shadow" })[k]).join(", ")}). Fine for a few elements; avoid on long lists.` };
+  return { cls: "", text: "Compositor-friendly: only transform and opacity, so it stays smooth even on slower machines." };
+}
+function transformOf(k) {
+  const tr = [];
+  if (k.x != null || k.y != null) tr.push(`translate(${k.x || 0}px, ${k.y || 0}px)`);
+  if (k.scale != null) tr.push(`scale(${k.scale})`);
+  if (k.rotate != null) tr.push(`rotate(${k.rotate}deg)`);
+  return tr.join(" ");
+}
+function toKF(k, red, fallback) {
+  const f = { offset: k.o };
+  if (red && fallback === "none") return f;
+  if (k.opacity != null) f.opacity = k.opacity;
+  if (red && fallback !== "keep") { if (k.opacity == null && k.o === 0 && fallback === "opacity") f.opacity = 0; if (k.opacity == null && k.o === 1 && fallback === "opacity") f.opacity = 1; return f; }
+  const tf = transformOf(k); if (tf) f.transform = tf;
+  if (k.blur != null) f.filter = `blur(${k.blur}px)`;
+  if (k.clip != null) f.clipPath = `inset(0 0 ${k.clip}% 0)`;
+  if (k.shadow != null) f.boxShadow = SHADOW[k.shadow];
+  return f;
+}
+
+/* ---------------- playback (Web Animations API) ---------------- */
+let anims = [];
+function build() {
+  anims.forEach(a => a.cancel()); anims = [];
+  scene.tracks.forEach(tr => {
+    const els = targets(tr);
+    els.forEach((el, i) => {
+      const kfs = tr.kf.map(k => toKF(k, reduced, tr.rm || "opacity"));
+      const ec = easingCSS(tr.ease); let easing = ec;
+      if (tr.kf.length === 3 && tr.ease.t === "spring") { kfs[0].easing = "cubic-bezier(.3,0,.6,1)"; kfs[1].easing = ec; easing = "linear"; }
+      // the entrance fallback for reduced motion is a quick fade
+      const dur = reduced && tr.rm !== "keep" ? Math.min(tr.dur, .3) : tr.dur;
+      const a = el.animate(kfs, { duration: dur * 1000, delay: childDelay(tr, i, els.length) * 1000, easing, fill: "both" });
+      a.pause(); anims.push(a);
+    });
+  });
+  seek(Math.min(t, sceneLen(scene)));
+}
+function seek(time) {
+  t = Math.max(0, time); anims.forEach(a => { a.currentTime = t * 1000; });
+  const len = sceneLen(scene);
+  const ph = $("#playhead"), kn = $("#phKnob");
+  if (ph) ph.style.left = (LABEL + t * pps) + "px";
+  if (kn) kn.style.left = (t * pps) + "px";
+  $("#readout").innerHTML = `${t.toFixed(2)}s <span>/ ${len.toFixed(2)}s</span>`;
+  drawOverlay();
+}
+// wall-clock driven, so playback stays in real time even if frames are dropped
+let startNow = 0, startT = 0;
+function tick() {
+  if (!playing) return;
+  const now = performance.now();
+  let nt = startT + (now - startNow) / 1000 * speed; const len = sceneLen(scene);
+  if (nt >= len) { if (loop) { nt = 0; startT = 0; startNow = now; } else { nt = len; setPlaying(false); } }
+  seek(nt);
+  if (playing) requestAnimationFrame(tick);
+}
+function setPlaying(p) {
+  playing = p; $("#playBtn").innerHTML = `<i data-lucide="${p ? "pause" : "play"}"></i>`; $("#playBtn").classList.toggle("primary", p); Kiln.icons();
+  if (p) { if (t >= sceneLen(scene) - .001) seek(0); startT = t; startNow = performance.now(); requestAnimationFrame(tick); }
+}
+function restart() { forced = null; renderStateChips(); seek(0); setPlaying(true); }
+$("#playBtn").onclick = () => setPlaying(!playing);
+$("#loopBtn").onclick = () => { loop = !loop; $("#loopBtn").classList.toggle("active", loop); };
+$("#speedSeg").addEventListener("segchange", e => { speed = +e.detail; startT = t; startNow = performance.now(); });
+document.addEventListener("keydown", e => {
+  if (e.target.closest("input, textarea, select")) return;
+  if (e.code === "Space") { e.preventDefault(); setPlaying(!playing); }
+  if (e.key === "ArrowRight") seek(Math.min(sceneLen(scene), t + (e.shiftKey ? .1 : .01)));
+  if (e.key === "ArrowLeft") seek(t - (e.shiftKey ? .1 : .01));
+});
+
+/* ---------------- scenes ---------------- */
+function renderSceneSel() {
+  const icon = { "Page load": "▶", "Scroll into view": "↧", Hover: "◎", Press: "●", "State change": "◆", Focus: "◌", Loop: "↻" };
+  $("#sceneSel").innerHTML = SCENES.map(s => `<option value="${s.id}" ${s === scene ? "selected" : ""}>${icon[s.trigger] || "•"}  ${s.name}  · ${s.tracks.length}</option>`).join("") + `<option value="__new">＋ New scene…</option>`;
+}
+function switchScene(id, keepT) {
+  const s = SCENES.find(s => s.id === id); if (!s) return;
+  setPlaying(false); scene = s; if (!keepT) t = 0;
+  if (selTrack && !scene.tracks.includes(selTrack)) selTrack = null;
+  renderSceneSel(); build(); fitTimeline(); renderTimeline(); renderInspector(); renderCode();
+  const first = scene.tracks[0] && rootOf(scene.tracks[0]); if (first) first.scrollIntoView({ block: "center", behavior: "smooth" });
+}
+$("#sceneSel").onchange = e => {
+  if (e.target.value === "__new") {
+    const el = selEl || (selTrack && rootOf(selTrack));
+    if (!el) { Kiln.toast("Select an element first, then add a scene for it", "info"); renderSceneSel(); return; }
+    const id = "s" + Date.now(), sel = "." + ([...el.classList][0] || el.tagName.toLowerCase());
+    SCENES.push({ id, name: "Focus: " + sel, trigger: "Focus", note: "Runs on :focus-visible.", min: .5, tracks: [] });
+    switchScene(id); Kiln.toast(`New Focus scene for ${sel}`, "plus"); return;
+  }
+  switchScene(e.target.value);
+};
+
+/* ---------------- timeline ---------------- */
+function trackRow(tr) {
+  const els = targets(tr), el0 = els[0], p = perfOf(tr), end = trackEnd(tr);
+  const twist = tr.group ? `<button class="tl-twist ${expanded.has(tr.id) ? "open" : ""}" data-twist="${tr.id}"><i data-lucide="chevron-right" class="icon-sm"></i></button>` : `<span style="width:18px;flex:none"></span>`;
+  let lane = `<div class="tl-bar ${p.cls}" data-bar="${tr.id}" style="left:${tr.delay * pps}px;width:${Math.max(6, (end - tr.delay) * pps)}px"><span class="bar-name">${tr.name}${tr.group ? ` · ×${els.length}` : ""}</span></div>`;
+  tr.kf.forEach((k, i) => lane += `<div class="kd ${p.cls}" data-kd="${tr.id}:${i}" style="left:${(tr.delay + k.o * tr.dur) * pps}px" title="${Math.round(k.o * 100)}% · ${(tr.delay + k.o * tr.dur).toFixed(2)}s — drag to retime"></div>`);
+  COMMENTS.filter(c => c.scene === scene.id && c.track === tr.id && c.status === "open").forEach(c =>
+    lane += `<div class="cmark" data-cm="${c.n}" style="left:${c.at * pps}px" title="${esc(c.text)}">${c.n}</div>`);
+  let html = `<div class="tl-row ${selTrack === tr ? "sel" : ""} ${hoverTrack === tr ? "hov" : ""}" data-track="${tr.id}">
+    <div class="tl-label" data-track="${tr.id}">${twist}<span class="perf ${p.cls}" title="${p.cls || "transform/opacity"}"></span>
+      <span class="tl-sel">${esc(tr.sel)}</span><span class="tl-line">:${el0 ? el0.dataset.line : "–"}</span><span class="spacer"></span>${glyph(tr.ease)}</div>
+    <div class="tl-lane" data-lane="${tr.id}" style="width:${sceneW()}px;background-size:${pps * .5}px 100%">${lane}</div></div>`;
+  if (tr.group && expanded.has(tr.id)) els.forEach((c, i) => {
+    const d = childDelay(tr, i, els.length);
+    html += `<div class="tl-row child" data-track="${tr.id}"><div class="tl-label" data-track="${tr.id}"><span class="tl-sel">${label(c)}${c.classList.length > 1 ? "." + c.classList[1] : ""}</span><span class="tl-line">:${c.dataset.line}</span><span class="spacer"></span><span class="xs subtle mono">+${(d - tr.delay).toFixed(2)}s</span></div>
+      <div class="tl-lane" style="width:${sceneW()}px;background-size:${pps * .5}px 100%"><div class="tl-bar ${p.cls}" style="left:${d * pps}px;width:${tr.dur * pps}px"></div>${tr.kf.map(k => `<div class="kd ${p.cls} ro" style="left:${(d + k.o * tr.dur) * pps}px"></div>`).join("")}</div></div>`;
+  });
+  return html;
+}
+const sceneW = () => sceneLen(scene) * pps + 80;
+// zoom the timeline so the whole scene fits the panel
+function fitTimeline() {
+  const w = $("#tlBody").clientWidth - LABEL - 60;
+  pps = Math.round(Math.min(800, Math.max(200, w / sceneLen(scene)))); $("#zoomR").value = pps;
+}
+function renderTimeline() {
+  const len = sceneLen(scene), W = sceneW();
+  let ticks = "";
+  const step = pps < 320 ? 5 : 5; // label every 0.5s
+  for (let i = 0; i <= Math.round(len * 10); i++) { const major = i % step === 0; ticks += `<div class="tick ${major ? "major" : ""}" style="left:${i / 10 * pps}px">${major ? `<span>${(i / 10).toFixed(1)}s</span>` : ""}</div>`; }
+  $("#tlGrid").style.width = (LABEL + W) + "px";
+  $("#tlGrid").innerHTML = `
+    <div class="tl-ruler"><div class="tl-label">${scene.tracks.length} track${scene.tracks.length === 1 ? "" : "s"}<span class="spacer"></span><span class="badge">${scene.trigger}</span></div>
+      <div class="tl-ticks" id="ticks" style="width:${W}px">${ticks}<div class="ph-knob" id="phKnob"></div></div></div>
+    ${scene.tracks.map(trackRow).join("") || `<div class="tl-foot"><i data-lucide="mouse-pointer-click" class="icon-sm"></i>No animations in this scene yet. Select an element and press “Add animation”, or pick a preset.</div>`}
+    <div class="tl-foot"><i data-lucide="info" class="icon-sm"></i>${scene.note} <span class="subtle">· Drag bars to move, diamonds to retime · double-click a lane to pin a comment at that time</span></div>
+    <div class="playhead" id="playhead"></div>`;
+  Kiln.icons(); seek(t);
+}
+
+/* drag & scrub */
+let drag = null;
+$("#tlGrid").addEventListener("pointerdown", e => {
+  const cm = e.target.closest(".cmark"); if (cm) { e.stopPropagation(); openTimePop(COMMENTS.find(c => c.n == cm.dataset.cm), cm); return; }
+  const tw = e.target.closest("[data-twist]"); if (tw) { const id = tw.dataset.twist; expanded.has(id) ? expanded.delete(id) : expanded.add(id); renderTimeline(); return; }
+  const kd = e.target.closest(".kd:not(.ro)"), bar = e.target.closest(".tl-bar[data-bar]"), sc = e.target.closest("#ticks"), lab = e.target.closest(".tl-label[data-track]");
+  if (kd) { const [id, i] = kd.dataset.kd.split(":"); const tr = findTrack(id); selectTrack(tr, true); drag = { type: "kd", tr, i: +i, x: e.clientX, o: { delay: tr.delay, dur: tr.dur, off: tr.kf[+i].o } }; }
+  else if (bar) { const tr = findTrack(bar.dataset.bar); selectTrack(tr, true); drag = { type: "bar", tr, x: e.clientX, o: { delay: tr.delay } }; }
+  else if (sc) { setPlaying(false); drag = { type: "scrub" }; scrubTo(e.clientX); }
+  else if (lab) { selectTrack(findTrack(lab.dataset.track)); return; }
+  if (drag) e.preventDefault();
+});
+function scrubTo(x) { const r = $("#ticks").getBoundingClientRect(); seek(Math.min(sceneLen(scene), Math.max(0, (x - r.left) / pps))); }
+window.addEventListener("pointermove", e => {
+  if (!drag) return;
+  if (drag.type === "scrub") return scrubTo(e.clientX);
+  if (drag.type === "tl") { const h = Math.min(innerHeight - 220, Math.max(160, drag.h - (e.clientY - drag.y))); $("#tl").style.height = h + "px"; return; }
+  const dt = (e.clientX - drag.x) / pps, tr = drag.tr, snap = v => Math.round(v * 100) / 100, n = tr.kf.length - 1;
+  if (drag.type === "bar") tr.delay = Math.max(0, snap(drag.o.delay + dt));
+  else if (drag.i === 0) { const nd = Math.max(0, Math.min(snap(drag.o.delay + dt), drag.o.delay + drag.o.dur - .05)); tr.dur = snap(drag.o.dur - (nd - drag.o.delay)); tr.delay = nd; }
+  else if (drag.i === n) tr.dur = Math.max(.05, snap(drag.o.dur + dt));
+  else tr.kf[drag.i].o = Math.min(tr.kf[drag.i + 1].o - .02, Math.max(tr.kf[drag.i - 1].o + .02, +(drag.o.off + dt / tr.dur).toFixed(3)));
+  build(); renderTimeline();
+});
+window.addEventListener("pointerup", () => {
+  if (drag && (drag.type === "kd" || drag.type === "bar")) { renderInspector(); renderCode(); Kiln.toast(`${drag.tr.sel}: delay ${drag.tr.delay.toFixed(2)}s · ${drag.tr.dur.toFixed(2)}s → motion.json`, "move-horizontal"); }
+  drag = null;
+});
+$("#tlGrip").addEventListener("pointerdown", e => { drag = { type: "tl", y: e.clientY, h: $("#tl").offsetHeight }; e.preventDefault(); });
+$("#tlGrid").addEventListener("mouseover", e => { const r = e.target.closest(".tl-row"); const tr = r ? findTrack(r.dataset.track) : null; if (tr !== hoverTrack) { hoverTrack = tr; $$(".tl-row").forEach(x => x.classList.toggle("hov", !!tr && x.dataset.track === tr.id)); drawOverlay(); } });
+$("#tlGrid").addEventListener("mouseleave", () => { hoverTrack = null; $$(".tl-row.hov").forEach(x => x.classList.remove("hov")); drawOverlay(); });
+$("#tlGrid").addEventListener("dblclick", e => {
+  const lane = e.target.closest(".tl-lane[data-lane]"); if (!lane || e.target.closest(".kd, .tl-bar, .cmark")) return;
+  const at = Math.round((e.clientX - lane.getBoundingClientRect().left) / pps * 100) / 100;
+  const c = { n: COMMENTS.length + 1, scene: scene.id, track: lane.dataset.lane, at, text: "", status: "draft" };
+  COMMENTS.push(c); seek(at); openTimePop(c, null, e.clientX, e.clientY);
+});
+$("#zoomR").oninput = e => { pps = +e.target.value; renderTimeline(); };
+
+/* ---------------- selection & canvas overlay ---------------- */
+function selectTrack(tr, quiet) {
+  selTrack = tr; selEl = tr ? rootOf(tr) : null;
+  $$(".tl-row").forEach(r => r.classList.toggle("sel", !!tr && r.dataset.track === tr.id));
+  if (!quiet) { renderInspector(); renderCode(); } else renderInspector();
+  drawOverlay();
+}
+const rectOf = el => { const a = el.getBoundingClientRect(), b = frame.getBoundingClientRect(); return { x: a.left - b.left, y: a.top - b.top, w: a.width, h: a.height }; };
+function drawOverlay() {
+  let h = "";
+  const show = (list, name, hov) => list.forEach((el, i) => { const r = rectOf(el);
+    h += `<div class="sel-box ${hov ? "hov" : ""}" style="left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px">${i === 0 ? `<span class="box-label">${label(el)}<span class="dim">${name}</span></span>` : ""}</div>`; });
+  if (hoverTrack && hoverTrack !== selTrack) show(targets(hoverTrack), hoverTrack.name, true);
+  if (selTrack) show(targets(selTrack), selTrack.name + (forced ? " · " + forced : ""), false);
+  else if (selEl) show([selEl], "no animation", false);
+  ov.innerHTML = h;
+}
+function trackForEl(el) {
+  let best = null, depth = 1e9;
+  scene.tracks.forEach(tr => targets(tr).concat(rootOf(tr) || []).forEach(x => { if (x && x.contains(el)) { let d = 0; for (let a = el; a && a !== x; a = a.parentElement) d++; if (d < depth) { depth = d; best = tr; } } }));
+  return depth <= 2 ? best : null;
+}
+site.addEventListener("click", e => {
+  e.preventDefault(); const el = e.target.closest(".site *"); if (!el) return;
+  const tr = trackForEl(el);
+  if (tr) selectTrack(tr); else { selTrack = null; selEl = el; $$(".tl-row.sel").forEach(r => r.classList.remove("sel")); renderInspector(); drawOverlay(); }
+});
+site.addEventListener("mousemove", e => { const el = e.target.closest(".site *"); const tr = el ? trackForEl(el) : null; if (tr !== hoverTrack) { hoverTrack = tr; $$(".tl-row").forEach(x => x.classList.toggle("hov", !!tr && x.dataset.track === tr.id)); drawOverlay(); } });
+site.addEventListener("mouseleave", () => { hoverTrack = null; drawOverlay(); });
+
+/* viewport fit (same approach as the Studio) */
+let vpWidth = 1280;
+function fit() {
+  const avail = $("#canvasScroll").clientWidth - 48, z = Math.min(1, avail / vpWidth);
+  frame.style.width = vpWidth + "px"; frame.style.zoom = z; ov.style.zoom = 1 / z;
+  $("#frameBar").style.maxWidth = Math.round(vpWidth * z) + "px"; $("#zoomLbl").textContent = Math.round(z * 100) + "%";
+  drawOverlay();
+}
+new ResizeObserver(fit).observe($("#canvasScroll"));
+$("#vpSeg").addEventListener("segchange", e => { vpWidth = +e.detail; $("#vpLabel").textContent = `${vpWidth} × auto`; fit(); });
+$("#canvasScroll").addEventListener("scroll", drawOverlay);
+$("#rmToggle").onchange = e => { reduced = e.target.checked; $("#rmBanner").classList.toggle("hidden", !reduced); build(); restart(); };
+
+/* ---------------- inspector: Animation ---------------- */
+function renderInspector() {
+  const p = $("#animPanel");
+  if (!selTrack) {
+    p.innerHTML = selEl ? `<div class="isec"><div class="row"><b class="mono">${label(selEl)}</b><span class="spacer"></span><span class="xs subtle mono">index.html:${selEl.dataset.line}</span></div>
+      <div class="empty" style="padding:26px 6px"><div class="empty-icon"><i data-lucide="wand-sparkles"></i></div><b style="color:var(--text)">No animation in “${scene.name}”</b>
+      <p class="small">Add one here, pick a preset, or ask the agent in chat.</p>
+      <div class="row"><button class="btn primary sm" onclick="addAnimation()"><i data-lucide="plus" class="icon-sm"></i>Fade up</button><button class="btn sm" onclick="document.querySelector('[data-tab=presets]').click()">Presets</button></div></div></div>`
+      : `<div class="empty" style="padding:40px 20px"><div class="empty-icon"><i data-lucide="mouse-pointer-click"></i></div><b style="color:var(--text)">Select a track or element</b>
+      <p class="small">Click a track in the timeline or an element in the preview to edit its timing, easing and keyframes.</p>
+      <div class="col small" style="gap:6px;margin-top:6px;text-align:left"><span class="row"><span class="kbd">Space</span>Play / pause</span><span class="row"><span class="kbd">←</span><span class="kbd">→</span>Step 10ms (⇧ 100ms)</span></div></div>`;
+    Kiln.icons(); return;
+  }
+  const tr = selTrack, perf = perfOf(tr), els = targets(tr);
+  const props = PROPS.filter(k => tr.kf.some(f => f[k] != null));
+  const isSpring = tr.ease.t === "spring";
+  p.innerHTML = `
+  <div class="isec">
+    <div class="row"><b class="mono" style="font-size:13px">${esc(tr.sel)}</b>${tr.group ? `<span class="badge">${els.length} children</span>` : ""}<span class="spacer"></span>
+      <button class="btn ghost icon sm" data-act="chat" data-tip="Ask the agent about this track"><i data-lucide="sparkles"></i></button>
+      <button class="btn ghost icon sm" data-act="del" data-tip="Remove animation"><i data-lucide="trash-2"></i></button></div>
+    <div class="row small"><span class="badge accent">${scene.name}</span><span class="muted">${tr.name}</span><span class="spacer"></span><span class="xs subtle mono">index.html:${els[0] ? els[0].dataset.line : "–"}</span></div>
+    <div class="row" style="gap:4px" id="stateChips"></div>
+  </div>
+  <div class="isec">
+    <div class="isec-h">Timing</div>
+    <div class="pgrid">
+      <div class="prop full"><span class="k">Trigger</span><select data-f="trigger">${TRIGGERS.map(x => `<option ${x === scene.trigger ? "selected" : ""}>${x}</option>`).join("")}</select></div>
+      <div class="prop"><span class="k">Duration</span><input data-f="dur" value="${tr.dur.toFixed(2)}"><span class="k">s</span></div>
+      <div class="prop"><span class="k">Delay</span><input data-f="delay" value="${tr.delay.toFixed(2)}"><span class="k">s</span></div>
+      <div class="prop"><span class="k">Repeat</span><select data-f="iter">${["1", "2", "3", "Infinite"].map(x => `<option ${String(tr.iter || "1") === x ? "selected" : ""}>${x}</option>`).join("")}</select></div>
+      <div class="prop"><span class="k">Direction</span><select data-f="dir">${["normal", "reverse", "alternate"].map(x => `<option ${(tr.dir || "normal") === x ? "selected" : ""}>${x}</option>`).join("")}</select></div>
+      <div class="prop full"><span class="k">Fill</span><select data-f="fill">${["both", "forwards", "backwards", "none"].map(x => `<option ${(tr.fill || "both") === x ? "selected" : ""}>${x}</option>`).join("")}</select></div>
+    </div>
+  </div>
+  <div class="isec">
+    <div class="isec-h">Easing<span class="spacer"></span><div class="seg sm" id="easeSeg"><button class="${isSpring ? "" : "on"}" data-v="curve">Curve</button><button class="${isSpring ? "on" : ""}" data-v="spring">Spring</button></div></div>
+    <div class="row" style="flex-wrap:wrap;gap:4px">${["ease-out", "smooth", "emphasized", "overshoot", "linear"].map(n => `<button class="chip sm ${easeName(tr.ease) === n ? "on" : ""}" data-ease="${n}">${n}</button>`).join("")}<button class="chip sm ${isSpring ? "on" : ""}" data-ease="spring">spring</button></div>
+    <div class="xs subtle">Editorial motion tokens: <span class="mono">--motion-fast 160ms · --motion-base 480ms · --ease-emphasized</span></div>
+    <div id="easeEditor"></div>
+  </div>
+  ${tr.group ? `<div class="isec"><div class="isec-h">Stagger</div><div class="pgrid">
+      <div class="prop"><span class="k">Step</span><input data-f="stagger" value="${tr.stagger.toFixed(2)}"><span class="k">s</span></div>
+      <div class="prop"><span class="k">Order</span><select data-f="order">${["first", "last", "center", "random"].map(x => `<option value="${x}" ${tr.order === x ? "selected" : ""}>${{ first: "First → last", last: "Last → first", center: "From center", random: "Random" }[x]}</option>`).join("")}</select></div></div>
+      <p class="xs subtle">Applies to ${els.length} <span class="mono">${esc(tr.group)}</span> children of <span class="mono">${esc(tr.sel)}</span>.</p></div>` : ""}
+  <div class="isec">
+    <div class="isec-h">Keyframes<span class="spacer"></span><button class="btn ghost sm" data-act="addkf"><i data-lucide="plus" class="icon-sm"></i>Keyframe</button></div>
+    <table class="kft"><thead><tr><th>At</th>${props.map(k => `<th>${k}${UNIT[k] ? ` <span style="font-weight:400">${UNIT[k]}</span>` : ""}</th>`).join("")}</tr></thead>
+    <tbody>${tr.kf.map((f, i) => `<tr><td><input data-kf="${i}:o" value="${Math.round(f.o * 100)}%"></td>${props.map(k => `<td>${k === "shadow"
+      ? `<select data-kf="${i}:shadow">${["none", "soft", "glow"].map((s, j) => `<option value="${j}" ${f.shadow === j ? "selected" : ""}>${s}</option>`).join("")}</select>`
+      : `<input data-kf="${i}:${k}" value="${f[k] ?? ""}" placeholder="–">`}</td>`).join("")}</tr>`).join("")}</tbody></table>
+  </div>
+  <div class="isec">
+    <div class="isec-h">Performance</div>
+    <div class="callout ${perf.cls === "paint" ? "warning" : perf.cls === "layout" ? "danger" : "success"} small" style="padding:8px 10px"><i data-lucide="${perf.cls ? "gauge" : "zap"}" class="icon-sm"></i><span>${perf.text}</span></div>
+  </div>
+  <div class="isec">
+    <div class="isec-h">Reduced motion</div>
+    <div class="prop"><span class="k">Fallback</span><select data-f="rm">${[["opacity", "Opacity only"], ["none", "No animation"], ["keep", "Keep motion"]].map(([v, n]) => `<option value="${v}" ${(tr.rm || "opacity") === v ? "selected" : ""}>${n}</option>`).join("")}</select></div>
+    <p class="xs subtle">Used when the system asks for reduced motion. Try it with the toggle in the top bar.</p>
+  </div>`;
+  renderEaseEditor(); renderStateChips(); Kiln.icons();
+
+  p.querySelectorAll("[data-f]").forEach(inp => inp.addEventListener("change", () => {
+    const f = inp.dataset.f, v = inp.value;
+    if (f === "trigger") return moveTrigger(tr, v);
+    if (["dur", "delay", "stagger"].includes(f)) tr[f] = Math.max(f === "dur" ? .02 : 0, parseFloat(v) || 0); else tr[f] = v;
+    changed();
+  }));
+  p.querySelectorAll("[data-kf]").forEach(inp => inp.addEventListener("change", () => {
+    const [i, k] = inp.dataset.kf.split(":"), f = tr.kf[+i];
+    if (k === "o") f.o = Math.min(1, Math.max(0, parseFloat(inp.value) / 100 || 0));
+    else if (inp.value === "") delete f[k]; else f[k] = k === "shadow" ? +inp.value : parseFloat(inp.value);
+    changed();
+  }));
+  p.querySelectorAll("[data-ease]").forEach(b => b.onclick = () => {
+    tr.ease = b.dataset.ease === "spring" ? spring(300, 20, 1) : bz(BEZ[b.dataset.ease]);
+    if (tr.ease.t === "spring") fitSpringDuration(tr);
+    changed(true);
+  });
+  $("#easeSeg").querySelectorAll("button").forEach(b => b.onclick = () => {
+    if (b.dataset.v === "spring" && tr.ease.t !== "spring") { tr.ease = spring(300, 20, 1); fitSpringDuration(tr); }
+    if (b.dataset.v === "curve" && tr.ease.t !== "bezier") tr.ease = bz(BEZ.emphasized);
+    changed(true);
+  });
+  p.querySelector("[data-act=del]").onclick = () => { scene.tracks.splice(scene.tracks.indexOf(tr), 1); const n = tr.sel; selTrack = null; changed(true); Kiln.toast(`Removed animation from ${n}`, "trash-2"); };
+  p.querySelector("[data-act=chat]").onclick = () => addCtx({ kind: "track", tr });
+  p.querySelector("[data-act=addkf]").onclick = () => {
+    const a = tr.kf[tr.kf.length - 2], b = tr.kf[tr.kf.length - 1], mid = { ...b, o: +((a.o + b.o) / 2).toFixed(2) };
+    if (mid.scale != null) mid.scale = +((a.scale ?? 1) + .04).toFixed(2);
+    tr.kf.splice(tr.kf.length - 1, 0, mid); changed(true);
+  };
+}
+function changed(full) { build(); renderTimeline(); renderCode(); if (full) renderInspector(); }
+function fitSpringDuration(tr) { const s = springSamples(tr.ease.k, tr.ease.c, tr.ease.m).settle; tr.dur = +(tr.kf.length === 3 ? s / (1 - tr.kf[1].o) : s).toFixed(2); }
+function moveTrigger(tr, trig) {
+  if (trig === scene.trigger) return;
+  let target = SCENES.find(s => s.trigger === trig && s.tracks.some(x => rootOf(x) === rootOf(tr))) || SCENES.find(s => s.trigger === trig && trig !== "Hover" && trig !== "Press");
+  if (!target) { target = { id: "s" + Date.now(), name: `${trig}: ${tr.sel}`, trigger: trig, note: `Runs on ${trig.toLowerCase()}.`, min: .6, tracks: [] }; SCENES.push(target); }
+  scene.tracks.splice(scene.tracks.indexOf(tr), 1); target.tracks.push(tr);
+  Kiln.toast(`Moved ${tr.sel} to “${target.name}”`, "arrow-right-left"); switchScene(target.id); selectTrack(tr);
+}
+
+/* cubic-bezier editor + spring editor */
+function renderEaseEditor() {
+  const tr = selTrack, box = $("#easeEditor"); if (!tr || !box) return;
+  if (tr.ease.t === "spring") {
+    const { k, c, m } = tr.ease, s = springSamples(k, c, m), pts = s.pts;
+    box.innerHTML = `<svg class="bez" viewBox="0 0 220 96"><line x1="10" x2="210" y1="76" y2="76" stroke="var(--border-strong)" stroke-dasharray="3 3"/><line x1="10" x2="210" y1="26" y2="26" stroke="var(--border-strong)" stroke-dasharray="3 3"/>
+        <polyline fill="none" stroke="var(--accent)" stroke-width="2.2" points="${pts.map((y, i) => `${(10 + i / (pts.length - 1) * 200).toFixed(1)},${(76 - y * 50).toFixed(1)}`).join(" ")}"/>
+        <text x="12" y="90" font-size="9" fill="var(--text-3)" font-family="var(--font-mono)">0</text><text x="186" y="90" font-size="9" fill="var(--text-3)" font-family="var(--font-mono)">${s.settle.toFixed(2)}s</text></svg>
+      <div class="slider-row"><span>Stiffness</span><input type="range" min="60" max="700" value="${k}" data-sp="k"><span class="v">${k}</span></div>
+      <div class="slider-row"><span>Damping</span><input type="range" min="4" max="50" value="${c}" data-sp="c"><span class="v">${c}</span></div>
+      <div class="slider-row"><span>Mass</span><input type="range" min="0.5" max="3" step="0.1" value="${m}" data-sp="m"><span class="v">${m}</span></div>
+      <div class="xs subtle">Settles in ${s.settle.toFixed(2)}s, so the duration follows the spring. Written to CSS as:</div>
+      <div class="snippet">${easingCSS(tr.ease)}</div>`;
+    box.querySelectorAll("[data-sp]").forEach(r => r.oninput = () => {
+      tr.ease = spring(+box.querySelector("[data-sp=k]").value, +box.querySelector("[data-sp=c]").value, +box.querySelector("[data-sp=m]").value);
+      fitSpringDuration(tr); renderEaseEditor(); build(); renderTimeline();
+      const d = document.querySelector('[data-f="dur"]'); if (d) d.value = tr.dur.toFixed(2);
+    });
+    box.querySelectorAll("[data-sp]").forEach(r => r.onchange = () => { renderCode(); restartOnce(); });
+    return;
+  }
+  const v = tr.ease.v, X = x => 20 + x * 180, Y = y => 150 - y * 100;
+  box.innerHTML = `<svg class="bez" id="bez" viewBox="0 0 220 200">
+      <rect x="20" y="50" width="180" height="100" fill="none" stroke="var(--border-strong)" stroke-dasharray="3 3"/>
+      <line x1="${X(0)}" y1="${Y(0)}" x2="${X(1)}" y2="${Y(1)}" stroke="var(--border-strong)"/>
+      <line id="l1" x1="${X(0)}" y1="${Y(0)}" x2="${X(v[0])}" y2="${Y(v[1])}" stroke="var(--text-3)" stroke-width="1.2"/>
+      <line id="l2" x1="${X(1)}" y1="${Y(1)}" x2="${X(v[2])}" y2="${Y(v[3])}" stroke="var(--text-3)" stroke-width="1.2"/>
+      <path id="curve" d="M${X(0)},${Y(0)} C${X(v[0])},${Y(v[1])} ${X(v[2])},${Y(v[3])} ${X(1)},${Y(1)}" fill="none" stroke="var(--accent)" stroke-width="2.5"/>
+      <circle cx="${X(0)}" cy="${Y(0)}" r="3.5" fill="var(--text-3)"/><circle cx="${X(1)}" cy="${Y(1)}" r="3.5" fill="var(--text-3)"/>
+      <circle class="h" data-h="1" cx="${X(v[0])}" cy="${Y(v[1])}" r="7" fill="var(--surface)" stroke="var(--accent)" stroke-width="2.5"/>
+      <circle class="h" data-h="2" cx="${X(v[2])}" cy="${Y(v[3])}" r="7" fill="var(--surface)" stroke="var(--accent)" stroke-width="2.5"/>
+      <text x="22" y="164" font-size="9" fill="var(--text-3)" font-family="var(--font-mono)">time →</text><text x="160" y="44" font-size="9" fill="var(--text-3)" font-family="var(--font-mono)">progress</text></svg>
+    <div class="bez-val"><span id="bezText" class="grow">${easingCSS(tr.ease)}</span><button class="btn ghost icon sm" data-tip="Copy" onclick="navigator.clipboard&&navigator.clipboard.writeText(document.getElementById('bezText').textContent);Kiln.toast('Copied easing','copy')"><i data-lucide="copy" class="icon-sm"></i></button></div>`;
+  const svg = $("#bez");
+  svg.querySelectorAll(".h").forEach(h => h.addEventListener("pointerdown", e => {
+    e.preventDefault(); h.setPointerCapture(e.pointerId);
+    const move = ev => {
+      const pt = svg.createSVGPoint(); pt.x = ev.clientX; pt.y = ev.clientY; const s = pt.matrixTransform(svg.getScreenCTM().inverse());
+      const x = Math.min(1, Math.max(0, (s.x - 20) / 180)), y = Math.min(1.4, Math.max(-.4, (150 - s.y) / 100));
+      const i = h.dataset.h === "1" ? 0 : 2; v[i] = +x.toFixed(2); v[i + 1] = +y.toFixed(2);
+      h.setAttribute("cx", X(v[i])); h.setAttribute("cy", Y(v[i + 1]));
+      $("#l1").setAttribute("x2", X(v[0])); $("#l1").setAttribute("y2", Y(v[1])); $("#l2").setAttribute("x2", X(v[2])); $("#l2").setAttribute("y2", Y(v[3]));
+      $("#curve").setAttribute("d", `M${X(0)},${Y(0)} C${X(v[0])},${Y(v[1])} ${X(v[2])},${Y(v[3])} ${X(1)},${Y(1)}`);
+      $("#bezText").textContent = easingCSS(tr.ease); build(); renderTimeline();
+    };
+    const up = () => { h.removeEventListener("pointermove", move); h.removeEventListener("pointerup", up); renderCode(); renderInspector(); restartOnce(); };
+    h.addEventListener("pointermove", move); h.addEventListener("pointerup", up);
+  }));
+  Kiln.icons();
+}
+function restartOnce() { if (scene.trigger === "Page load" || scene.trigger === "Scroll into view") restart(); else { seek(0); setPlaying(true); } }
+
+/* forced interaction states */
+function renderStateChips() {
+  const box = $("#stateChips"); if (!box || !selTrack) return;
+  box.innerHTML = `<span class="xs subtle" style="width:74px">Preview state</span>` + [":hover", ":active", ":focus"].map(s => `<button class="chip sm state-chip ${forced === s ? "on" : ""}" data-state="${s}">${s}</button>`).join("");
+  box.querySelectorAll("[data-state]").forEach(b => b.onclick = () => forceState(b.dataset.state));
+}
+function forceState(s) {
+  const el = rootOf(selTrack); if (!el) return;
+  if (forced === s) { forced = null; switchScene("load"); return; }
+  const trig = { ":hover": "Hover", ":active": "Press", ":focus": "Focus" }[s];
+  const sc = SCENES.find(x => x.trigger === trig && x.tracks.some(tr => rootOf(tr) === el));
+  if (!sc) { Kiln.toast(`No ${s} animation on ${label(el)} yet — use “＋ New scene”`, "info"); return; }
+  const tr = sc.tracks.find(tr => rootOf(tr) === el);
+  switchScene(sc.id); selectTrack(tr); forced = s;
+  seek(trig === "Press" ? tr.delay + tr.kf[1].o * tr.dur : sceneLen(sc)); renderStateChips(); drawOverlay();
+  Kiln.toast(`Holding ${label(el)}${s}`, "pin");
+}
+
+/* ---------------- presets ---------------- */
+const PRESETS = [
+  { id: "fadeup", name: "Fade up", cls: "fadeup", dur: .5, ease: bz(BEZ.smooth), kf: [{ o: 0, opacity: 0, y: 16 }, { o: 1, opacity: 1, y: 0 }] },
+  { id: "scale", name: "Scale in", cls: "scale", dur: .45, ease: bz(BEZ.overshoot), kf: [{ o: 0, opacity: 0, scale: .85 }, { o: 1, opacity: 1, scale: 1 }] },
+  { id: "slide", name: "Slide in", cls: "slide", dur: .5, ease: bz(BEZ.emphasized), kf: [{ o: 0, opacity: 0, x: -32 }, { o: 1, opacity: 1, x: 0 }] },
+  { id: "mask", name: "Mask reveal", cls: "mask", dur: .9, ease: bz(BEZ.emphasized), kf: [{ o: 0, clip: 100 }, { o: 1, clip: 0 }] },
+  { id: "stagger", name: "Stagger list", cls: "stagger", blocks: 4, dur: .45, ease: bz(BEZ.smooth), stagger: .08, kf: [{ o: 0, opacity: 0, y: 14 }, { o: 1, opacity: 1, y: 0 }] },
+  { id: "lift", name: "Hover lift", cls: "lift", dur: .16, ease: bz(BEZ["ease-out"]), kf: [{ o: 0, y: 0, shadow: 0 }, { o: 1, y: -3, shadow: 1 }], trigger: "Hover" },
+  { id: "press", name: "Button press", cls: "press", dur: .6, ease: spring(420, 14, 1), kf: [{ o: 0, scale: 1 }, { o: .2, scale: .95 }, { o: 1, scale: 1 }], trigger: "Press" },
+  { id: "shimmer", name: "Skeleton shimmer", cls: "shimmer", dur: 1.4, ease: bz(BEZ.linear), kf: [{ o: 0, opacity: .55 }, { o: .5, opacity: 1 }, { o: 1, opacity: .55 }] },
+  { id: "toast", name: "Toast in/out", cls: "toast", dur: .4, ease: bz(BEZ.emphasized), kf: [{ o: 0, opacity: 0, y: 24 }, { o: 1, opacity: 1, y: 0 }] },
+  { id: "modal", name: "Modal open", cls: "modal", dur: .35, ease: spring(360, 24, 1), kf: [{ o: 0, opacity: 0, scale: .92 }, { o: 1, opacity: 1, scale: 1 }] },
+  { id: "acc", name: "Accordion", cls: "acc", dur: .3, ease: bz(BEZ.emphasized), kf: [{ o: 0, opacity: 0, y: -6 }, { o: 1, opacity: 1, y: 0 }] },
+  { id: "count", name: "Number count-up", cls: "count", dur: 1.2, ease: bz(BEZ["ease-out"]), kf: [{ o: 0, opacity: 0 }, { o: 1, opacity: 1 }], js: true },
+  { id: "marq", name: "Marquee", cls: "marq", dur: 8, ease: bz(BEZ.linear), kf: [{ o: 0, x: 0 }, { o: 1, x: -200 }], trigger: "Loop" },
+];
+function renderPresets() {
+  $("#presetGrid").innerHTML = PRESETS.map(p => `<button class="preset" data-preset="${p.id}"><div class="pv ${p.cls}">${
+    p.cls === "stagger" ? '<span class="blk"></span>'.repeat(4) :
+    p.cls === "acc" ? '<span class="blk"></span><span class="blk open"></span><span class="blk"></span>' :
+    p.cls === "count" ? '<span class="cnt">0</span>' :
+    p.cls === "marq" ? '<div class="track">' + "<span></span>".repeat(12) + "</div>" : '<span class="blk"></span>'}</div><b>${p.name}</b></button>`).join("");
+  $$("[data-preset]").forEach(b => b.onclick = () => applyPreset(PRESETS.find(p => p.id === b.dataset.preset)));
+}
+let cnt = 0; setInterval(() => { cnt = (cnt + 4) % 160; $$(".pv.count .cnt").forEach(c => c.textContent = Math.min(128, cnt)); }, 40);
+function applyPreset(p) {
+  const el = selEl || (selTrack && rootOf(selTrack));
+  if (!el) { Kiln.toast("Select an element in the preview first", "info"); return; }
+  const kf = p.kf.map(k => ({ ...k })), ease = p.ease.t === "spring" ? spring(p.ease.k, p.ease.c, p.ease.m) : bz(p.ease.v);
+  let tr = selTrack && rootOf(selTrack) === el && (!p.trigger || p.trigger === scene.trigger) ? selTrack : null;
+  if (p.trigger && p.trigger !== scene.trigger) {
+    let sc = SCENES.find(s => s.trigger === p.trigger && s.tracks.some(x => rootOf(x) === el));
+    const sel = "." + ([...el.classList].slice(-1)[0] || el.tagName.toLowerCase());
+    if (!sc) { sc = { id: "s" + Date.now(), name: `${p.trigger}: ${sel}`, trigger: p.trigger, note: `Runs on ${p.trigger.toLowerCase()}.`, min: .6, tracks: [] }; SCENES.push(sc); }
+    tr = sc.tracks.find(x => rootOf(x) === el) || null;
+    if (!tr) { tr = { id: "t" + Date.now(), sel, el, delay: 0 }; sc.tracks.push(tr); }
+    Object.assign(tr, { name: p.name.toLowerCase(), dur: p.dur, ease, kf });
+    switchScene(sc.id); selectTrack(tr); restartOnce();
+    Kiln.toast(`Applied ${p.name} to ${label(el)} · new “${sc.name}” scene`, "wand-sparkles"); return;
+  }
+  if (!tr) { tr = { id: "t" + Date.now(), sel: "." + ([...el.classList][0] || el.tagName.toLowerCase()), el, delay: Math.round(t * 100) / 100 }; scene.tracks.push(tr); }
+  Object.assign(tr, { name: p.name.toLowerCase(), dur: p.dur, ease, kf });
+  if (p.stagger && el.children.length > 1) { tr.group = "*"; tr.stagger = p.stagger; tr.order = "first"; }
+  selTrack = tr; changed(true); selectTrack(tr); restartOnce();
+  Kiln.toast(`Applied ${p.name} to ${label(el)}`, "wand-sparkles");
+}
+function addAnimation() {
+  const el = selEl || (selTrack && rootOf(selTrack));
+  if (!el) { Kiln.toast("Select an element in the preview first", "info"); return; }
+  applyPreset(PRESETS[0]);
+}
+$("#addAnim").onclick = addAnimation;
+
+/* ---------------- generated code ---------------- */
+let codeView = "css", trackLines = {};
+const kebab = s => s.replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "").toLowerCase();
+function cssDecl(k) {
+  const d = []; if (k.opacity != null) d.push(`opacity: ${k.opacity}`);
+  const tf = transformOf(k); if (tf) d.push(`transform: ${tf}`);
+  if (k.blur != null) d.push(`filter: blur(${k.blur}px)`); if (k.clip != null) d.push(`clip-path: inset(0 0 ${k.clip}% 0)`); if (k.shadow != null) d.push(`box-shadow: ${SHADOW[k.shadow]}`);
+  return d.join("; ");
+}
+function genCSS() {
+  const L = []; trackLines = {}; const push = (s, id) => L.push([s, id]);
+  push("/* Generated by Kiln from motion.json — edit on the timeline."); push("   Hand edits below show up as “custom code” (read-only on the timeline). */"); push("");
+  const springs = allTracks().filter(tr => tr.ease.t === "spring");
+  if (springs.length) { push(":root {"); springs.forEach(tr => push(`  --ease-${kebab(tr.id)}: ${easingCSS(tr.ease)}; /* spring ${tr.ease.k}/${tr.ease.c}/${tr.ease.m} */`, tr.id)); push("}"); push(""); }
+  const ez = tr => tr.ease.t === "spring" ? `var(--ease-${kebab(tr.id)})` : easingCSS(tr.ease);
+  SCENES.forEach(sc => {
+    if (sc.trigger === "Press") return;
+    push(`/* ── ${sc.name} ${"─".repeat(Math.max(2, 40 - sc.name.length))} */`);
+    sc.tracks.forEach(tr => {
+      const name = `k-${kebab(tr.id)}`;
+      if (sc.trigger === "Hover" || sc.trigger === "State change" || sc.trigger === "Focus") {
+        const st = sc.trigger === "Hover" ? ":hover" : sc.trigger === "Focus" ? ":focus-visible" : ".is-open";
+        const props = [...new Set(tr.kf.flatMap(k => Object.keys(k)))].filter(k => k !== "o").map(k => ({ opacity: "opacity", x: "transform", y: "transform", scale: "transform", rotate: "transform", blur: "filter", clip: "clip-path", shadow: "box-shadow" })[k]);
+        const sel = sc.trigger === "State change" ? tr.sel.replace(".plan-featured", ".plan-featured.is-open") : tr.sel + st;
+        push(`${tr.sel} { transition: ${[...new Set(props)].map(p => `${p} ${Math.round(tr.dur * 1000)}ms ${ez(tr)}${tr.delay ? " " + Math.round(tr.delay * 1000) + "ms" : ""}`).join(", ")}; }`, tr.id);
+        push(`${sel} { ${cssDecl(tr.kf[tr.kf.length - 1])}; }`, tr.id); return;
+      }
+      push(`@keyframes ${name} {`, tr.id);
+      tr.kf.forEach(k => push(`  ${Math.round(k.o * 100)}% { ${cssDecl(k)}; }`, tr.id));
+      push("}", tr.id);
+      const scope = sc.trigger === "Scroll into view" ? ".features.is-inview " : "";
+      if (tr.group) targets(tr).forEach((c, i, a) => push(`${scope}${tr.sel} > ${tr.group}:nth-child(${i + 1}) { animation: ${name} ${Math.round(tr.dur * 1000)}ms ${ez(tr)} ${Math.round(childDelay(tr, i, a.length) * 1000)}ms both; }`, tr.id));
+      else push(`${scope}${tr.sel} { animation: ${name} ${Math.round(tr.dur * 1000)}ms ${ez(tr)} ${Math.round(tr.delay * 1000)}ms ${tr.iter === "Infinite" ? "infinite" : (tr.iter || 1) > 1 ? tr.iter : ""}${tr.dir && tr.dir !== "normal" ? " " + tr.dir : ""} ${tr.fill || "both"}; }`.replace(/  +/g, " "), tr.id);
+    });
+    push("");
+  });
+  push("/* ── Custom code (hand-edited, read-only on the timeline) ── */");
+  push(".footer .marquee { animation: marquee 30s linear infinite; }");
+  push("@keyframes marquee { to { transform: translateX(-50%); } }"); push("");
+  push("@media (prefers-reduced-motion: reduce) {");
+  push("  *, *::before, *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; }");
+  allTracks().filter(tr => (tr.rm || "opacity") === "opacity" && tr.kf.some(k => k.opacity != null)).forEach(tr => push(`  ${tr.sel}${tr.group ? " > " + tr.group : ""} { animation-name: k-fade; animation-duration: 200ms !important; }`, tr.id));
+  push("  @keyframes k-fade { from { opacity: 0; } to { opacity: 1; } }"); push("}");
+  return L;
+}
+function genJS() {
+  const L = []; const push = (s, id) => L.push([s, id]);
+  push("// Generated by Kiln from motion.json — edit on the timeline."); push("const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;"); push("");
+  SCENES.filter(s => s.trigger === "Scroll into view").forEach(sc => {
+    push(`// ${sc.name}`); push("const io = new IntersectionObserver((entries) => {");
+    push("  for (const e of entries) if (e.isIntersecting) { e.target.classList.add('is-inview'); io.unobserve(e.target); }");
+    push("}, { threshold: 0.2 });"); sc.tracks.forEach(tr => push(`io.observe(document.querySelector('${tr.sel}'));`, tr.id)); push("");
+  });
+  SCENES.filter(s => s.trigger === "Press").forEach(sc => sc.tracks.forEach(tr => {
+    push(`// ${sc.name}`, tr.id);
+    push(`document.querySelectorAll('${tr.sel}').forEach((el) => {`, tr.id);
+    push("  el.addEventListener('pointerdown', () => {", tr.id); push("    if (reduce) return;", tr.id);
+    push("    el.animate([", tr.id);
+    tr.kf.forEach((k, i) => push(`      { offset: ${k.o}, transform: '${transformOf(k) || "none"}'${tr.kf.length === 3 && i === 1 ? `, easing: '${easingCSS(tr.ease)}'` : i === 0 && tr.kf.length === 3 ? ", easing: 'cubic-bezier(.3,0,.6,1)'" : ""} },`, tr.id));
+    push(`    ], { duration: ${Math.round(tr.dur * 1000)}${tr.kf.length === 3 ? "" : `, easing: '${easingCSS(tr.ease)}'`} });`, tr.id);
+    push("  });", tr.id); push("});", tr.id); push("");
+  }));
+  return L;
+}
+function genJSON() {
+  const out = { version: 1, scenes: SCENES.map(s => ({ id: s.id, name: s.name, trigger: s.trigger, tracks: s.tracks.map(tr => ({ id: tr.id, selector: tr.sel, ...(tr.group ? { stagger: { children: tr.group, step: tr.stagger, order: tr.order } } : {}), delay: tr.delay, duration: tr.dur, easing: tr.ease.t === "spring" ? { spring: { stiffness: tr.ease.k, damping: tr.ease.c, mass: tr.ease.m } } : { cubicBezier: tr.ease.v }, reducedMotion: tr.rm || "opacity", keyframes: tr.kf })) })) };
+  const L = []; JSON.stringify(out, null, 2).split("\n").forEach(l => { const m = l.match(/"id": "([^"]+)"/); L.push([l, null, m && m[1]]); });
+  // attribute each line to the most recent track id seen
+  let cur = null; return L.map(([l, , id]) => { if (id && findTrack(id)) cur = id; else if (id) cur = null; return [l, cur]; });
+}
+function hlCode(s) {
+  const e = esc(s);
+  if (/^\s*(\/\*|\/\/|\*)/.test(s)) return `<span class="tok-com">${e}</span>`;
+  return e.replace(/("[^"]*"|'[^']*')|(@[a-z-]+)|(\b[a-z-]+)(?=: )|(\/\*.*?\*\/)/gi, (m, str, at, prop, com) =>
+    str ? `<span class="tok-str">${str}</span>` : at ? `<span class="tok-attr">${at}</span>` : prop ? `<span class="tok-attr">${prop}</span>` : `<span class="tok-com">${com}</span>`)
+    .replace(/^([^\s{][^{]*?)(\s\{)/, '<span class="tok-tag">$1</span>$2');
+}
+function renderCode() {
+  const L = codeView === "css" ? genCSS() : codeView === "js" ? genJS() : genJSON();
+  $("#codeLines").innerHTML = L.map(([s, id], i) => `<div class="cl ${selTrack && id === selTrack.id ? "hl" : ""}"><span class="ln">${i + 1}</span><span>${hlCode(s) || " "}</span></div>`).join("");
+  const first = $("#codeLines .cl.hl"); if (first && !$("[data-panel='insp:code']").classList.contains("hidden")) first.scrollIntoView({ block: "center" });
+}
+$("#codeSeg").addEventListener("segchange", e => { codeView = e.detail; renderCode(); });
+document.querySelector("[data-tabs=insp]").addEventListener("tabchange", e => { if (e.detail === "code") renderCode(); });
+
+/* ---------------- time-pinned comments ---------------- */
+let pop = null;
+function closePop() { if (pop) { pop.remove(); pop = null; } COMMENTS = COMMENTS.filter(c => c.status !== "draft"); }
+function openTimePop(c, anchor, cx, cy) {
+  closePop(); setPlaying(false);
+  const tr = findTrack(c.track); seek(c.at); if (tr) selectTrack(tr, true);
+  pop = document.createElement("div"); pop.className = "cpop";
+  const r = anchor ? anchor.getBoundingClientRect() : { left: cx, top: cy, bottom: cy };
+  pop.style.left = Math.min(innerWidth - 310, r.left - 10) + "px";
+  pop.style.top = Math.max(60, r.top - 210) + "px";
+  const head = `<div class="cpop-head"><span class="cnum">${c.n}</span><span class="ctx-chip">${esc(tr ? tr.sel : "")}</span><span class="badge comment">@ ${c.at.toFixed(2)}s</span><span class="spacer"></span><button class="btn ghost icon sm" data-x><i data-lucide="x"></i></button></div>`;
+  pop.innerHTML = c.status === "draft"
+    ? `${head}<div class="cpop-body"><textarea class="textarea" placeholder="What should change at this moment? The agent gets this note, the track's spec and frames around ${c.at.toFixed(2)}s."></textarea></div>
+       <div class="cpop-foot"><button class="btn ghost sm" data-x>Cancel</button><span class="spacer"></span><button class="btn primary sm" data-save>Pin comment</button></div>`
+    : `${head}<div class="cpop-body"><div class="row small"><span class="avatar">RS</span><b>You</b><span class="subtle xs">4 min ago</span></div><p>${esc(c.text)}</p>
+       <p class="xs subtle">Playhead moved to ${c.at.toFixed(2)}s so you can see the moment.</p></div>
+       <div class="cpop-foot"><button class="btn ghost sm" data-res><i data-lucide="check" class="icon-sm"></i>Resolve</button><span class="spacer"></span><button class="btn sm" data-chat>Add to chat</button><button class="btn primary sm" data-send><i data-lucide="sparkles" class="icon-sm"></i>Send</button></div>`;
+  document.body.appendChild(pop); Kiln.icons();
+  const ta = pop.querySelector("textarea"); ta && ta.focus();
+  pop.addEventListener("click", e => {
+    if (e.target.closest("[data-x]")) return closePop();
+    if (e.target.closest("[data-save]")) { c.text = ta.value.trim() || "Feels off here."; c.status = "open"; pop.remove(); pop = null; renderTimeline(); Kiln.toast(`Comment #${c.n} pinned at ${c.at.toFixed(2)}s`, "message-square-plus"); return; }
+    if (e.target.closest("[data-res]")) { c.status = "resolved"; closePop(); renderTimeline(); Kiln.toast(`Comment #${c.n} resolved`); return; }
+    if (e.target.closest("[data-chat]")) { addCtx({ kind: "comment", c }); closePop(); return; }
+    if (e.target.closest("[data-send]")) { closePop(); sendMessage("", [{ kind: "comment", c }]); }
+  });
+}
+document.addEventListener("pointerdown", e => { if (pop && !pop.contains(e.target) && !e.target.closest(".cmark")) closePop(); });
+
+/* ---------------- composer & fake Motion agent ---------------- */
+let composerCtx = [];
+function ctxHTML(x, i, rm) {
+  const b = rm ? `<button data-rm="${i}"><i data-lucide="x" class="icon-sm"></i></button>` : "";
+  if (x.kind === "comment") return `<span class="ctx-chip c"><i data-lucide="message-square" class="icon-sm"></i>#${x.c.n} · ${esc(findTrack(x.c.track).sel)} @ ${x.c.at.toFixed(2)}s${b}</span>`;
+  return `<span class="ctx-chip"><i data-lucide="wand-sparkles" class="icon-sm"></i>${esc(x.tr.sel)} · ${x.tr.name}${b}</span>`;
+}
+function addCtx(x) { composerCtx.push(x); renderCtx(); $("#prompt").focus(); }
+function renderCtx() {
+  $("#composerCtx").innerHTML = composerCtx.map((x, i) => ctxHTML(x, i, true)).join("");
+  $$("#composerCtx [data-rm]").forEach(b => b.onclick = () => { composerCtx.splice(+b.dataset.rm, 1); renderCtx(); }); Kiln.icons();
+}
+$("#addCtxBtn").onclick = () => selTrack ? addCtx({ kind: "track", tr: selTrack }) : Kiln.toast("Select a track first", "info");
+$("#sendBtn").onclick = () => sendMessage($("#prompt").value.trim(), composerCtx);
+$("#prompt").addEventListener("keydown", e => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) $("#sendBtn").click(); });
+const msgs = $("#msgs"), scrollMsgs = () => msgs.scrollTop = msgs.scrollHeight;
+function sendMessage(text, ctx) {
+  if (!text && !ctx.length) return;
+  const cx = ctx.slice(), com = cx.find(x => x.kind === "comment");
+  msgs.insertAdjacentHTML("beforeend", `<div class="msg-user">${cx.length ? `<div class="ctx">${cx.map((x, i) => ctxHTML(x, i, false)).join("")}</div>` : ""}${text ? esc(text) : "Fix this."}</div>`);
+  $("#prompt").value = ""; composerCtx = []; renderCtx();
+  const ai = document.createElement("div"); ai.className = "msg-ai";
+  ai.innerHTML = `<div class="who"><span class="ai-mark">K</span><span class="role-chip motion">Motion</span>claude-sonnet · Local LiteLLM<span class="spacer"></span><span>now</span></div><div class="typing"><span></span><span></span><span></span></div>`;
+  msgs.appendChild(ai); Kiln.icons(); scrollMsgs();
+  const steps = com ? [["film", "Looked at frames", `0.30–0.50s`], ["braces", "write_motion", "motion.json", "~1 track"], ["file-code-2", "Generated", "motion.css", "+1", "−1"]]
+                    : [["braces", "read_motion", "motion.json"], ["braces", "write_motion", "motion.json", "~1 track"], ["file-code-2", "Generated", "motion.css", "+2", "−2"]];
+  setTimeout(() => {
+    ai.querySelector(".typing").remove(); const tools = document.createElement("div"); tools.className = "tools"; ai.appendChild(tools);
+    let i = 0;
+    const next = () => {
+      if (i > 0) tools.lastElementChild.classList.remove("run");
+      if (i >= steps.length) return finish();
+      const s = steps[i++];
+      tools.insertAdjacentHTML("beforeend", `<div class="toolcall run"><i data-lucide="${s[0]}" class="icon-sm"></i>${s[1]}<span class="file">${s[2]}</span><span class="spacer"></span>${s[3] ? `<span class="plus">${s[3]}</span>` : ""}${s[4] ? `<span class="minus">${s[4]}</span>` : ""}</div>`);
+      Kiln.icons(); scrollMsgs(); setTimeout(next, 600);
+    };
+    next();
+  }, 800);
+  function finish() {
+    let reply;
+    if (com) {
+      const tr = findTrack(com.c.track); tr.delay = .12; com.c.status = "resolved";
+      if (scene.id !== com.c.scene) switchScene(com.c.scene);
+      reply = `Moved ${tr.sel} to start at 0.12s, so it now overlaps the eyebrow's fade-up by 0.38s instead of trailing it. The hero settles 0.2s sooner; nothing else changed. Comment #${com.c.n} is resolved.`;
+      changed(true); selectTrack(tr); restart(); Kiln.toast(`Comment #${com.c.n} resolved`, "check");
+    } else reply = "Updated the timing in motion.json and regenerated motion.css. Press play to see it, or drag the diamonds to fine-tune.";
+    const p = document.createElement("p"); ai.appendChild(p);
+    const words = reply.split(" "); let w = 0;
+    const iv = setInterval(() => { p.textContent += (w ? " " : "") + words[w++]; scrollMsgs(); if (w >= words.length) { clearInterval(iv);
+      ai.insertAdjacentHTML("beforeend", `<div class="row"><button class="btn sm" onclick="Kiln.toast('Reverted to the version before this reply','rotate-ccw')"><i data-lucide="rotate-ccw" class="icon-sm"></i>Revert</button><a class="btn ghost sm" href="history.html">Compare before / after</a></div>`); Kiln.icons(); scrollMsgs(); } }, 30);
+  }
+}
+
+/* ---------------- boot ---------------- */
+renderSceneSel(); renderPresets(); build(); fitTimeline(); renderTimeline();
+selectTrack(findTrack("title"));
+setTimeout(() => restart(), 400);
+</script>
+</body>
+</html>

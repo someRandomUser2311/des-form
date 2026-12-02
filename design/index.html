@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kiln — UI previews</title>
+<link rel="stylesheet" href="assets/app.css">
+<script src="https://unpkg.com/lucide@0.469.0/dist/umd/lucide.min.js"></script>
+<script src="assets/app.js"></script>
+<style>
+body { overflow: auto; }
+.doc { max-width: 1080px; margin: 0 auto; padding: 48px 32px 96px; }
+.hero h1 { font: 400 48px/1.05 var(--font-display); letter-spacing: -.01em; }
+.hero p { margin-top: 12px; font-size: 15px; color: var(--text-2); max-width: 680px; }
+.meta { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px; }
+h2.sec { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--text-3); margin: 48px 0 14px; display: flex; align-items: center; gap: 8px; }
+.flow { display: grid; grid-template-columns: repeat(5, 1fr); gap: 0; align-items: stretch; }
+.node { position: relative; padding: 14px; border: 1px solid var(--border); background: var(--surface); border-radius: 12px; margin-right: 28px; display: flex; flex-direction: column; gap: 4px; color: var(--text); }
+.node:hover { border-color: var(--accent); }
+.node:not(:last-child)::after { content: "→"; position: absolute; right: -22px; top: 50%; transform: translateY(-50%); color: var(--text-3); font-size: 16px; }
+.node .n { font: 600 11px var(--font-mono); color: var(--text-3); }
+.node.core { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.feeds { display: flex; gap: 10px; margin-top: 12px; flex-wrap: wrap; align-items: center; }
+.screens { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+.scard { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); overflow: hidden; color: var(--text); transition: box-shadow .12s, transform .12s; }
+.scard:hover { box-shadow: var(--shadow-md); transform: translateY(-2px); }
+.scard .top { height: 110px; background: var(--canvas); position: relative; overflow: hidden; border-bottom: 1px solid var(--border); }
+.wire { position: absolute; inset: 14px 14px -10px; background: var(--surface); border-radius: 8px 8px 0 0; box-shadow: var(--shadow-sm); display: grid; overflow: hidden; }
+.wire i { display: block; background: var(--surface-2); border-radius: 3px; }
+.scard .body { padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 6px; flex: 1; }
+.scard ul { margin: 4px 0 0; padding-left: 16px; color: var(--text-2); font-size: 12.5px; display: flex; flex-direction: column; gap: 2px; }
+.scard .num { font: 600 11px var(--font-mono); color: var(--text-3); }
+.principles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+.principle { padding: 16px; border-radius: 12px; background: var(--surface); border: 1px solid var(--border); display: flex; flex-direction: column; gap: 6px; }
+.principle .ico { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); }
+.tokens-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.tk { display: flex; align-items: center; gap: 8px; padding: 6px 10px 6px 6px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); font-size: 12px; }
+.tk .swatch { width: 26px; height: 26px; border-radius: 7px; }
+.refs { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+.refs a { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text); }
+.refs a:hover { border-color: var(--border-strong); }
+.refs .what { color: var(--text-2); font-size: 12px; }
+.check-list { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 24px; }
+.check-list label { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; padding: 4px 0; cursor: pointer; }
+.check-list input { margin-top: 3px; accent-color: var(--accent); }
+@media (max-width: 900px) { .screens, .principles { grid-template-columns: 1fr 1fr; } .flow { grid-template-columns: 1fr 1fr; gap: 12px; } .node::after { display: none; } .refs, .check-list { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="doc">
+  <div class="row" style="margin-bottom:28px"><div class="brand-mark">K</div><b style="font-size:15px">Kiln</b><span class="badge">working name</span><span class="spacer"></span><span class="xs subtle">UI/UX previews · draft 1 · 2 Dec 2026</span></div>
+  <div class="hero">
+    <h1>How the app looks and works,<br>screen by screen.</h1>
+    <p>Clickable HTML previews of every part of the app, built from <a href="../requirements.md">requirements.md</a>. They are design mock-ups: nothing calls a model and no files are saved. Use the pill in the bottom-right corner on any screen to jump between screens or switch light and dark.</p>
+    <div class="meta"><span class="badge accent">Tauri 2 · Svelte 5 · Rust</span><span class="badge">BYOK: OpenAI-compatible + Azure OpenAI</span><span class="badge">Plain HTML/CSS/JS projects</span><span class="badge">Light + dark</span><span class="badge">Model roles</span><span class="badge">UI animation</span></div>
+  </div>
+
+  <h2 class="sec"><i data-lucide="route" class="icon-sm"></i>Main flow</h2>
+  <div class="flow">
+    <a class="node" href="onboarding.html"><span class="n">01</span><b>Connect a model</b><span class="small muted">First run only. Add a provider, test it, pick a default.</span></a>
+    <a class="node" href="home.html"><span class="n">02</span><b>Write a brief</b><span class="small muted">Pick type, design system and skill.</span></a>
+    <a class="node core" href="studio.html"><span class="n">03</span><b>Studio</b><span class="small muted">Agent drafts it. Refine with chat, edits and comments.</span></a>
+    <a class="node" href="history.html"><span class="n">04</span><b>Compare & restore</b><span class="small muted">Every agent and manual edit is a revision.</span></a>
+    <a class="node" href="studio.html"><span class="n">05</span><b>Export</b><span class="small muted">HTML, ZIP, PDF or PNG.</span></a>
+  </div>
+  <div class="feeds small muted"><i data-lucide="corner-down-right" class="icon-sm"></i>Feeding into every design:
+    <a class="chip sm" href="design-systems.html"><i data-lucide="palette" class="icon-sm"></i>Design systems</a>
+    <a class="chip sm" href="library.html"><i data-lucide="book-open" class="icon-sm"></i>Skills, templates, craft guides</a>
+    <a class="chip sm" href="settings.html"><i data-lucide="settings" class="icon-sm"></i>Providers, models, agent limits</a>
+  </div>
+
+  <h2 class="sec"><i data-lucide="layout-grid" class="icon-sm"></i>Screens</h2>
+  <div class="screens">
+    <a class="scard" href="studio.html" style="grid-column: span 2">
+      <div class="top" style="height:150px"><div class="wire" style="grid-template-columns: 26% 1fr 22%;gap:8px;padding:8px">
+        <div style="display:flex;flex-direction:column;gap:5px"><i style="height:20px"></i><i style="height:28px;margin-left:20%"></i><i style="height:40px"></i><i style="height:14px;margin-top:auto;background:var(--accent-soft)"></i></div>
+        <div style="background:var(--canvas);border-radius:4px;position:relative"><i style="position:absolute;left:12%;top:18%;width:50%;height:18%;outline:2px solid var(--accent);background:transparent"></i><span style="position:absolute;left:66%;top:16%;width:14px;height:14px;border-radius:50% 50% 50% 2px;background:var(--comment)"></span><span style="position:absolute;left:30%;top:60%;width:14px;height:14px;border-radius:50% 50% 50% 2px;background:var(--comment)"></span></div>
+        <div style="display:flex;flex-direction:column;gap:5px"><i style="height:10px;width:60%"></i><i style="height:22px"></i><i style="height:22px"></i><i style="height:40px"></i></div></div></div>
+      <div class="body"><span class="num">03 · CORE</span><h3>Studio — chat, inspect, edit, comment</h3>
+        <p class="small muted">Chat on the left, live preview in the middle, inspector on the right. Try it: hover and click elements, press <span class="kbd">C</span> to comment, <span class="kbd">T</span> to edit text, then send comments to the agent.</p>
+        <ul><li>Context meter (% of the acting model's window), Compact, usage for this chat</li><li>Composer role menu: Auto routing, pin a role or model, plan-then-apply</li><li>Each element links to its line in index.html (Split / Code view)</li><li>Style panel snaps to design-system tokens; edits become revisions</li><li>Numbered comment pins → selected comments sent to the agent with code, styles and screenshots</li><li>Shows elements a script created at runtime as "no source"</li></ul></div></a>
+    <a class="scard" href="animate.html">
+      <div class="top"><div class="wire" style="grid-template-rows:1fr 46%;gap:6px;padding:8px">
+        <div style="background:var(--canvas);border-radius:4px;position:relative"><i style="position:absolute;left:14%;top:28%;width:44%;height:22%;opacity:.5;background:var(--text-3)"></i></div>
+        <div style="display:flex;flex-direction:column;gap:4px;justify-content:center"><i style="height:6px;width:42%;margin-left:6%;background:#a855f7"></i><i style="height:6px;width:40%;margin-left:14%;background:#a855f7;opacity:.8"></i><i style="height:6px;width:46%;margin-left:22%;background:#a855f7;opacity:.6"></i><i style="height:6px;width:52%;margin-left:30%;background:var(--warning)"></i></div></div></div>
+      <div class="body"><span class="num">03b · NEW</span><h3>Animate mode · UI motion</h3><ul><li>Timeline with tracks, keyframes, scrubbing, playback</li><li>Triggers: load, scroll, hover, press, state</li><li>Curve editor, springs, stagger, presets</li><li>Generated plain CSS + JS, reduced-motion fallback</li></ul></div></a>
+    <a class="scard" href="onboarding.html">
+      <div class="top"><div class="wire" style="place-items:center"><div style="width:60%;display:flex;flex-direction:column;gap:6px"><i style="height:6px;width:50%;background:var(--accent)"></i><i style="height:26px"></i><i style="height:26px"></i></div></div></div>
+      <div class="body"><span class="num">01</span><h3>First run · connect a model</h3><ul><li>OpenAI-compatible (LiteLLM) or Azure OpenAI</li><li>Live connection test: auth, streaming, tools, vision</li><li>401 error state with fix hints</li></ul></div></a>
+    <a class="scard" href="home.html">
+      <div class="top"><div class="wire" style="grid-template-columns:18% 1fr"><div style="background:var(--surface-2)"></div><div style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px"><i style="height:8px;width:40%"></i><i style="height:30px;width:70%;border:1px solid var(--border)"></i></div></div></div>
+      <div class="body"><span class="num">02</span><h3>Home · new design</h3><ul><li>Brief composer with type, design system, skill, model</li><li>Example prompts, recent projects</li></ul></div></a>
+    <a class="scard" href="projects.html">
+      <div class="top"><div class="wire" style="grid-template-columns:repeat(3,1fr);gap:6px;padding:10px"><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
+      <div class="body"><span class="num">—</span><h3>Projects</h3><ul><li>Grid and list views, filters, sort, search</li><li>Rename, duplicate, reveal, move to Trash</li><li>Empty state</li></ul></div></a>
+    <a class="scard" href="history.html">
+      <div class="top"><div class="wire" style="grid-template-columns:30% 1fr 1fr;gap:6px;padding:8px"><div style="display:flex;flex-direction:column;gap:4px"><i style="height:12px"></i><i style="height:12px;background:var(--accent-soft)"></i><i style="height:12px"></i><i style="height:12px"></i></div><i style="background:var(--danger-soft)"></i><i style="background:var(--success-soft)"></i></div></div>
+      <div class="body"><span class="num">04</span><h3>History & compare</h3><ul><li>Timeline: agent, manual, comments, checkpoints</li><li>Side-by-side, overlay slider, code diff</li><li>Restore without losing anything</li></ul></div></a>
+    <a class="scard" href="design-systems.html">
+      <div class="top"><div class="wire" style="grid-template-columns:repeat(3,1fr);gap:6px;padding:10px"><i style="background:#f5efe4"></i><i style="background:#111"></i><i style="background:#f4f1ff"></i><i style="background:#ffde59"></i><i style="background:#e8ecff"></i><i style="background:#fbfaf7"></i></div></div>
+      <div class="body"><span class="num">—</span><h3>Design systems</h3><ul><li>Library of DESIGN.md + tokens.css folders</li><li>Detail: tokens, type, components, DESIGN.md</li><li>Import a folder or create one with the agent</li></ul></div></a>
+    <a class="scard" href="library.html">
+      <div class="top"><div class="wire" style="grid-template-columns:repeat(4,1fr);gap:6px;padding:10px"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
+      <div class="body"><span class="num">—</span><h3>Skills & templates</h3><ul><li>Skills, templates and craft guides</li><li>Detail drawer with SKILL.md preview</li><li>Choose which guides go into the agent prompt</li></ul></div></a>
+    <a class="scard" href="usage.html">
+      <div class="top"><div class="wire" style="grid-template-rows:auto 1fr;gap:6px;padding:10px"><div style="display:grid;grid-template-columns:repeat(4,1fr);gap:5px"><i style="height:16px"></i><i style="height:16px"></i><i style="height:16px"></i><i style="height:16px"></i></div><div style="display:flex;align-items:flex-end;gap:4px"><i style="width:8%;height:40%;background:var(--accent)"></i><i style="width:8%;height:65%;background:var(--accent)"></i><i style="width:8%;height:30%;background:var(--accent)"></i><i style="width:8%;height:80%;background:var(--accent)"></i><i style="width:8%;height:55%;background:var(--accent)"></i><i style="width:8%;height:70%;background:var(--accent)"></i><i style="width:8%;height:45%;background:var(--accent)"></i></div></div></div>
+      <div class="body"><span class="num">NEW</span><h3>Usage · tokens & cost</h3><ul><li>Per chat, per project and app-wide</li><li>By model, role, project; daily chart</li><li>Request log with routing reason, CSV export</li></ul></div></a>
+    <a class="scard" href="settings.html">
+      <div class="top"><div class="wire" style="grid-template-columns:24% 1fr;gap:8px;padding:8px"><div style="display:flex;flex-direction:column;gap:4px"><i style="height:10px;background:var(--accent-soft)"></i><i style="height:10px"></i><i style="height:10px"></i><i style="height:10px"></i></div><div style="display:flex;flex-direction:column;gap:6px"><i style="height:26px"></i><i style="height:26px"></i><i style="height:26px;background:var(--danger-soft)"></i></div></div></div>
+      <div class="body"><span class="num">—</span><h3>Settings · providers, models, roles</h3><ul><li>Providers with status, keys in the OS keychain</li><li>Model roles: which model does what (Design lead, Editor, Vision, Motion, Utility)</li><li>Prices, auto-compaction, usage-log retention</li></ul></div></a>
+  </div>
+
+  <h2 class="sec"><i data-lucide="compass" class="icon-sm"></i>Design principles</h2>
+  <div class="principles">
+    <div class="principle"><div class="ico"><i data-lucide="crosshair"></i></div><b>Point, don't describe</b><p class="small muted">Select the exact element, then edit it or comment on it. The agent gets the element's code, location and a screenshot instead of a vague description.</p></div>
+    <div class="principle"><div class="ico"><i data-lucide="file-code-2"></i></div><b>The files are the truth</b><p class="small muted">Every edit, manual or by the agent, changes only the right lines of the project's own HTML/CSS. Code view always matches the preview.</p></div>
+    <div class="principle"><div class="ico"><i data-lucide="history"></i></div><b>Nothing is lost</b><p class="small muted">Every change is a revision you can compare and restore. Deleting moves to Trash.</p></div>
+    <div class="principle"><div class="ico"><i data-lucide="eye"></i></div><b>Show the agent's work</b><p class="small muted">Tool calls, files touched and line counts appear in chat. Errors such as 401 or 429 say what happened and how to fix it.</p></div>
+    <div class="principle"><div class="ico"><i data-lucide="palette"></i></div><b>The design system leads</b><p class="small muted">Values snap to tokens. A value that isn't a token is flagged "raw".</p></div>
+    <div class="principle"><div class="ico"><i data-lucide="monitor"></i></div><b>Feels like a desktop app</b><p class="small muted">Native title bar, keyboard shortcuts for every tool, dense but calm panels, light and dark themes.</p></div>
+  </div>
+
+  <h2 class="sec"><i data-lucide="swatch-book" class="icon-sm"></i>UI tokens (assets/app.css)</h2>
+  <div class="tokens-row">
+    <span class="tk"><span class="swatch" style="background:var(--bg)"></span>--bg</span>
+    <span class="tk"><span class="swatch" style="background:var(--surface)"></span>--surface</span>
+    <span class="tk"><span class="swatch" style="background:var(--surface-2)"></span>--surface-2</span>
+    <span class="tk"><span class="swatch" style="background:var(--text)"></span>--text</span>
+    <span class="tk"><span class="swatch" style="background:var(--accent)"></span>--accent · selection</span>
+    <span class="tk"><span class="swatch" style="background:var(--comment)"></span>--comment · pins</span>
+    <span class="tk"><span class="swatch" style="background:var(--success)"></span>--success</span>
+    <span class="tk"><span class="swatch" style="background:var(--warning)"></span>--warning</span>
+    <span class="tk"><span class="swatch" style="background:var(--danger)"></span>--danger</span>
+  </div>
+  <p class="small muted" style="margin-top:10px">Fonts: the system UI font (SF Pro on macOS, Segoe UI on Windows) for the interface, Instrument Serif for display headings, SF Mono / JetBrains Mono for code. Icons: Lucide.</p>
+
+  <h2 class="sec"><i data-lucide="list-checks" class="icon-sm"></i>What to review</h2>
+  <div class="check-list card card-pad">
+    <label><input type="checkbox">Studio layout: chat 340px · canvas · inspector 300px. Right balance?</label>
+    <label><input type="checkbox">Selection toolbar under the element vs. a floating bar at the top</label>
+    <label><input type="checkbox">Comment flow: pin → note → "Send to agent" from the Comments tab</label>
+    <label><input type="checkbox">Should comments also be sendable one by one from the pin?</label>
+    <label><input type="checkbox">Style edits: write to a CSS class rule (default) or inline style?</label>
+    <label><input type="checkbox">Provider setup: two types enough? Fields right for your LiteLLM?</label>
+    <label><input type="checkbox">Visual direction: warm neutral + blue accent + serif display</label>
+    <label><input type="checkbox">Name: "Kiln" is a placeholder</label>
+    <label><input type="checkbox">Model roles: are these 5 roles the right split? Defaults OK?</label>
+    <label><input type="checkbox">Auto routing rules (≤ 5 elements → Editor) and the escalation prompt</label>
+    <label><input type="checkbox">Context meter placement (chat header) and compaction divider</label>
+    <label><input type="checkbox">Animate mode: timeline at the bottom, properties on the right?</label>
+  </div>
+
+  <h2 class="sec"><i data-lucide="library" class="icon-sm"></i>Reference screens (Mobbin)</h2>
+  <div class="refs">
+    <a href="https://mobbin.com/screens/b6847b07-4933-471b-9153-0f1838ada822" target="_blank" rel="noopener"><i data-lucide="external-link" class="icon-sm subtle"></i><span class="grow"><b>Lovable</b> · chat + preview<br><span class="what">Tool-call rows in chat, "Visual edits" entry point</span></span></a>
+    <a href="https://mobbin.com/screens/3c837e78-c061-4361-bea3-a791016d19dc" target="_blank" rel="noopener"><i data-lucide="external-link" class="icon-sm subtle"></i><span class="grow"><b>Base44</b> · element-level edit<br><span class="what">Tag label on the selection, inline "regenerate" popover</span></span></a>
+    <a href="https://mobbin.com/screens/3e6bd559-14f8-4af8-9a61-1e38088d660e" target="_blank" rel="noopener"><i data-lucide="external-link" class="icon-sm subtle"></i><span class="grow"><b>Base44</b> · comment on canvas<br><span class="what">Comment card with "Send to chat" and status</span></span></a>
+    <a href="https://mobbin.com/screens/d2dd3ef0-e465-40aa-a606-77fe6191edc2" target="_blank" rel="noopener"><i data-lucide="external-link" class="icon-sm subtle"></i><span class="grow"><b>MagicPath</b> · element as chat context<br><span class="what">Selected element shown as a chip in the composer</span></span></a>
+    <a href="https://mobbin.com/screens/60b61239-666a-4e53-9799-3191bc660904" target="_blank" rel="noopener"><i data-lucide="external-link" class="icon-sm subtle"></i><span class="grow"><b>MagicPath</b> · visual edit mode<br><span class="what">Mode banner with "Done", element tree, style panel</span></span></a>
+    <a href="https://mobbin.com/screens/c2cbaabb-c99b-4e13-a56a-f7ac59e6ba5e" target="_blank" rel="noopener"><i data-lucide="external-link" class="icon-sm subtle"></i><span class="grow"><b>Framer</b> · comments<br><span class="what">Bottom tool dock, comments side panel</span></span></a>
+    <a href="https://mobbin.com/screens/e6f9d7cf-8cb4-4451-9062-d96cca220434" target="_blank" rel="noopener"><i data-lucide="external-link" class="icon-sm subtle"></i><span class="grow"><b>Subframe</b> · properties panel<br><span class="what">Compact size, padding and fill controls</span></span></a>
+    <a href="https://mobbin.com/screens/6ee91718-b057-4e8e-a8b8-ac384fda7b3a" target="_blank" rel="noopener"><i data-lucide="external-link" class="icon-sm subtle"></i><span class="grow"><b>Perplexity</b> · home composer<br><span class="what">Centered composer with suggestion chips</span></span></a>
+  </div>
+</div>
+</body>
+</html>

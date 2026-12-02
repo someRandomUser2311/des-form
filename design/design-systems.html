@@ -1,0 +1,578 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kiln — Design systems</title>
+<link rel="stylesheet" href="assets/app.css">
+<script src="https://unpkg.com/lucide@0.469.0/dist/umd/lucide.min.js"></script>
+<script src="assets/app.js"></script>
+<style>
+  /* ---------- library ---------- */
+  .toolbar { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; }
+  .search { width: 260px; }
+  .ds-card { cursor: pointer; overflow: hidden; transition: border-color .12s, box-shadow .12s, transform .12s; }
+  .ds-card:hover { border-color: var(--border-strong); box-shadow: var(--shadow-md); transform: translateY(-1px); }
+  .ds-card.active-ds { outline: 2px solid var(--accent); outline-offset: -1px; }
+  .spec { height: 168px; padding: 14px; display: flex; flex-direction: column; gap: 10px; border-bottom: 1px solid var(--border); position: relative; }
+  .spec-top { display: flex; align-items: flex-start; justify-content: space-between; }
+  .spec-aa { font-size: 40px; line-height: 1; letter-spacing: -.02em; }
+  .spec-pal { display: flex; gap: 0; border-radius: 6px; overflow: hidden; box-shadow: 0 0 0 1px rgba(0,0,0,.08); }
+  .spec-pal span { width: 16px; height: 34px; }
+  .spec-bottom { margin-top: auto; display: flex; align-items: flex-end; gap: 10px; }
+  .spec-btn { font-size: 11px; font-weight: 600; padding: 7px 12px; white-space: nowrap; }
+  .spec-mini { flex: 1; padding: 8px 10px; font-size: 10px; line-height: 1.35; min-width: 0; }
+  .spec-mini b { display: block; font-size: 11px; margin-bottom: 2px; }
+  .ds-meta { padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 6px; }
+  .ds-meta .row { gap: 6px; }
+  .active-flag { position: absolute; top: 10px; right: 10px; }
+
+  /* ---------- detail ---------- */
+  .crumb { display: flex; align-items: center; gap: 6px; color: var(--text-3); font-size: 12.5px; }
+  .crumb a { color: var(--text-2); } .crumb a:hover { color: var(--text); }
+  .detail-head { display: flex; align-items: center; gap: 16px; padding: 14px 0 18px; }
+  .detail-logo { width: 56px; height: 56px; border-radius: 14px; display: grid; place-items: center; font-size: 26px; box-shadow: inset 0 0 0 1px rgba(0,0,0,.08); flex: none; }
+  .detail-tabs { padding: 0; margin-bottom: 20px; }
+  .section-title { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; }
+  .section-title h3 { font-size: 13px; }
+  .tok-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .tok { display: flex; align-items: center; gap: 10px; padding: 10px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); }
+  .tok .sw { width: 38px; height: 38px; border-radius: 8px; box-shadow: inset 0 0 0 1px rgba(0,0,0,.1); flex: none; }
+  .tok .mono { font-size: 11px; color: var(--text-3); }
+  .specimen-frame { border-radius: var(--r-lg); border: 1px solid var(--border); padding: 22px 24px; overflow: hidden; }
+  .type-row { display: grid; grid-template-columns: 130px 1fr; align-items: baseline; gap: 16px; padding: 8px 0; border-bottom: 1px dashed rgba(127,127,127,.25); }
+  .type-row:last-child { border-bottom: 0; }
+  .type-row .mono { font-size: 11px; opacity: .6; }
+  .scale-row { display: flex; align-items: flex-end; gap: 14px; flex-wrap: wrap; }
+  .space-bar { display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 11px; color: var(--text-3); }
+  .space-bar .bar { display: block; width: 20px; background: var(--accent-soft); border: 1px solid var(--accent); border-radius: 3px; }
+  .radius-box { width: 52px; height: 52px; background: var(--surface-2); border: 1px solid var(--border-strong); }
+  .comp-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; align-items: start; }
+  .md-view { max-width: 720px; font-size: 14px; line-height: 1.65; }
+  .md-view h1 { font-size: 26px; margin-bottom: 6px; }
+  .md-view h2 { font-size: 17px; margin: 26px 0 8px; padding-bottom: 6px; border-bottom: 1px solid var(--border); }
+  .md-view p { margin: 0 0 10px; color: var(--text-2); }
+  .md-view ul { margin: 0 0 10px; padding-left: 20px; color: var(--text-2); }
+  .md-view li { margin: 3px 0; }
+  .md-view code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; color: var(--text); }
+  .md-side { position: sticky; top: 0; display: flex; flex-direction: column; gap: 4px; }
+  .md-side a { color: var(--text-2); padding: 4px 8px; border-radius: 5px; font-size: 12.5px; }
+  .md-side a:hover { background: var(--surface-2); color: var(--text); }
+  .asset { display: flex; flex-direction: column; gap: 8px; }
+  .asset-box { aspect-ratio: 4/3; border-radius: var(--r-md); border: 1px solid var(--border); display: grid; place-items: center; overflow: hidden;
+    background-color: var(--surface); background-image: linear-gradient(45deg, var(--surface-2) 25%, transparent 25%, transparent 75%, var(--surface-2) 75%), linear-gradient(45deg, var(--surface-2) 25%, transparent 25%, transparent 75%, var(--surface-2) 75%);
+    background-size: 16px 16px; background-position: 0 0, 8px 8px; }
+
+  /* ---------- modals ---------- */
+  .drop { border: 1.5px dashed var(--border-strong); border-radius: var(--r-lg); padding: 22px; text-align: center; color: var(--text-2); background: var(--surface-2); display: flex; flex-direction: column; align-items: center; gap: 6px; cursor: pointer; }
+  .drop:hover { border-color: var(--accent); color: var(--text); }
+  .opt-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .opt { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--r-md); cursor: pointer; background: var(--surface); }
+  .opt:hover { border-color: var(--border-strong); }
+  .opt.on { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .check-row { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-bottom: 1px solid var(--border); }
+  .check-row:last-child { border-bottom: 0; }
+  .ok { color: var(--success); } .opt-miss { color: var(--warning); }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar" data-sidebar="design-systems"></aside>
+  <main class="main">
+    <div class="titlebar">
+      <div class="crumb" id="crumb"><span>Design systems</span></div>
+      <span class="spacer"></span>
+      <button class="btn ghost sm" data-tip="Open design-systems folder"><i data-lucide="folder-open"></i>~/Kiln/design-systems</button>
+    </div>
+    <div class="page">
+      <div class="page-inner">
+
+        <!-- ================= LIBRARY VIEW ================= -->
+        <section id="library-view">
+          <div class="page-head">
+            <div class="grow">
+              <h1>Design systems</h1>
+              <p class="muted">Every design reads the active system's <code>DESIGN.md</code> and tokens, so the agent stays on brand.</p>
+            </div>
+            <button class="btn" data-open="#import-ds"><i data-lucide="folder-input"></i>Import folder</button>
+            <button class="btn primary" data-open="#create-ds"><i data-lucide="sparkles"></i>Create with agent</button>
+          </div>
+
+          <div class="toolbar">
+            <div class="row" data-chips="single" id="filters">
+              <button class="chip sm on" data-f="all">All <span class="subtle">14</span></button>
+              <button class="chip sm" data-f="bundled">Bundled</button>
+              <button class="chip sm" data-f="mine">Mine</button>
+              <button class="chip sm" data-f="light">Light</button>
+              <button class="chip sm" data-f="dark">Dark</button>
+            </div>
+            <span class="spacer"></span>
+            <div class="input-group search">
+              <span class="addon"><i data-lucide="search" class="icon-sm"></i></span>
+              <input class="input" id="q" placeholder="Search design systems">
+            </div>
+            <select class="select" style="width:150px"><option>Sort: Recently used</option><option>Name</option><option>Date added</option></select>
+          </div>
+
+          <div class="grid c3" id="ds-grid"></div>
+          <div class="empty hidden" id="ds-empty">
+            <div class="empty-icon"><i data-lucide="search-x"></i></div>
+            <h3>No design systems match</h3>
+            <p class="small">Try another filter, or create one from a brief.</p>
+          </div>
+        </section>
+
+        <!-- ================= DETAIL VIEW ================= -->
+        <section id="detail-view" class="hidden">
+          <div class="detail-head">
+            <button class="btn ghost icon" id="back" data-tip="Back"><i data-lucide="arrow-left"></i></button>
+            <div class="detail-logo" id="d-logo">Aa</div>
+            <div class="grow">
+              <div class="row"><h1 id="d-name">Editorial</h1><span id="d-badges" class="row"></span></div>
+              <div class="row small muted" style="margin-top:4px">
+                <i data-lucide="folder" class="icon-sm"></i><span class="mono" id="d-path">~/Kiln/design-systems/editorial</span>
+                <span class="subtle">·</span><span id="d-updated">Updated 3 days ago</span>
+              </div>
+            </div>
+            <button class="btn" data-toast="Revealed in Finder"><i data-lucide="folder-search"></i>Reveal folder</button>
+            <button class="btn" data-open="#edit-ds"><i data-lucide="sparkles"></i>Edit with agent</button>
+            <a class="btn primary" href="home.html"><i data-lucide="plus"></i>Use for new design</a>
+          </div>
+
+          <div class="tabs detail-tabs" data-tabs="ds">
+            <button data-tab="overview" class="on"><i data-lucide="layout-dashboard"></i>Overview</button>
+            <button data-tab="md"><i data-lucide="file-text"></i>DESIGN.md</button>
+            <button data-tab="tokens"><i data-lucide="braces"></i>Tokens</button>
+            <button data-tab="assets"><i data-lucide="image"></i>Assets</button>
+            <button data-tab="used"><i data-lucide="layers"></i>Used by <span class="badge" id="d-usedcount">3</span></button>
+          </div>
+
+          <!-- Overview -->
+          <div data-panel="ds:overview" class="col" style="gap:28px">
+            <div>
+              <div class="section-title"><h3>Color</h3><span class="subtle small">Semantic tokens from tokens.css</span><span class="spacer"></span>
+                <button class="btn ghost sm" data-toast="Copied all tokens"><i data-lucide="copy"></i>Copy</button></div>
+              <div class="tok-grid" id="d-colors"></div>
+            </div>
+            <div>
+              <div class="section-title"><h3>Typography</h3><span class="subtle small" id="d-fonts"></span></div>
+              <div class="specimen-frame" id="d-type"></div>
+            </div>
+            <div class="grid c2">
+              <div>
+                <div class="section-title"><h3>Spacing</h3><span class="subtle small">4 px base</span></div>
+                <div class="card card-pad"><div class="scale-row" id="d-space"></div></div>
+              </div>
+              <div>
+                <div class="section-title"><h3>Radius</h3></div>
+                <div class="card card-pad"><div class="scale-row" id="d-radius"></div></div>
+              </div>
+            </div>
+            <div>
+              <div class="section-title"><h3>Components</h3><span class="subtle small">Rendered with this system's tokens</span></div>
+              <div class="specimen-frame" id="d-comps"></div>
+            </div>
+          </div>
+
+          <!-- DESIGN.md -->
+          <div data-panel="ds:md" class="hidden">
+            <div class="row" style="margin-bottom:14px">
+              <span class="badge success"><i data-lucide="check" class="icon-sm"></i>Valid contract</span>
+              <span class="subtle small">2,140 words · read by the agent on every run</span>
+              <span class="spacer"></span>
+              <button class="btn sm" data-toast="Opened DESIGN.md in your editor"><i data-lucide="file-code"></i>Open raw</button>
+              <button class="btn sm" data-open="#edit-ds"><i data-lucide="sparkles"></i>Revise with agent</button>
+            </div>
+            <div style="display:grid;grid-template-columns:180px 1fr;gap:32px">
+              <nav class="md-side small">
+                <span class="subtle xs" style="padding:4px 8px;font-weight:600">ON THIS PAGE</span>
+                <a href="#md-voice">Voice & intent</a><a href="#md-color">Color</a><a href="#md-type">Typography</a>
+                <a href="#md-layout">Layout</a><a href="#md-comp">Components</a><a href="#md-dodont">Do / Don't</a>
+              </nav>
+              <article class="md-view card card-pad" id="d-md" style="padding:28px 32px"></article>
+            </div>
+          </div>
+
+          <!-- Tokens -->
+          <div data-panel="ds:tokens" class="hidden">
+            <div class="row" style="margin-bottom:10px">
+              <span class="mono small muted">tokens.css</span><span class="subtle small">· 42 custom properties</span>
+              <span class="spacer"></span>
+              <div class="seg sm" data-seg><button class="on">CSS</button><button>JSON</button></div>
+              <button class="btn sm" data-toast="Copied tokens.css"><i data-lucide="copy"></i>Copy</button>
+            </div>
+            <div class="code" id="d-tokens" style="max-height:520px"></div>
+          </div>
+
+          <!-- Assets -->
+          <div data-panel="ds:assets" class="hidden">
+            <div class="row" style="margin-bottom:12px">
+              <span class="subtle small">Files in <span class="mono">assets/</span> — the agent can reference these by path.</span>
+              <span class="spacer"></span><button class="btn sm"><i data-lucide="upload"></i>Add files</button>
+            </div>
+            <div class="grid c4" id="d-assets"></div>
+          </div>
+
+          <!-- Used by -->
+          <div data-panel="ds:used" class="hidden">
+            <div class="card list" id="d-used"></div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </main>
+</div>
+
+<!-- ================= CREATE WITH AGENT ================= -->
+<div class="overlay" id="create-ds">
+  <div class="modal" style="width:min(620px,100%)">
+    <div class="modal-head">
+      <div class="avatar" style="border-radius:8px"><i data-lucide="sparkles" class="icon-sm"></i></div>
+      <div class="grow"><h2>Create a design system</h2><p class="small muted">The agent writes DESIGN.md, tokens.css and a component sample.</p></div>
+      <button class="btn ghost icon" data-close><i data-lucide="x"></i></button>
+    </div>
+    <div class="modal-body">
+      <div class="field">
+        <label class="label">Name</label>
+        <input class="input" value="Harbor Health">
+      </div>
+      <div class="field">
+        <label class="label">Brief</label>
+        <textarea class="textarea" rows="4">Calm, trustworthy healthcare brand. Soft teal primary, warm off-white backgrounds, generous spacing. Rounded but not playful. Must pass WCAG AA for all text.</textarea>
+        <span class="hint">Describe tone, colors, type and anything to avoid.</span>
+      </div>
+      <div class="field">
+        <label class="label">Start from</label>
+        <div class="opt-grid" id="src-opts">
+          <div class="opt on"><i data-lucide="pen-line"></i><b class="small">Brief only</b><span class="xs subtle">Agent proposes everything</span></div>
+          <div class="opt"><i data-lucide="link"></i><b class="small">Extract from URL</b><span class="xs subtle">Reads colors & type from a page</span></div>
+          <div class="opt"><i data-lucide="folder-code"></i><b class="small">Extract from folder</b><span class="xs subtle">Scan CSS in a local codebase</span></div>
+        </div>
+        <input class="input hidden" id="src-url" placeholder="https://your-site.example">
+      </div>
+      <div class="field">
+        <label class="label">Reference images <span class="subtle">(optional)</span></label>
+        <div class="drop"><i data-lucide="image-plus"></i><span class="small">Drop logos, screenshots or moodboards</span><span class="xs subtle">PNG, JPG, SVG · sent only if the model supports images</span></div>
+      </div>
+      <div class="grid c2" style="gap:12px">
+        <div class="field">
+          <label class="label">Base on existing system</label>
+          <select class="select"><option>None</option><option>Paper</option><option>Editorial</option><option>Corporate</option><option>Acme Brand</option></select>
+        </div>
+        <div class="field">
+          <label class="label">Model</label>
+          <select class="select"><option>Azure · gpt-4.1</option><option>LiteLLM · claude-sonnet</option><option>LiteLLM · qwen3-coder</option></select>
+        </div>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <span class="subtle small" style="margin-right:auto">Opens as a new project so you can review before saving.</span>
+      <button class="btn" data-close>Cancel</button>
+      <button class="btn primary" data-close data-toast="Agent is drafting Harbor Health…"><i data-lucide="sparkles"></i>Create</button>
+    </div>
+  </div>
+</div>
+
+<!-- ================= EDIT WITH AGENT ================= -->
+<div class="overlay" id="edit-ds">
+  <div class="modal">
+    <div class="modal-head">
+      <div class="grow"><h2>Edit with agent</h2><p class="small muted" id="edit-sub">Changes are written to DESIGN.md and tokens.css as a new revision.</p></div>
+      <button class="btn ghost icon" data-close><i data-lucide="x"></i></button>
+    </div>
+    <div class="modal-body">
+      <textarea class="textarea" rows="4" placeholder="e.g. Make the accent slightly warmer, add a 'danger' token, and tighten heading letter-spacing."></textarea>
+      <div class="row" data-chips="multi">
+        <button class="chip sm">Improve contrast</button><button class="chip sm">Add dark mode</button><button class="chip sm">Add components section</button>
+      </div>
+    </div>
+    <div class="modal-foot"><button class="btn" data-close>Cancel</button><button class="btn primary" data-close data-toast="Agent is revising the design system…">Send to agent</button></div>
+  </div>
+</div>
+
+<!-- ================= IMPORT FOLDER ================= -->
+<div class="overlay" id="import-ds">
+  <div class="modal">
+    <div class="modal-head">
+      <div class="grow"><h2>Import a design system</h2><p class="small muted">Any folder with a <code>DESIGN.md</code> works. Tokens and a manifest are optional.</p></div>
+      <button class="btn ghost icon" data-close><i data-lucide="x"></i></button>
+    </div>
+    <div class="modal-body">
+      <div class="drop" id="drop-folder"><i data-lucide="folder-down"></i><span class="small"><b>Drop a folder</b> or click to choose</span><span class="xs subtle">It is copied into ~/Kiln/design-systems</span></div>
+      <div id="import-result" class="hidden col" style="gap:10px">
+        <div class="row"><i data-lucide="folder"></i><b class="mono small">harbor-health/</b><span class="spacer"></span><span class="badge success">Ready to import</span></div>
+        <div class="card">
+          <div class="check-row"><i data-lucide="circle-check" class="ok"></i><span class="mono small grow">DESIGN.md</span><span class="xs subtle">Required · 1,820 words</span></div>
+          <div class="check-row"><i data-lucide="circle-check" class="ok"></i><span class="mono small grow">tokens.css</span><span class="xs subtle">38 custom properties</span></div>
+          <div class="check-row"><i data-lucide="circle-check" class="ok"></i><span class="mono small grow">assets/</span><span class="xs subtle">4 files</span></div>
+          <div class="check-row"><i data-lucide="circle-alert" class="opt-miss"></i><span class="mono small grow">manifest.json</span><span class="xs subtle">Missing · optional, we'll generate one</span></div>
+        </div>
+        <div class="field"><label class="label">Display name</label><input class="input" value="Harbor Health"></div>
+      </div>
+    </div>
+    <div class="modal-foot"><button class="btn" data-close>Cancel</button><button class="btn primary" id="import-btn" disabled data-close data-toast="Imported Harbor Health">Import</button></div>
+  </div>
+</div>
+
+<script>
+(function () {
+  const SYSTEMS = [
+    { id: "acme", name: "Acme Brand", desc: "Your company system — navy, amber accent, friendly sans.", kind: "mine", theme: "light", active: true,
+      c: { bg: "#ffffff", surface: "#f4f6fa", text: "#14213d", muted: "#5c6784", accent: "#fca311", accent2: "#14213d", border: "#dfe3ec" },
+      font: "-apple-system, 'Segoe UI', system-ui, sans-serif", display: "-apple-system, 'Segoe UI', system-ui, sans-serif", r: 10, btnText: "#14213d", used: 4 },
+    { id: "editorial", name: "Editorial", desc: "Magazine serif headlines, ink on warm paper, red rule accents.", kind: "bundled", theme: "light",
+      c: { bg: "#f5f1ea", surface: "#fffdf8", text: "#1a1714", muted: "#6f665c", accent: "#9f1d20", accent2: "#2b2622", border: "#ded6c8" },
+      font: "Georgia, 'Times New Roman', serif", display: "'Instrument Serif', 'New York', Georgia, serif", r: 2, btnText: "#ffffff", used: 3 },
+    { id: "paper", name: "Paper", desc: "Quiet, document-like. Off-white, burnt orange links.", kind: "bundled", theme: "light",
+      c: { bg: "#fbfaf7", surface: "#ffffff", text: "#1f1d1a", muted: "#77716a", accent: "#c2410c", accent2: "#e7e2d9", border: "#e7e2d9" },
+      font: "Charter, Georgia, serif", display: "Charter, Georgia, serif", r: 6, btnText: "#ffffff", used: 1 },
+    { id: "mono", name: "Mono", desc: "Strict black and white with monospace details.", kind: "bundled", theme: "light",
+      c: { bg: "#ffffff", surface: "#f5f5f5", text: "#111111", muted: "#6b6b6b", accent: "#111111", accent2: "#d4d4d4", border: "#e5e5e5" },
+      font: "ui-monospace, Menlo, monospace", display: "ui-monospace, Menlo, monospace", r: 0, btnText: "#ffffff", used: 0 },
+    { id: "bento", name: "Bento", desc: "Rounded tiles, soft grays and a violet highlight.", kind: "bundled", theme: "light",
+      c: { bg: "#f4f4f5", surface: "#ffffff", text: "#18181b", muted: "#71717a", accent: "#7c3aed", accent2: "#ddd6fe", border: "#e4e4e7" },
+      font: "-apple-system, system-ui, sans-serif", display: "-apple-system, system-ui, sans-serif", r: 16, btnText: "#ffffff", used: 2 },
+    { id: "glass", name: "Glass", desc: "Frosted panels over deep blue gradients.", kind: "bundled", theme: "dark",
+      c: { bg: "#0f172a", surface: "rgba(255,255,255,.08)", text: "#e2e8f0", muted: "#94a3b8", accent: "#38bdf8", accent2: "#1e3a8a", border: "rgba(255,255,255,.14)" },
+      font: "-apple-system, system-ui, sans-serif", display: "-apple-system, system-ui, sans-serif", r: 14, btnText: "#0f172a", grad: "linear-gradient(135deg,#0f172a,#1e3a8a)", used: 0 },
+    { id: "brutal", name: "Neo-brutal", desc: "Thick black borders, hard shadows, loud orange.", kind: "bundled", theme: "light",
+      c: { bg: "#fffbe6", surface: "#ffffff", text: "#000000", muted: "#3f3f3f", accent: "#ff5c00", accent2: "#ffd60a", border: "#000000" },
+      font: "'Arial Black', Arial, sans-serif", display: "'Arial Black', Arial, sans-serif", r: 0, btnText: "#000000", brutal: true, used: 1 },
+    { id: "clay", name: "Claymorphism", desc: "Puffy pastel surfaces with inner highlights.", kind: "bundled", theme: "light",
+      c: { bg: "#f0e9ff", surface: "#ffffff", text: "#3b2a5a", muted: "#7c6b98", accent: "#ff7aa2", accent2: "#b9a6ff", border: "#e2d8fb" },
+      font: "'Trebuchet MS', system-ui, sans-serif", display: "'Trebuchet MS', system-ui, sans-serif", r: 20, btnText: "#ffffff", used: 0 },
+    { id: "terminal", name: "Terminal", desc: "Phosphor green on black, everything monospace.", kind: "bundled", theme: "dark",
+      c: { bg: "#0b0f0b", surface: "#111811", text: "#8bf58b", muted: "#4d8a4d", accent: "#39ff14", accent2: "#1a2a1a", border: "#1f3a1f" },
+      font: "ui-monospace, Menlo, monospace", display: "ui-monospace, Menlo, monospace", r: 2, btnText: "#0b0f0b", used: 0 },
+    { id: "luxe", name: "Luxe", desc: "Black, champagne and gold with refined serifs.", kind: "bundled", theme: "dark",
+      c: { bg: "#111111", surface: "#1a1a1a", text: "#e8dcc2", muted: "#a39883", accent: "#c9a227", accent2: "#3a3326", border: "#2e2a22" },
+      font: "Didot, 'Bodoni 72', Georgia, serif", display: "Didot, 'Bodoni 72', Georgia, serif", r: 0, btnText: "#111111", used: 0 },
+    { id: "playful", name: "Playful", desc: "Warm cream, coral and chunky rounded type.", kind: "bundled", theme: "light",
+      c: { bg: "#fff7ed", surface: "#ffffff", text: "#1e293b", muted: "#64748b", accent: "#f43f5e", accent2: "#fde047", border: "#fde2c8" },
+      font: "'Avenir Next Rounded', 'Nunito', system-ui, sans-serif", display: "'Avenir Next Rounded', 'Nunito', system-ui, sans-serif", r: 14, btnText: "#ffffff", used: 0 },
+    { id: "corporate", name: "Corporate", desc: "Neutral slate and blue. Safe for enterprise apps.", kind: "bundled", theme: "light",
+      c: { bg: "#f8fafc", surface: "#ffffff", text: "#0f172a", muted: "#64748b", accent: "#2563eb", accent2: "#dbeafe", border: "#e2e8f0" },
+      font: "-apple-system, 'Segoe UI', system-ui, sans-serif", display: "-apple-system, 'Segoe UI', system-ui, sans-serif", r: 8, btnText: "#ffffff", used: 2 },
+    { id: "dashboard", name: "Dashboard", desc: "Dense dark UI for data, cyan signal color.", kind: "bundled", theme: "dark",
+      c: { bg: "#0b1220", surface: "#111a2e", text: "#e5e7eb", muted: "#8b95a8", accent: "#22d3ee", accent2: "#1e293b", border: "#1f2a40" },
+      font: "-apple-system, system-ui, sans-serif", display: "-apple-system, system-ui, sans-serif", r: 8, btnText: "#0b1220", used: 1 },
+    { id: "studio", name: "Studio Notes", desc: "Draft from last week — forest green, rounded sans.", kind: "mine", theme: "light",
+      c: { bg: "#f6f8f5", surface: "#ffffff", text: "#1c2a22", muted: "#5d6e63", accent: "#2f6b4f", accent2: "#cfe3d6", border: "#dbe5dd" },
+      font: "-apple-system, system-ui, sans-serif", display: "-apple-system, system-ui, sans-serif", r: 12, btnText: "#ffffff", used: 0, draft: true },
+  ];
+
+  const $ = s => document.querySelector(s);
+  const esc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;");
+
+  /* ---------- library grid ---------- */
+  function card(s) {
+    const c = s.c, bg = s.grad || c.bg;
+    const border = s.brutal ? `2px solid ${c.border}` : `1px solid ${c.border}`;
+    const shadow = s.brutal ? `3px 3px 0 ${c.border}` : "none";
+    return `
+    <article class="card ds-card ${s.active ? "active-ds" : ""}" data-id="${s.id}" tabindex="0">
+      <div class="spec" style="background:${bg};color:${c.text}">
+        <div class="spec-top">
+          <div class="spec-aa" style="font-family:${s.display}">Aa</div>
+          <div class="spec-pal">${[c.bg, c.surface, c.text, c.accent, c.accent2].map(x => `<span style="background:${x}"></span>`).join("")}</div>
+        </div>
+        <div class="spec-bottom">
+          <div class="spec-btn" style="background:${c.accent};color:${s.btnText};border-radius:${s.r}px;font-family:${s.font};border:${s.brutal ? border : "0"};box-shadow:${shadow}">Get started</div>
+          <div class="spec-mini" style="background:${c.surface};border:${border};border-radius:${Math.min(s.r, 12)}px;font-family:${s.font};box-shadow:${shadow}">
+            <b>Weekly report</b><span style="color:${c.muted}">Revenue up 12% vs last week</span>
+          </div>
+        </div>
+      </div>
+      <div class="ds-meta">
+        <div class="row"><h3 class="grow truncate">${s.name}</h3>
+          ${s.active ? '<span class="badge accent"><i data-lucide="check" class="icon-sm"></i>Default</span>' : ""}
+          <button class="btn ghost icon sm" data-tip="More" onclick="event.stopPropagation()"><i data-lucide="more-horizontal"></i></button></div>
+        <p class="small muted truncate">${s.desc}</p>
+        <div class="row">
+          ${s.kind === "mine" ? '<span class="badge accent">Mine</span>' : '<span class="badge">Bundled</span>'}
+          ${s.draft ? '<span class="badge warning">Draft</span>' : '<span class="badge success"><i data-lucide="braces" class="icon-sm"></i>tokens.css</span>'}
+          <span class="badge">${s.theme === "dark" ? "Dark" : "Light"}</span>
+          <span class="spacer"></span><span class="xs subtle">${s.used ? s.used + " projects" : "Unused"}</span>
+        </div>
+      </div>
+    </article>`;
+  }
+
+  let filter = "all";
+  function renderGrid() {
+    const q = $("#q").value.trim().toLowerCase();
+    const list = SYSTEMS.filter(s =>
+      (filter === "all" || s.kind === filter || s.theme === filter) &&
+      (!q || (s.name + " " + s.desc).toLowerCase().includes(q)));
+    $("#ds-grid").innerHTML = list.map(card).join("");
+    $("#ds-empty").classList.toggle("hidden", list.length > 0);
+    $("#ds-grid").querySelectorAll(".ds-card").forEach(el => {
+      el.addEventListener("click", () => openDetail(el.dataset.id));
+      el.addEventListener("keydown", e => { if (e.key === "Enter") openDetail(el.dataset.id); });
+    });
+    Kiln.icons();
+  }
+  $("#filters").querySelectorAll(".chip").forEach(ch => ch.addEventListener("click", () => { filter = ch.dataset.f; renderGrid(); }));
+  $("#q").addEventListener("input", renderGrid);
+
+  /* ---------- detail ---------- */
+  function openDetail(id) {
+    const s = SYSTEMS.find(x => x.id === id), c = s.c;
+    const slug = s.name.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+    $("#library-view").classList.add("hidden");
+    $("#detail-view").classList.remove("hidden");
+    $("#crumb").innerHTML = `<a href="#" id="crumb-back">Design systems</a><i data-lucide="chevron-right" class="icon-sm"></i><span style="color:var(--text)">${s.name}</span>`;
+    $("#crumb-back").onclick = e => { e.preventDefault(); closeDetail(); };
+    $("#d-name").textContent = s.name;
+    $("#d-path").textContent = `~/Kiln/design-systems/${slug}`;
+    $("#d-updated").textContent = s.kind === "mine" ? "Edited yesterday by agent" : "Bundled · v1.4";
+    $("#d-badges").innerHTML = (s.active ? '<span class="badge accent">Default</span>' : "") +
+      (s.kind === "mine" ? '<span class="badge accent">Mine</span>' : '<span class="badge">Bundled</span>');
+    const logo = $("#d-logo");
+    logo.style.background = s.grad || c.bg; logo.style.color = c.accent; logo.style.fontFamily = s.display;
+
+    const tokens = [
+      ["--color-bg", c.bg, "Page background"], ["--color-surface", c.surface, "Cards, panels"],
+      ["--color-text", c.text, "Body and headings"], ["--color-muted", c.muted, "Secondary text"],
+      ["--color-accent", c.accent, "Primary actions, links"], ["--color-accent-2", c.accent2, "Highlights, tags"],
+      ["--color-border", c.border, "Dividers, outlines"], ["--color-success", "#1f9d57", "Positive states"], ["--color-danger", "#d6453d", "Errors, destructive"],
+    ];
+    $("#d-colors").innerHTML = tokens.map(t => `
+      <div class="tok"><div class="sw" style="background:${t[1]}"></div>
+        <div class="grow"><div class="small" style="font-weight:560">${t[2]}</div>
+        <div class="mono truncate">${t[0]}</div><div class="mono">${t[1]}</div></div></div>`).join("");
+
+    $("#d-fonts").textContent = `Display: ${s.display.split(",")[0].replace(/'/g, "")} · Body: ${s.font.split(",")[0].replace(/'/g, "")}`;
+    const tf = $("#d-type");
+    tf.style.background = s.grad || c.bg; tf.style.color = c.text;
+    const scale = [["Display", 48, 1.05, s.display, "The quiet power of print"], ["Heading 1", 32, 1.15, s.display, "Stories worth slowing down for"],
+      ["Heading 2", 22, 1.25, s.display, "This week in design"], ["Body", 16, 1.6, s.font, "Good type sets the pace of reading. It should disappear until you need it."],
+      ["Caption", 12.5, 1.4, s.font, "Photography by the editorial team · 4 min read"]];
+    tf.innerHTML = scale.map(r => `<div class="type-row"><div><div class="small" style="font-weight:600">${r[0]}</div><div class="mono">${r[1]}px / ${r[2]}</div></div>
+      <div style="font-family:${r[3]};font-size:${r[1]}px;line-height:${r[2]};${r[0] === "Caption" ? "color:" + c.muted : ""}">${r[4]}</div></div>`).join("");
+
+    $("#d-space").innerHTML = [4, 8, 12, 16, 24, 32, 48, 64].map((v, i) =>
+      `<div class="space-bar"><span class="bar" style="height:${v}px"></span>${v}<span class="mono xs">sp-${i + 1}</span></div>`).join("");
+    $("#d-radius").innerHTML = [["none", 0], ["sm", Math.max(2, s.r / 2)], ["md", s.r], ["lg", s.r * 2], ["full", 999]].map(r =>
+      `<div class="space-bar"><div class="radius-box" style="border-radius:${Math.min(r[1], 26)}px"></div>${r[0]}<span class="mono xs">${r[1] === 999 ? "999" : r[1]}px</span></div>`).join("");
+
+    const bd = s.brutal ? `2px solid ${c.border}` : `1px solid ${c.border}`, sh = s.brutal ? `4px 4px 0 ${c.border}` : "0 1px 2px rgba(0,0,0,.06)";
+    const cf = $("#d-comps");
+    cf.style.background = s.grad || c.bg; cf.style.color = c.text; cf.style.fontFamily = s.font;
+    cf.innerHTML = `<div class="comp-grid">
+      <div class="col" style="gap:16px">
+        <div class="row" style="gap:10px;flex-wrap:wrap">
+          <span style="background:${c.accent};color:${s.btnText};padding:10px 18px;border-radius:${s.r}px;font-weight:600;border:${s.brutal ? bd : "0"};box-shadow:${s.brutal ? sh : "none"}">Primary action</span>
+          <span style="background:transparent;color:${c.text};padding:9px 17px;border-radius:${s.r}px;font-weight:600;border:${bd}">Secondary</span>
+          <span style="color:${c.accent};font-weight:600;text-decoration:underline;text-underline-offset:3px">Text link</span>
+        </div>
+        <div class="col" style="gap:6px">
+          <span style="font-size:13px;font-weight:600">Email address</span>
+          <span style="display:block;background:${c.surface};border:${bd};border-radius:${Math.min(s.r, 10)}px;padding:10px 12px;color:${c.muted};font-size:14px">you@company.com</span>
+          <span style="font-size:12px;color:${c.muted}">We'll never share it.</span>
+        </div>
+        <div class="row" style="gap:8px">
+          <span style="background:${c.accent2};color:${c.text};padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600">New</span>
+          <span style="background:${c.surface};border:${bd};color:${c.muted};padding:3px 10px;border-radius:999px;font-size:12px">Draft</span>
+          <span style="background:#1f9d57;color:#fff;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600">Live</span>
+        </div>
+      </div>
+      <div style="background:${c.surface};border:${bd};border-radius:${s.r}px;padding:18px;box-shadow:${sh}">
+        <div style="height:96px;border-radius:${Math.min(s.r, 10)}px;background:linear-gradient(135deg,${c.accent2},${c.accent});margin-bottom:14px"></div>
+        <div style="font-family:${s.display};font-size:20px;line-height:1.2;margin-bottom:6px">Field guide to slow mornings</div>
+        <div style="color:${c.muted};font-size:13.5px;line-height:1.5;margin-bottom:14px">Seven small rituals that make the first hour of the day feel unhurried.</div>
+        <span style="color:${c.accent};font-weight:600;font-size:13.5px">Read the story →</span>
+      </div></div>`;
+
+    $("#d-md").innerHTML = `
+      <h1 style="font-family:${s.display}">${s.name} — design contract</h1>
+      <p class="small subtle">This file is the source of truth. The agent must follow it on every render.</p>
+      <h2 id="md-voice">Voice & intent</h2>
+      <p>${s.desc} Layouts should feel considered and calm; every element earns its place. Prefer fewer, larger moves over many small decorations.</p>
+      <h2 id="md-color">Color</h2>
+      <ul><li>Backgrounds use <code>--color-bg</code>; raised content sits on <code>--color-surface</code>.</li>
+        <li><code>--color-accent</code> (${c.accent}) is reserved for one primary action per view and for links.</li>
+        <li>Never place body text on the accent color. Body text must reach 4.5:1 contrast.</li></ul>
+      <h2 id="md-type">Typography</h2>
+      <ul><li>Headlines: ${s.display.split(",")[0].replace(/'/g, "")}, tight leading (1.05–1.2), sentence case.</li>
+        <li>Body: ${s.font.split(",")[0].replace(/'/g, "")}, 16px / 1.6, max 68 characters per line.</li>
+        <li>Use at most three sizes on a single screen.</li></ul>
+      <h2 id="md-layout">Layout</h2>
+      <p>12-column grid, 24px gutters, 1200px max width. Spacing comes only from the <code>--sp-*</code> scale. Corner radius is <code>${s.r}px</code> for cards and controls.</p>
+      <h2 id="md-comp">Components</h2>
+      <ul><li><b>Button</b> — primary (accent fill), secondary (outline), text link. 44px minimum touch target.</li>
+        <li><b>Card</b> — surface fill, 1px border, optional media on top.</li>
+        <li><b>Badge</b> — pill, accent-2 fill for "new", neutral outline otherwise.</li></ul>
+      <h2 id="md-dodont">Do / Don't</h2>
+      <ul><li>Do use real, specific copy — never lorem ipsum.</li><li>Don't use gradients on text, emoji as icons, or more than one accent color.</li>
+        <li>Don't center long paragraphs.</li></ul>`;
+
+    const line = (k, v, cm) => `  <span class="tok-attr">${k}</span>: <span class="tok-str">${esc(v)}</span>;${cm ? ` <span class="tok-com">/* ${cm} */</span>` : ""}`;
+    $("#d-tokens").innerHTML = [
+      `<span class="tok-com">/* ${s.name} — tokens.css · generated ${s.kind === "mine" ? "by agent" : "v1.4"} */</span>`,
+      `<span class="tok-tag">:root</span> {`,
+      `  <span class="tok-com">/* color */</span>`,
+      ...tokens.map(t => line(t[0], t[1], t[2].toLowerCase())),
+      ``, `  <span class="tok-com">/* type */</span>`,
+      line("--font-display", s.display), line("--font-body", s.font),
+      line("--text-display", "48px"), line("--text-h1", "32px"), line("--text-h2", "22px"), line("--text-body", "16px"), line("--text-caption", "12.5px"),
+      line("--leading-tight", "1.1"), line("--leading-body", "1.6"),
+      ``, `  <span class="tok-com">/* space & shape */</span>`,
+      ...[4, 8, 12, 16, 24, 32, 48, 64].map((v, i) => line(`--sp-${i + 1}`, v + "px")),
+      line("--radius-sm", Math.max(2, s.r / 2) + "px"), line("--radius-md", s.r + "px"), line("--radius-lg", s.r * 2 + "px"),
+      line("--shadow-card", s.brutal ? "4px 4px 0 #000" : "0 1px 2px rgba(0,0,0,.06)"),
+      `}`].join("\n");
+
+    const assets = [["logo-primary.svg", "SVG · 4 KB", "wordmark"], ["logo-mark.svg", "SVG · 2 KB", "mark"], ["hero-texture.jpg", "JPG · 220 KB", "texture"],
+      ["og-image.png", "PNG · 96 KB", "og"], ["icon-set/", "24 icons", "icons"], ["favicon.png", "PNG · 3 KB", "fav"]];
+    $("#d-assets").innerHTML = assets.map(a => {
+      let inner = "";
+      if (a[2] === "wordmark") inner = `<span style="font-family:${s.display};font-size:26px;color:${c.text};background:${c.bg};padding:6px 12px;border-radius:6px">${s.name}</span>`;
+      else if (a[2] === "mark" || a[2] === "fav") inner = `<span style="width:${a[2] === "fav" ? 32 : 52}px;height:${a[2] === "fav" ? 32 : 52}px;border-radius:12px;background:${c.accent};color:${s.btnText};display:grid;place-items:center;font:700 ${a[2] === "fav" ? 15 : 24}px ${s.display}">${s.name[0]}</span>`;
+      else if (a[2] === "texture") inner = `<span style="position:absolute;inset:0;background:radial-gradient(circle at 30% 30%,${c.accent2},transparent 60%),linear-gradient(135deg,${c.bg},${c.accent})"></span>`;
+      else if (a[2] === "og") inner = `<span style="position:absolute;inset:12%;border-radius:8px;background:${c.bg};border:1px solid ${c.border};display:grid;place-items:center;font:20px ${s.display};color:${c.text}">${s.name}</span>`;
+      else inner = `<span class="row" style="gap:10px;color:${c.text}">${["star", "heart", "bell", "search"].map(i => `<i data-lucide="${i}"></i>`).join("")}</span>`;
+      return `<div class="asset"><div class="asset-box" style="position:relative">${inner}</div>
+        <div><div class="mono small truncate">${a[0]}</div><div class="xs subtle">${a[1]}</div></div></div>`;
+    }).join("");
+
+    const projects = [["Fieldnote landing page", "Landing page", "Edited 2 hours ago", "#d9c7a7"], ["Onboarding flow v2", "Prototype", "Edited yesterday", "#bbf7d0"],
+      ["Spring campaign email", "Email", "Edited 5 days ago", "#fde68a"], ["Investor one-pager", "Landing page", "Edited 2 weeks ago", "#c7d2fe"]].slice(0, Math.max(1, s.used || 0));
+    $("#d-usedcount").textContent = s.used || 0;
+    $("#d-used").innerHTML = s.used ? projects.map(p => `
+      <a class="list-row hover" href="studio.html" style="color:var(--text)"><span class="swatch" style="width:36px;height:26px;background:${p[3]}"></span>
+        <div class="grow"><div style="font-weight:560">${p[0]}</div><div class="xs subtle">${p[1]} · ${p[2]}</div></div>
+        <i data-lucide="chevron-right" class="subtle"></i></a>`).join("")
+      : `<div class="empty"><div class="empty-icon"><i data-lucide="layers"></i></div><h3>Not used yet</h3><p class="small">Start a design with ${s.name} and it will show up here.</p><a class="btn primary" href="home.html">Use for new design</a></div>`;
+
+    $("#edit-sub").textContent = `Changes to ${s.name} are written to DESIGN.md and tokens.css as a new revision.`;
+    document.querySelector('[data-tabs="ds"] [data-tab="overview"]').click();
+    document.querySelector(".page").scrollTop = 0;
+    Kiln.icons();
+  }
+  function closeDetail() {
+    $("#detail-view").classList.add("hidden");
+    $("#library-view").classList.remove("hidden");
+    $("#crumb").innerHTML = "<span>Design systems</span>";
+  }
+  $("#back").addEventListener("click", closeDetail);
+
+  /* ---------- modals ---------- */
+  document.querySelectorAll("#src-opts .opt").forEach((o, i) => o.addEventListener("click", () => {
+    document.querySelectorAll("#src-opts .opt").forEach(x => x.classList.toggle("on", x === o));
+    const url = $("#src-url");
+    url.classList.toggle("hidden", i === 0);
+    url.placeholder = i === 1 ? "https://your-site.example" : "~/code/marketing-site";
+  }));
+  $("#drop-folder").addEventListener("click", () => {
+    $("#drop-folder").classList.add("hidden");
+    $("#import-result").classList.remove("hidden");
+    $("#import-btn").disabled = false;
+  });
+
+  renderGrid();
+  if (location.hash === "#detail") openDetail("editorial");
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,563 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kiln — Settings</title>
+<link rel="stylesheet" href="assets/app.css">
+<script src="https://unpkg.com/lucide@0.469.0/dist/umd/lucide.min.js"></script>
+<script src="assets/app.js"></script>
+<style>
+  .settings { flex: 1; min-height: 0; display: grid; grid-template-columns: 208px 1fr; }
+  .snav { padding: 4px 10px 24px; display: flex; flex-direction: column; gap: 1px; border-right: 1px solid var(--border); overflow: auto; }
+  .snav button { display: flex; align-items: center; gap: 9px; padding: 7px 9px; border: 0; border-radius: var(--r-sm); background: none; color: var(--text-2); cursor: pointer; text-align: left; font-weight: 520; }
+  .snav button:hover { background: var(--surface-2); color: var(--text); }
+  .snav button.on { background: var(--surface-2); color: var(--text); font-weight: 600; }
+  .snav .grp { padding: 14px 9px 5px; font-size: 11px; font-weight: 600; color: var(--text-3); text-transform: uppercase; letter-spacing: .04em; }
+  .spanel { overflow: auto; }
+  .spanel-inner { max-width: 860px; padding: 8px 36px 64px; display: flex; flex-direction: column; gap: 22px; }
+  .sec-head { display: flex; align-items: flex-end; gap: 12px; }
+  .sec-head p { margin-top: 4px; }
+  .set-row { display: flex; align-items: center; gap: 16px; padding: 14px 16px; border-bottom: 1px solid var(--border); }
+  .set-row:last-child { border-bottom: 0; }
+  .set-row .lbl { flex: 1; min-width: 0; }
+  .set-row .lbl b { display: block; font-weight: 560; }
+  .set-row .lbl span { font-size: 12px; color: var(--text-3); }
+  .set-row .ctl { flex: none; display: flex; align-items: center; gap: 8px; }
+  .num-input { width: 96px; text-align: right; }
+  .prov { display: flex; flex-direction: column; }
+  .prov-top { display: flex; align-items: flex-start; gap: 12px; padding: 14px 16px; }
+  .prov-ic { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; background: var(--surface-2); flex: none; }
+  .prov-meta { display: flex; gap: 18px; flex-wrap: wrap; padding: 10px 16px; border-top: 1px solid var(--border); background: var(--surface-2); border-radius: 0 0 var(--r-lg) var(--r-lg); font-size: 12px; color: var(--text-2); }
+  .prov-meta span { display: inline-flex; align-items: center; gap: 5px; }
+  .prov.err { border-color: color-mix(in srgb, var(--danger) 40%, var(--border)); }
+  .menu-wrap { position: relative; }
+  .menu-wrap .menu { position: absolute; right: 0; top: 34px; z-index: 30; }
+  .caps { display: flex; gap: 4px; flex-wrap: wrap; }
+  .cap-off { opacity: .55; text-decoration: line-through; }
+  .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .form-grid .full { grid-column: 1 / -1; }
+  .hdr-row { display: grid; grid-template-columns: 1fr 1.4fr 30px; gap: 8px; }
+  .tchk { display: flex; flex-wrap: wrap; gap: 6px; }
+  .spin { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--border-strong); border-top-color: var(--accent); animation: spin .7s linear infinite; display: inline-block; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .range { width: 160px; accent-color: var(--accent); }
+  .accent-sw { width: 26px; height: 26px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; box-shadow: inset 0 0 0 1px rgba(0,0,0,.12); }
+  .accent-sw.on { border-color: var(--text); }
+  .path { font-family: var(--font-mono); font-size: 12px; padding: 5px 8px; background: var(--surface-2); border-radius: 6px; color: var(--text-2); }
+  .role-card { display: grid; grid-template-columns: 34px 1fr 300px; gap: 14px; align-items: start; padding: 16px; border-bottom: 1px solid var(--border); }
+  .role-card:last-child { border-bottom: 0; }
+  .role-ic { width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); }
+  .role-check { display: flex; align-items: flex-start; gap: 6px; font-size: 12px; margin-top: 6px; }
+  .role-check.ok { color: var(--success); } .role-check.warn { color: var(--warning); }
+  .price-in { width: 64px; text-align: right; }
+  .usage-bar { height: 8px; border-radius: 99px; background: var(--surface-2); overflow: hidden; display: flex; }
+  .usage-bar span { display: block; height: 100%; }
+  @media (max-width: 900px) { .settings { grid-template-columns: 1fr; } .snav { flex-direction: row; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--border); padding: 4px 10px; } .snav .grp { display: none; } .spanel-inner { padding: 8px 16px 48px; } .form-grid { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar" data-sidebar="settings"></aside>
+  <div class="main">
+    <div class="titlebar"><h3>Settings</h3><span class="spacer"></span><span class="xs subtle">Changes save automatically</span></div>
+
+    <div class="settings">
+      <nav class="snav" data-tabs="set">
+        <div class="grp">Models</div>
+        <button data-tab="providers" class="on"><i data-lucide="plug"></i>Providers</button>
+        <button data-tab="models"><i data-lucide="cpu"></i>Models</button>
+        <button data-tab="roles"><i data-lucide="route"></i>Model roles</button>
+        <button data-tab="agent"><i data-lucide="bot"></i>Agent</button>
+        <div class="grp">App</div>
+        <button data-tab="editor"><i data-lucide="mouse-pointer-2"></i>Editor &amp; preview</button>
+        <button data-tab="privacy"><i data-lucide="shield"></i>Privacy &amp; network</button>
+        <button data-tab="appearance"><i data-lucide="sun-moon"></i>Appearance</button>
+        <button data-tab="storage"><i data-lucide="hard-drive"></i>Storage</button>
+        <button data-tab="about"><i data-lucide="info"></i>About &amp; updates</button>
+      </nav>
+
+      <!-- ============ PROVIDERS ============ -->
+      <div class="spanel" data-panel="set:providers">
+        <div class="spanel-inner">
+          <div class="sec-head">
+            <div class="grow"><h1>Providers</h1><p class="muted">OpenAI-compatible endpoints (LiteLLM, vLLM, Ollama…) and Azure OpenAI. All calls use Chat Completions.</p></div>
+            <button class="btn primary" data-open="#addProv"><i data-lucide="plus"></i>Add provider</button>
+          </div>
+
+          <div class="col" style="gap:12px" id="provList">
+            <div class="card prov">
+              <div class="prov-top">
+                <div class="prov-ic"><i data-lucide="server"></i></div>
+                <div class="grow">
+                  <div class="row"><h3>Local LiteLLM</h3><span class="badge">OpenAI-compatible</span><span class="badge success"><span class="dot success"></span>Connected</span></div>
+                  <div class="mono small muted truncate" style="margin-top:3px">http://localhost:4000/v1</div>
+                  <div class="xs subtle row" style="gap:5px;margin-top:6px"><i data-lucide="key-round" class="icon-sm"></i>Key stored in macOS Keychain · ••••3f9a · <a href="#" data-toast="Paste a new key to replace ••••3f9a">Replace</a></div>
+                </div>
+                <button class="btn sm" data-test><i data-lucide="activity"></i>Test</button>
+                <div class="menu-wrap"><button class="btn ghost icon sm" data-menu><i data-lucide="ellipsis"></i></button>
+                  <div class="menu hidden"><button data-test><i data-lucide="activity"></i>Test connection</button><button data-open="#addProv"><i data-lucide="pencil"></i>Edit</button><button data-toast="Duplicated as “Local LiteLLM copy”"><i data-lucide="copy"></i>Duplicate</button><div class="sep"></div><button data-open="#rmProv" style="color:var(--danger)"><i data-lucide="trash-2"></i>Remove</button></div></div>
+              </div>
+              <div class="prov-meta"><span><i data-lucide="cpu" class="icon-sm"></i>7 models</span><span><i data-lucide="clock" class="icon-sm"></i>Tested 4 min ago · 84 ms</span><span><i data-lucide="list" class="icon-sm"></i>1 extra header</span><span data-result></span></div>
+            </div>
+
+            <div class="card prov">
+              <div class="prov-top">
+                <div class="prov-ic"><i data-lucide="cloud"></i></div>
+                <div class="grow">
+                  <div class="row"><h3>Azure — prod (eastus2)</h3><span class="badge">Azure OpenAI</span><span class="badge success"><span class="dot success"></span>Connected</span><span class="badge accent">Editor · Vision</span></div>
+                  <div class="mono small muted truncate" style="margin-top:3px">https://acme-design.openai.azure.com · api-version 2024-10-21</div>
+                  <div class="xs subtle row" style="gap:5px;margin-top:6px"><i data-lucide="key-round" class="icon-sm"></i>Key stored in macOS Keychain · ••••9a21 · <a href="#" data-toast="Paste a new key to replace ••••9a21">Replace</a></div>
+                </div>
+                <button class="btn sm" data-test><i data-lucide="activity"></i>Test</button>
+                <div class="menu-wrap"><button class="btn ghost icon sm" data-menu><i data-lucide="ellipsis"></i></button>
+                  <div class="menu hidden"><button data-test><i data-lucide="activity"></i>Test connection</button><button data-open="#addProv"><i data-lucide="pencil"></i>Edit</button><button data-toast="Duplicated as “Azure — prod copy”"><i data-lucide="copy"></i>Duplicate</button><div class="sep"></div><button data-open="#rmProv" style="color:var(--danger)"><i data-lucide="trash-2"></i>Remove</button></div></div>
+              </div>
+              <div class="prov-meta"><span><i data-lucide="boxes" class="icon-sm"></i>3 deployments: gpt-4.1, gpt-4.1-mini, gpt-4o</span><span><i data-lucide="clock" class="icon-sm"></i>Tested today 09:12 · 210 ms</span><span data-result></span></div>
+            </div>
+
+            <div class="card prov err">
+              <div class="prov-top">
+                <div class="prov-ic" style="color:var(--danger);background:var(--danger-soft)"><i data-lucide="cloud-off"></i></div>
+                <div class="grow">
+                  <div class="row"><h3>Azure — sandbox</h3><span class="badge">Azure OpenAI</span><span class="badge danger"><span class="dot danger"></span>Auth failed</span></div>
+                  <div class="mono small muted truncate" style="margin-top:3px">https://acme-sandbox.openai.azure.com · /openai/v1</div>
+                  <div class="callout danger" style="margin-top:10px;padding:9px 12px">
+                    <i data-lucide="octagon-alert" style="color:var(--danger)"></i>
+                    <div class="small"><b>401 Unauthorized</b> <span class="muted">· The key was rejected, probably rotated. Projects using this provider fall back to the default model.</span></div>
+                  </div>
+                </div>
+                <button class="btn sm primary" data-open="#addProv"><i data-lucide="wrench"></i>Fix</button>
+                <div class="menu-wrap"><button class="btn ghost icon sm" data-menu><i data-lucide="ellipsis"></i></button>
+                  <div class="menu hidden"><button data-test><i data-lucide="activity"></i>Test connection</button><button data-open="#addProv"><i data-lucide="pencil"></i>Edit</button><button data-toast="Duplicated as “Azure — sandbox copy”"><i data-lucide="copy"></i>Duplicate</button><div class="sep"></div><button data-open="#rmProv" style="color:var(--danger)"><i data-lucide="trash-2"></i>Remove</button></div></div>
+              </div>
+              <div class="prov-meta"><span><i data-lucide="boxes" class="icon-sm"></i>1 deployment: gpt-4o-mini</span><span><i data-lucide="clock" class="icon-sm"></i>Failed yesterday 18:40</span></div>
+            </div>
+          </div>
+
+          <div class="callout">
+            <i data-lucide="lock" class="muted"></i>
+            <div class="small muted">API keys live only in the macOS Keychain (Windows Credential Manager on Windows). They are never written to project files, the database, exports or logs, and are never sent back to the interface after saving.</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ============ MODELS ============ -->
+      <div class="spanel hidden" data-panel="set:models">
+        <div class="spanel-inner">
+          <div class="sec-head"><div class="grow"><h1>Models</h1><p class="muted">Models discovered from your providers. Capabilities are detected by testing; override them if detection is wrong.</p></div>
+            <button class="btn" data-toast="Refreshed: 10 models from 3 providers"><i data-lucide="refresh-cw"></i>Refresh</button></div>
+
+          <div class="callout info"><i data-lucide="route" style="color:var(--accent)"></i><div class="small grow">Which model does what — design, small edits, images, animation, housekeeping — is set in <b>Model roles</b>. Prices you enter here are used for cost estimates on the <a href="usage.html">Usage</a> page.</div><button class="btn sm" onclick="document.querySelector('[data-tab=roles]').click()">Model roles<i data-lucide="arrow-right" class="icon-sm"></i></button></div>
+
+          <div class="card" style="overflow:hidden">
+            <div class="card-head"><h3 class="grow">All models</h3>
+              <div class="seg sm" data-seg id="mFilter"><button class="on" data-value="all">All</button><button data-value="tools">Tool calling</button><button data-value="vision">Vision</button></div></div>
+            <div class="scroll">
+            <table class="table" id="mTable">
+              <thead><tr><th>Model / deployment</th><th>Provider</th><th>Capabilities</th><th>Context</th><th>Max output</th><th>Price / 1M tokens<div class="xs" style="font-weight:500">in · out · cached in</div></th><th>Used by</th><th></th></tr></thead>
+              <tbody></tbody>
+            </table>
+            </div>
+          </div>
+          <p class="xs subtle">Models without tool calling run in <b>artifact fallback mode</b>: they rewrite whole files instead of making precise edits. Models without vision don't get screenshots with element comments.</p>
+        </div>
+      </div>
+
+      <!-- ============ MODEL ROLES ============ -->
+      <div class="spanel hidden" data-panel="set:roles">
+        <div class="spanel-inner">
+          <div class="sec-head"><div class="grow"><h1>Model roles</h1><p class="muted">Decide which model does what. These are the defaults for new projects. A project can override any role, and you can switch the model for a single message from the chat.</p></div>
+            <button class="btn" data-toast="Roles reset to recommended defaults"><i data-lucide="rotate-ccw"></i>Reset</button></div>
+          <div class="card" id="roleCards"></div>
+
+          <div class="card">
+            <div class="card-head"><i data-lucide="route" class="icon-sm muted"></i><h3 class="grow">Auto routing</h3><span class="xs subtle">When the chat's model menu is set to Auto</span></div>
+            <div class="set-row"><div class="lbl"><b>Small edits go to the Editor</b><span>Requests scoped to this many selected elements or comments (or fewer) use the Editor. Bigger requests, new briefs and multi-file changes use the Design lead.</span></div><div class="ctl"><input class="input num-input" type="number" value="5" min="1" max="50"><span class="small muted">elements / comments</span></div></div>
+            <div class="set-row"><div class="lbl"><b>Escalate to Design lead when an edit grows beyond its scope</b><span>If the Editor finds the change needs more than the selected elements, it stops and offers "Escalate to Design lead" instead of continuing.</span></div><div class="ctl"><label class="switch"><input type="checkbox" checked><span></span></label></div></div>
+            <div class="set-row"><div class="lbl"><b>Plan with Design lead, apply with Editor for large changes</b><span>The Design lead writes a short plan; the Editor carries it out step by step. Usually cheaper and faster for big changes.</span></div><div class="ctl"><label class="switch"><input type="checkbox"><span></span></label></div></div>
+            <div class="set-row"><div class="lbl"><b>Describe images with Vision when the acting model can't read them</b><span>Screenshots and reference images go to the Vision model first; its description is passed on as text.</span></div><div class="ctl"><label class="switch"><input type="checkbox" checked><span></span></label></div></div>
+          </div>
+          <div class="callout"><i data-lucide="info" class="muted"></i><div class="small muted">Overrides: open a project in the Studio → <b>Project settings → Model roles</b> to change roles for that project only. In the chat, the model menu next to Send can pin a role or a specific model for one message or for the rest of the chat. Every reply shows which role and model produced it.</div></div>
+        </div>
+      </div>
+
+      <!-- ============ AGENT ============ -->
+      <div class="spanel hidden" data-panel="set:agent">
+        <div class="spanel-inner">
+          <div class="sec-head"><div class="grow"><h1>Agent</h1><p class="muted">Limits and behaviour for Kiln's built-in agent loop.</p></div></div>
+          <div class="card">
+            <div class="set-row"><div class="lbl"><b>Max steps per run</b><span>Each model call plus its tool calls counts as one step. The run stops and asks you to continue.</span></div><div class="ctl"><input class="input num-input" type="number" value="24"></div></div>
+            <div class="set-row"><div class="lbl"><b>Max tokens per run</b><span>Input + output across all steps. Shown live in the chat while running.</span></div><div class="ctl"><input class="input num-input" type="number" value="400000"></div></div>
+            <div class="set-row"><div class="lbl"><b>Temperature</b><span>Lower is more consistent; higher is more varied.</span></div><div class="ctl"><input type="range" class="range" min="0" max="1" step="0.1" value="0.4" id="temp"><span class="mono small" id="tempV" style="width:28px">0.4</span></div></div>
+            <div class="set-row"><div class="lbl"><b>Ask before overwriting manual edits</b><span>If the agent wants to change an element you edited by hand, it asks first.</span></div><div class="ctl"><label class="switch"><input type="checkbox" checked><span></span></label></div></div>
+            <div class="set-row"><div class="lbl"><b>Artifact fallback mode</b><span>For models without tool calling, ask for one complete <span class="mono xs">&lt;artifact&gt;</span> block per reply and replace the file. Less precise; element edits are rewritten as whole-file changes.</span></div><div class="ctl"><label class="switch"><input type="checkbox" checked><span></span></label></div></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><i data-lucide="gauge" class="icon-sm muted"></i><h3 class="grow">Context &amp; compaction</h3><span class="xs subtle">The chat shows how full the context is, as a %</span></div>
+            <div class="set-row"><div class="lbl"><b>Auto-compact</b><span>When the context reaches the threshold, older messages are summarized. The last turns stay word for word, and you can undo a compaction.</span></div><div class="ctl"><label class="switch"><input type="checkbox" checked id="acOn"><span></span></label></div></div>
+            <div class="set-row" id="acRow"><div class="lbl"><b>Compact at</b><span>Percent of the acting model's context window. The meter turns amber at 70% and red at 90%.</span></div><div class="ctl"><input type="range" class="range" min="50" max="95" step="1" value="85" id="acT"><span class="mono small" id="acV" style="width:34px">85%</span></div></div>
+            <div class="set-row"><div class="lbl"><b>Keep the last turns word for word</b><span>These are never summarized.</span></div><div class="ctl"><input class="input num-input" type="number" value="4" min="1" max="20"><span class="small muted">turns</span></div></div>
+            <div class="set-row"><div class="lbl"><b>Compaction runs on</b><span>Uses the Utility role. Change it in Model roles.</span></div><div class="ctl"><span class="badge accent"><i data-lucide="wand-sparkles" class="icon-sm"></i>Utility · gpt-4o-mini</span><button class="btn ghost sm" onclick="document.querySelector('[data-tab=roles]').click()">Change</button></div></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h3>Instructions added to every run</h3></div>
+            <div class="card-pad col">
+              <textarea class="textarea mono" rows="4">Projects are plain HTML, CSS and JavaScript only. No frameworks, no build step.
+Prefer edit_file / edit_element for small changes. Keep existing formatting.</textarea>
+              <span class="hint">Added after the design system's DESIGN.md and before any skill instructions.</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ============ EDITOR ============ -->
+      <div class="spanel hidden" data-panel="set:editor">
+        <div class="spanel-inner">
+          <div class="sec-head"><div class="grow"><h1>Editor &amp; preview</h1><p class="muted">How the Studio preview, element edits and comments behave.</p></div></div>
+          <div class="card">
+            <div class="set-row"><div class="lbl"><b>Default viewport</b><span>Initial preview size for new projects.</span></div><div class="ctl"><div class="seg sm" data-seg><button class="on"><i data-lucide="monitor" class="icon-sm"></i>Desktop</button><button><i data-lucide="tablet" class="icon-sm"></i>Tablet</button><button><i data-lucide="smartphone" class="icon-sm"></i>Mobile</button></div></div></div>
+            <div class="set-row"><div class="lbl"><b>Live refresh</b><span>Reload the preview when files change, keeping scroll position where possible.</span></div><div class="ctl"><label class="switch"><input type="checkbox" checked><span></span></label></div></div>
+            <div class="set-row"><div class="lbl"><b>Snap styles to design tokens</b><span>In the style panel, suggest the design system's colors, spacing and type sizes first.</span></div><div class="ctl"><label class="switch"><input type="checkbox" checked><span></span></label></div></div>
+            <div class="set-row"><div class="lbl"><b>Attach screenshot crop to comments</b><span>Sends an image of the commented element to the agent.</span></div><div class="ctl"><select class="select" style="width:230px"><option>Auto (when model has vision)</option><option>Always</option><option>Never</option></select></div></div>
+            <div class="set-row"><div class="lbl"><b>Show element IDs in inspector</b><span>Display <span class="mono xs">data-od-id</span> and source line ranges. IDs exist only in the preview.</span></div><div class="ctl"><label class="switch"><input type="checkbox"><span></span></label></div></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ============ PRIVACY ============ -->
+      <div class="spanel hidden" data-panel="set:privacy">
+        <div class="spanel-inner">
+          <div class="sec-head"><div class="grow"><h1>Privacy &amp; network</h1></div></div>
+          <div class="callout success"><i data-lucide="shield-check" style="color:var(--success)"></i><div class="small"><b>No telemetry.</b> <span class="muted">Kiln collects no analytics or crash reports. The only outbound requests go to the model endpoints you've configured and, if enabled, to the update server.</span></div></div>
+          <div class="card">
+            <div class="set-row"><div class="lbl"><b>Allow private network endpoints</b><span>Lets providers point at localhost, 10.x, 172.16–31.x and 192.168.x. Needed for a local LiteLLM or Ollama. Turn off if you only use cloud endpoints.</span></div><div class="ctl"><label class="switch"><input type="checkbox" checked><span></span></label></div></div>
+            <div class="set-row"><div class="lbl"><b>HTTP proxy</b><span>Route model requests through a proxy. Leave empty to use the system proxy.</span></div><div class="ctl"><input class="input mono" style="width:260px" placeholder="http://proxy.internal:3128"></div></div>
+            <div class="set-row"><div class="lbl"><b>Custom CA certificate</b><span>For corporate TLS inspection.</span></div><div class="ctl"><button class="btn sm"><i data-lucide="file-key"></i>Choose .pem…</button></div></div>
+            <div class="set-row"><div class="lbl"><b>Check for updates automatically</b><span>Contacts the update server once a day. No identifiers are sent.</span></div><div class="ctl"><label class="switch"><input type="checkbox" checked><span></span></label></div></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><i data-lucide="chart-column" class="icon-sm muted"></i><h3 class="grow">Usage logs</h3><a class="btn ghost sm" href="usage.html">Open Usage<i data-lucide="arrow-up-right" class="icon-sm"></i></a></div>
+            <div class="set-row"><div class="lbl"><b>What's recorded</b><span>For every model call: time, project, chat, role, model, token counts, timings, status and estimated cost. Never prompts, replies or keys.</span></div></div>
+            <div class="set-row"><div class="lbl"><b>Keep usage logs for</b></div><div class="ctl"><select class="select" style="width:160px"><option>3 months</option><option>6 months</option><option selected>12 months</option><option>Forever</option></select></div></div>
+            <div class="set-row"><div class="lbl"><b>Keep request bodies for debugging</b><span>Stores full prompts and replies on this Mac so you can inspect what was sent. Auth headers and keys are still never stored.</span>
+                <div class="callout warning small hidden" id="bodyWarn" style="margin-top:8px;padding:8px 10px"><i data-lucide="triangle-alert" class="icon-sm" style="color:var(--warning)"></i><span>Bodies include your design files and chat text and can grow large. Turn this off when you're done debugging.</span></div></div>
+              <div class="ctl"><label class="switch"><input type="checkbox" id="bodyOn"><span></span></label></div></div>
+            <div class="set-row"><div class="lbl"><b>Clear usage logs</b><span>Deletes all recorded usage. Totals on the Usage page start from zero.</span></div><div class="ctl"><button class="btn sm danger" data-open="#clearLogs"><i data-lucide="trash-2"></i>Clear…</button></div></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ============ APPEARANCE ============ -->
+      <div class="spanel hidden" data-panel="set:appearance">
+        <div class="spanel-inner">
+          <div class="sec-head"><div class="grow"><h1>Appearance</h1></div></div>
+          <div class="card">
+            <div class="set-row"><div class="lbl"><b>Theme</b><span>Applies to Kiln's interface, not to your designs.</span></div><div class="ctl"><div class="seg sm" data-seg id="themeSeg"><button data-value="light"><i data-lucide="sun" class="icon-sm"></i>Light</button><button data-value="dark"><i data-lucide="moon" class="icon-sm"></i>Dark</button><button class="on" data-value="system"><i data-lucide="laptop" class="icon-sm"></i>System</button></div></div></div>
+            <div class="set-row"><div class="lbl"><b>Density</b><span>Spacing in panels and lists.</span></div><div class="ctl"><div class="seg sm" data-seg><button>Compact</button><button class="on">Default</button><button>Comfortable</button></div></div></div>
+            <div class="set-row"><div class="lbl"><b>Accent color</b><span>Used for selection outlines and primary buttons.</span></div><div class="ctl" id="accents">
+              <button class="accent-sw on" style="background:#3d5afe" data-c="#3d5afe"></button><button class="accent-sw" style="background:#7c3aed" data-c="#7c3aed"></button><button class="accent-sw" style="background:#0f9d7a" data-c="#0f9d7a"></button><button class="accent-sw" style="background:#e5484d" data-c="#e5484d"></button><button class="accent-sw" style="background:#1b1a18" data-c="#1b1a18"></button></div></div>
+            <div class="set-row"><div class="lbl"><b>Preview</b></div><div class="ctl"><button class="btn primary sm">Primary</button><span class="badge accent">Selected</span><span style="width:60px;height:26px;border:2px solid var(--accent);border-radius:4px"></span></div></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ============ STORAGE ============ -->
+      <div class="spanel hidden" data-panel="set:storage">
+        <div class="spanel-inner">
+          <div class="sec-head"><div class="grow"><h1>Storage</h1><p class="muted">Everything is on this Mac.</p></div></div>
+          <div class="card">
+            <div class="set-row"><div class="lbl"><b>Projects folder</b><span class="path" style="display:inline-block;margin-top:6px">~/Documents/Kiln Projects</span></div><div class="ctl"><button class="btn sm"><i data-lucide="folder-open"></i>Reveal in Finder</button><button class="btn sm">Change…</button></div></div>
+            <div class="set-row"><div class="lbl"><b>App data</b><span class="path" style="display:inline-block;margin-top:6px">~/Library/Application Support/Kiln</span></div><div class="ctl"><button class="btn sm"><i data-lucide="folder-open"></i>Reveal in Finder</button></div></div>
+            <div class="set-row" style="flex-direction:column;align-items:stretch;gap:10px">
+              <div class="row"><b class="grow">Disk usage</b><span class="small muted">1.42 GB</span></div>
+              <div class="usage-bar"><span style="width:58%;background:var(--accent)"></span><span style="width:24%;background:var(--comment)"></span><span style="width:10%;background:var(--success)"></span></div>
+              <div class="row small muted" style="gap:16px"><span class="row" style="gap:6px"><span class="dot accent"></span>Projects 820 MB</span><span class="row" style="gap:6px"><span class="dot" style="background:var(--comment)"></span>Revisions 340 MB</span><span class="row" style="gap:6px"><span class="dot success"></span>Design systems &amp; library 140 MB</span><span class="row" style="gap:6px"><span class="dot"></span>Database 120 MB</span></div>
+            </div>
+            <div class="set-row"><div class="lbl"><b>Revision history</b><span>Older revisions are thinned to one per hour after 30 days. Named checkpoints are always kept.</span></div><div class="ctl"><select class="select" style="width:160px"><option>Keep 30 days</option><option>Keep 90 days</option><option>Keep forever</option></select></div></div>
+            <div class="set-row"><div class="lbl"><b>Settings</b><span>Export providers (without keys), models and preferences to a file.</span></div><div class="ctl"><button class="btn sm"><i data-lucide="download"></i>Export…</button><button class="btn sm"><i data-lucide="upload"></i>Import…</button></div></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ============ ABOUT ============ -->
+      <div class="spanel hidden" data-panel="set:about">
+        <div class="spanel-inner">
+          <div class="card card-pad row" style="gap:14px">
+            <div class="brand-mark" style="width:44px;height:44px;font-size:20px;border-radius:12px">K</div>
+            <div class="grow"><h2>Kiln</h2><div class="small muted">Version 0.1.0 (build 42) · Tauri 2 · macOS 15 arm64</div></div>
+            <button class="btn" id="upd"><i data-lucide="refresh-cw"></i>Check for updates</button>
+          </div>
+          <div class="card">
+            <div class="set-row"><div class="lbl"><b>Update channel</b></div><div class="ctl"><div class="seg sm" data-seg><button class="on">Stable</button><button>Beta</button></div></div></div>
+            <div class="set-row"><div class="lbl"><b>Release notes</b><span>What changed in 0.1.0</span></div><div class="ctl"><button class="btn sm ghost">Open<i data-lucide="arrow-up-right" class="icon-sm"></i></button></div></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h3>Licenses</h3></div>
+            <div class="card-pad col" style="gap:10px">
+              <p class="small muted">Kiln bundles design systems, skills, templates and design guidance adapted from <b>Open Design</b> (nexu-io/open-design), licensed under the Apache License 2.0. Its license and NOTICE file ship with the app.</p>
+              <div class="row"><button class="btn sm"><i data-lucide="file-text"></i>Apache-2.0 license</button><button class="btn sm"><i data-lucide="file-text"></i>NOTICE</button><button class="btn sm ghost">Third-party licenses (214)</button></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ============ ADD / EDIT PROVIDER MODAL ============ -->
+<div class="overlay" id="addProv">
+  <div class="modal" style="width:min(620px,100%)">
+    <div class="modal-head"><h2 class="grow">Add provider</h2><button class="btn ghost icon sm" data-close><i data-lucide="x"></i></button></div>
+    <div class="modal-body">
+      <div class="seg" data-seg id="ptSeg" style="align-self:flex-start"><button class="on" data-value="openai"><i data-lucide="server" class="icon-sm"></i>OpenAI-compatible</button><button data-value="azure"><i data-lucide="cloud" class="icon-sm"></i>Azure OpenAI</button></div>
+
+      <div class="form-grid" data-pf="openai">
+        <div class="field"><label class="label">Display name</label><input class="input" placeholder="e.g. Team LiteLLM"></div>
+        <div class="field"><label class="label">Base URL</label><input class="input mono" placeholder="http://localhost:4000/v1"><span class="hint">Must expose <span class="mono">/chat/completions</span> and <span class="mono">/models</span>.</span></div>
+        <div class="field full"><label class="label">API key</label>
+          <div class="input-group"><input class="input mono" type="password" placeholder="sk-…" data-secret><button class="btn ghost icon sm" data-reveal><i data-lucide="eye"></i></button></div>
+          <span class="hint row" style="gap:5px"><i data-lucide="lock" class="icon-sm"></i>Saved to the macOS Keychain.</span></div>
+        <div class="field full"><div class="row"><label class="label">Extra headers</label><span class="hint">Optional</span></div>
+          <div class="col" id="mHdrs" style="gap:8px"><div class="hdr-row"><input class="input mono" placeholder="Header name"><input class="input mono" placeholder="Value"><button class="btn ghost icon" data-rm><i data-lucide="x"></i></button></div></div>
+          <div><button class="btn sm" id="mAddHdr"><i data-lucide="plus"></i>Add header</button></div></div>
+      </div>
+
+      <div class="form-grid hidden" data-pf="azure">
+        <div class="field"><label class="label">Display name</label><input class="input" value="Azure — sandbox"></div>
+        <div class="field"><label class="label">Resource endpoint</label><input class="input mono" value="https://acme-sandbox.openai.azure.com" placeholder="https://<resource>.openai.azure.com"></div>
+        <div class="field full"><label class="label">API key</label>
+          <div class="callout" style="padding:8px 12px"><i data-lucide="key-round" class="muted"></i><span class="small grow">Key stored in macOS Keychain · ••••77c0</span><button class="btn sm" id="replKey">Replace</button></div>
+          <div class="input-group hidden" id="newKey"><input class="input mono" type="password" placeholder="Paste Key 1 or Key 2" data-secret><button class="btn ghost icon sm" data-reveal><i data-lucide="eye"></i></button></div>
+        </div>
+        <div class="field"><label class="label">API version</label><select class="select"><option>2024-10-21</option><option>2024-06-01</option><option>2025-01-01-preview</option></select></div>
+        <div class="field"><label class="label">Route</label><label class="row" style="height:32px;gap:10px"><span class="switch"><input type="checkbox" checked><span></span></span><span class="small">Use v1 route <span class="mono xs subtle">/openai/v1</span></span></label></div>
+        <div class="field full"><label class="label">Deployment names</label><input class="input mono" value="gpt-4o-mini"><span class="hint">Comma-separated. Each becomes a selectable model.</span></div>
+      </div>
+
+      <div class="card" style="background:var(--surface-2)">
+        <div class="row" style="padding:10px 12px"><b class="grow small">Connection test</b><button class="btn sm" id="mTest"><i data-lucide="activity"></i>Test connection</button></div>
+        <div class="tchk" id="mChecks" style="padding:0 12px 12px"><span class="xs subtle">Not tested yet. You can save without testing.</span></div>
+      </div>
+    </div>
+    <div class="modal-foot"><button class="btn" data-close>Cancel</button><button class="btn primary" id="mSave">Save provider</button></div>
+  </div>
+</div>
+
+<!-- ============ REMOVE PROVIDER ============ -->
+<div class="overlay" id="rmProv">
+  <div class="modal" style="width:min(440px,100%)">
+    <div class="modal-head"><h2 class="grow">Remove provider?</h2></div>
+    <div class="modal-body"><p class="muted">Its key is deleted from the Keychain. 2 projects use a model from this provider and will switch to your default model.</p></div>
+    <div class="modal-foot"><button class="btn" data-close>Cancel</button><button class="btn danger solid" data-close data-toast="Provider removed">Remove</button></div>
+  </div>
+</div>
+
+<!-- ============ CLEAR USAGE LOGS ============ -->
+<div class="overlay" id="clearLogs">
+  <div class="modal" style="width:min(440px,100%)">
+    <div class="modal-head"><h2 class="grow">Clear usage logs?</h2></div>
+    <div class="modal-body"><p class="muted">This permanently deletes 2,184 recorded requests from the last 12 months. It doesn't touch projects, chats or revisions, and can't be undone.</p>
+      <label class="check small"><input type="checkbox">Export a CSV first</label></div>
+    <div class="modal-foot"><button class="btn" data-close>Cancel</button><button class="btn danger solid" data-close data-toast="Usage logs cleared">Delete logs</button></div>
+  </div>
+</div>
+
+<!-- ============ EDIT CAPABILITIES ============ -->
+<div class="overlay" id="capModal">
+  <div class="modal" style="width:min(480px,100%)">
+    <div class="modal-head"><div class="grow"><h2>Edit model</h2><div class="mono small muted" id="capName">qwen2.5-coder-32b</div></div><button class="btn ghost icon sm" data-close><i data-lucide="x"></i></button></div>
+    <div class="modal-body">
+      <div class="callout info small"><i data-lucide="info" style="color:var(--accent)"></i>Detected values come from the last connection test. Manual overrides win until you reset them.</div>
+      <div class="card">
+        <div class="set-row"><div class="lbl"><b>Tool calling</b><span>Precise file and element edits</span></div><div class="ctl"><span class="badge" id="cTDet">Detected: yes</span><label class="switch"><input type="checkbox" id="cT"><span></span></label></div></div>
+        <div class="set-row"><div class="lbl"><b>Image input (vision)</b><span>Screenshots with comments</span></div><div class="ctl"><span class="badge" id="cVDet">Detected: no</span><label class="switch"><input type="checkbox" id="cV"><span></span></label></div></div>
+        <div class="set-row"><div class="lbl"><b>Context window</b></div><div class="ctl"><div class="input-group" style="width:150px"><input class="input" id="cCtx" value="128000"><span class="addon">tokens</span></div></div></div>
+        <div class="set-row"><div class="lbl"><b>Max output</b></div><div class="ctl"><div class="input-group" style="width:150px"><input class="input" id="cOut" value="8192"><span class="addon">tokens</span></div></div></div>
+      </div>
+      <div class="card">
+        <div class="card-head" style="padding:12px 16px"><b class="grow">Price per 1M tokens</b><span class="xs subtle">Optional · for cost estimates only</span></div>
+        <div class="set-row"><div class="lbl"><b>Input</b></div><div class="ctl"><div class="input-group"><span class="addon">$</span><input class="input price-in" id="pIn" placeholder="—"></div></div></div>
+        <div class="set-row"><div class="lbl"><b>Output</b></div><div class="ctl"><div class="input-group"><span class="addon">$</span><input class="input price-in" id="pOut" placeholder="—"></div></div></div>
+        <div class="set-row"><div class="lbl"><b>Cached input</b><span>Leave empty if the provider doesn't discount cached tokens.</span></div><div class="ctl"><div class="input-group"><span class="addon">$</span><input class="input price-in" id="pCache" placeholder="—"></div></div></div>
+      </div>
+    </div>
+    <div class="modal-foot"><button class="btn ghost" style="margin-right:auto" data-close data-toast="Reset to detected values">Reset to detected</button><button class="btn" data-close>Cancel</button><button class="btn primary" data-close data-toast="Capabilities saved">Save</button></div>
+  </div>
+</div>
+
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+  const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+
+  /* deep-link: settings.html#models */
+  const hash = location.hash.slice(1);
+  if (hash) { const b = document.querySelector(`[data-tabs="set"] [data-tab="${hash}"]`); b && b.click(); }
+
+  /* provider card menus */
+  document.addEventListener("click", e => {
+    const t = e.target.closest("[data-menu]");
+    $$(".menu-wrap .menu").forEach(m => { if (!t || m !== t.nextElementSibling) m.classList.add("hidden"); });
+    if (t) { e.stopPropagation(); t.nextElementSibling.classList.toggle("hidden"); }
+  });
+
+  /* card test buttons */
+  document.addEventListener("click", e => {
+    const b = e.target.closest("[data-test]"); if (!b) return;
+    const card = b.closest(".prov"), out = card.querySelector("[data-result]");
+    const bad = card.classList.contains("err");
+    if (out) out.innerHTML = '<span class="spin"></span>Testing…';
+    setTimeout(() => {
+      if (bad) { Kiln.toast("Still failing: 401 Unauthorized", "octagon-alert"); return; }
+      if (out) out.innerHTML = '<i data-lucide="check" class="icon-sm" style="color:var(--success)"></i>All checks passed just now';
+      Kiln.icons(); Kiln.toast("Connection OK · streaming, tools, vision");
+    }, 1100);
+  });
+
+  /* reveal secrets + header rows (modal) */
+  document.addEventListener("click", e => {
+    const r = e.target.closest("[data-reveal]");
+    if (r) { const i = r.parentElement.querySelector("[data-secret]"); i.type = i.type === "password" ? "text" : "password"; r.innerHTML = `<i data-lucide="${i.type === "password" ? "eye" : "eye-off"}"></i>`; Kiln.icons(); }
+    const rm = e.target.closest("[data-rm]"); if (rm) rm.closest(".hdr-row").remove();
+  });
+  $("#mAddHdr").onclick = () => {
+    const r = document.createElement("div"); r.className = "hdr-row";
+    r.innerHTML = '<input class="input mono" placeholder="Header name"><input class="input mono" placeholder="Value"><button class="btn ghost icon" data-rm><i data-lucide="x"></i></button>';
+    $("#mHdrs").appendChild(r); Kiln.icons();
+  };
+  $("#replKey").onclick = () => { $("#newKey").classList.toggle("hidden"); };
+
+  /* provider type switch in modal */
+  $("#ptSeg").addEventListener("segchange", e => {
+    $$("[data-pf]").forEach(f => f.classList.toggle("hidden", f.dataset.pf !== e.detail));
+    $("#mChecks").innerHTML = '<span class="xs subtle">Not tested yet. You can save without testing.</span>';
+  });
+
+  /* modal test */
+  $("#mTest").onclick = () => {
+    const names = ["Reachable", "Authenticated", "Streaming", "Tool calling", "Vision"];
+    const azure = !$("[data-pf='azure']").classList.contains("hidden");
+    $("#mChecks").innerHTML = names.map((n, i) => `<span class="badge" data-mc="${i}"><span class="spin"></span>${n}</span>`).join("");
+    names.forEach((n, i) => setTimeout(() => {
+      const el = $(`[data-mc="${i}"]`);
+      if (i === 4 && azure) { el.className = "badge warning"; el.innerHTML = '<i data-lucide="triangle-alert" class="icon-sm"></i>No vision on gpt-4o-mini?'; }
+      else { el.className = "badge success"; el.innerHTML = `<i data-lucide="check" class="icon-sm"></i>${n}`; }
+      Kiln.icons();
+    }, 350 + i * 380));
+  };
+  $("#mSave").onclick = () => { $("#addProv").classList.remove("open"); Kiln.toast("Provider saved · key stored in Keychain", "lock"); };
+
+  /* models table */
+  const MODELS = [
+    { m: "gpt-4.1", p: "Azure — prod", t: 1, v: 1, ctx: "1M", out: "32K", price: [2, 8, .5] },
+    { m: "gpt-4.1-mini", p: "Azure — prod", t: 1, v: 1, ctx: "1M", out: "32K", price: [.4, 1.6, .1], roles: ["Editor"] },
+    { m: "gpt-4o", p: "Azure — prod", t: 1, v: 1, ctx: "128K", out: "16K", price: [2.5, 10, 1.25], roles: ["Vision"] },
+    { m: "gpt-4o-mini", p: "Azure — sandbox", t: 1, v: 1, ctx: "128K", out: "16K", err: 1, price: [.15, .6, .075] },
+    { m: "gpt-4.1", p: "Local LiteLLM", t: 1, v: 1, ctx: "1M", out: "32K" },
+    { m: "claude-sonnet", p: "Local LiteLLM", t: 1, v: 1, ctx: "200K", out: "64K", price: [3, 15, .3], roles: ["Design lead", "Motion"] },
+    { m: "gpt-4o-mini", p: "Local LiteLLM", t: 1, v: 1, ctx: "128K", out: "16K", price: [.15, .6, .075], roles: ["Utility"] },
+    { m: "qwen2.5-coder-32b", p: "Local LiteLLM", t: 1, v: 0, ctx: "128K", out: "8K", ov: 1 },
+    { m: "llama-3.3-70b", p: "Local LiteLLM", t: 1, v: 0, ctx: "128K", out: "8K" },
+    { m: "deepseek-r1-distill", p: "Local LiteLLM", t: 0, v: 0, ctx: "64K", out: "8K" },
+    { m: "text-embedding-3-small", p: "Local LiteLLM", t: 0, v: 0, ctx: "8K", out: "-", na: 1 },
+  ];
+  let filter = "all";
+  function cap(on, icon, label) { return `<span class="badge ${on ? "success" : "cap-off"}"><i data-lucide="${icon}" class="icon-sm"></i>${label}</span>`; }
+  function renderModels() {
+    const rows = MODELS.filter(x => filter === "all" || (filter === "tools" ? x.t : x.v));
+    $("#mTable tbody").innerHTML = rows.map(x => `
+      <tr style="${x.na ? "opacity:.5" : ""}">
+        <td><div class="mono" style="font-weight:600;font-size:12.5px">${x.m}</div>${x.ov ? '<div class="xs" style="color:var(--warning)">Manually overridden</div>' : ""}${x.na ? '<div class="xs subtle">Not a chat model · hidden from pickers</div>' : ""}${!x.t && !x.na ? '<div class="xs subtle">Artifact fallback mode</div>' : ""}</td>
+        <td class="small">${x.err ? '<span class="row" style="gap:6px"><span class="dot danger"></span>' + x.p + "</span>" : x.p}</td>
+        <td><div class="caps">${cap(x.t, "wrench", "Tools")}${cap(x.v, "image", "Vision")}${cap(!x.na, "activity", "Stream")}</div></td>
+        <td class="small">${x.ctx}</td><td class="small">${x.out}</td>
+        <td class="small mono" style="white-space:nowrap">${x.na ? "" : x.price ? `$${x.price[0]} · $${x.price[1]} · $${x.price[2]}` : '<span class="subtle">— not set</span>'}</td>
+        <td>${(x.roles || []).map(r => `<span class="badge accent" style="margin:1px">${r}</span>`).join("") || '<span class="xs subtle">—</span>'}</td>
+        <td><button class="btn ghost sm" data-cap='${JSON.stringify(x)}'><i data-lucide="sliders-horizontal" class="icon-sm"></i>Edit</button></td>
+      </tr>`).join("");
+    Kiln.icons();
+  }
+  renderModels();
+  $("#mFilter").addEventListener("segchange", e => { filter = e.detail; renderModels(); });
+  document.addEventListener("click", e => {
+    const b = e.target.closest("[data-cap]"); if (!b) return;
+    const x = JSON.parse(b.dataset.cap);
+    $("#capName").textContent = `${x.p} · ${x.m}`;
+    $("#cT").checked = !!x.t; $("#cV").checked = !!x.v;
+    $("#cTDet").textContent = `Detected: ${x.t ? "yes" : "no"}`; $("#cVDet").textContent = `Detected: ${x.v && !x.ov ? "yes" : "no"}`;
+    $("#cCtx").value = x.ctx; $("#cOut").value = x.out;
+    const pr = x.price || ["", "", ""]; $("#pIn").value = pr[0]; $("#pOut").value = pr[1]; $("#pCache").value = pr[2];
+    $("#capModal").classList.add("open");
+  });
+
+  /* model roles */
+  const PICK = MODELS.filter(x => !x.na);
+  const ROLES = [
+    { k: "Design lead", ic: "brain", d: "Thinking and major design: first drafts from a brief, new sections, layout changes, restyles across files, plans for big changes.", need: ["tools"], wantCtx: 128, def: "Local LiteLLM|claude-sonnet" },
+    { k: "Editor", ic: "pencil", d: "Small, scoped edits: selected elements, comment fixes, copy and style tweaks. Pick something fast.", need: ["tools"], def: "Azure — prod|gpt-4.1-mini" },
+    { k: "Vision", ic: "eye", d: "Reads images: comment screenshots, reference images, visual self-checks of the rendered page.", need: ["vision"], def: "Azure — prod|gpt-4o" },
+    { k: "Motion", ic: "sparkles", d: "Designs UI animations in Animate mode and answers motion requests in chat.", need: ["tools"], def: "same", same: true },
+    { k: "Utility", ic: "wand-sparkles", d: "Housekeeping: chat titles, revision labels, summaries and context compaction. Pick something cheap.", need: [], def: "Local LiteLLM|gpt-4o-mini" },
+  ];
+  const ctxK = c => c.endsWith("M") ? parseFloat(c) * 1000 : parseFloat(c);
+  const needBadge = n => n === "tools" ? '<span class="badge"><i data-lucide="wrench" class="icon-sm"></i>Tool calling</span>' : '<span class="badge"><i data-lucide="image" class="icon-sm"></i>Image input</span>';
+  function roleOptions(r) {
+    const provs = [...new Set(PICK.map(x => x.p))];
+    return (r.same ? `<option value="same" selected>Same as Design lead</option>` : "") + provs.map(p => `<optgroup label="${p}">${PICK.filter(x => x.p === p).map(x => `<option value="${p}|${x.m}" ${r.def === p + "|" + x.m ? "selected" : ""} ${x.err ? "disabled" : ""}>${x.m}${x.err ? " (auth failed)" : ""}</option>`).join("")}</optgroup>`).join("");
+  }
+  function checkRole(r, val) {
+    if (val === "same") val = $("#role-Design").value;
+    const [p, m] = val.split("|"), x = PICK.find(y => y.p === p && y.m === m);
+    const bad = [];
+    if (r.need.includes("tools") && !x.t) bad.push(`${m}: no tool calling — edits run in artifact fallback mode (whole-file rewrites)`);
+    if (r.need.includes("vision") && !x.v) bad.push(`${m}: no image input — screenshots can't be read`);
+    if (r.wantCtx && ctxK(x.ctx) < r.wantCtx) bad.push(`${m}: ${x.ctx} context is small for whole-page work`);
+    return { x, bad };
+  }
+  function renderRoleCheck(r) {
+    const sel = $(`#role-${r.k.split(" ")[0]}`), { x, bad } = checkRole(r, sel.value);
+    sel.closest(".role-card").querySelector("[data-chk]").innerHTML = bad.length
+      ? bad.map(b => `<div class="role-check warn"><i data-lucide="triangle-alert" class="icon-sm"></i><span>${b}</span></div>`).join("")
+      : `<div class="role-check ok"><i data-lucide="circle-check" class="icon-sm"></i><span>Meets requirements · ${x.ctx} context${x.price ? "" : " · no price set"}</span></div>`;
+    Kiln.icons();
+  }
+  $("#roleCards").innerHTML = ROLES.map(r => `
+    <div class="role-card">
+      <div class="role-ic"><i data-lucide="${r.ic}"></i></div>
+      <div><div class="row"><h3>${r.k}</h3>${r.need.map(needBadge).join("")}${r.need.length ? "" : '<span class="badge">Any chat model</span>'}</div><p class="small muted" style="margin-top:4px">${r.d}</p></div>
+      <div><select class="select" id="role-${r.k.split(" ")[0]}">${roleOptions(r)}</select><div data-chk></div></div>
+    </div>`).join("");
+  ROLES.forEach(r => {
+    renderRoleCheck(r);
+    $(`#role-${r.k.split(" ")[0]}`).addEventListener("change", e => {
+      renderRoleCheck(r); if (r.k === "Design lead") renderRoleCheck(ROLES[3]);
+      const v = e.target.value === "same" ? "same as Design lead" : e.target.value.split("|").reverse().join(" · ");
+      Kiln.toast(`${r.k} → ${v}`, "route");
+    });
+  });
+
+  /* compaction + debug bodies */
+  $("#acT").oninput = e => $("#acV").textContent = e.target.value + "%";
+  $("#acOn").onchange = e => $("#acRow").style.opacity = e.target.checked ? 1 : .45;
+  $("#bodyOn").onchange = e => $("#bodyWarn").classList.toggle("hidden", !e.target.checked);
+
+  /* agent temp */
+  $("#temp").oninput = e => $("#tempV").textContent = e.target.value;
+
+  /* appearance */
+  $("#themeSeg").addEventListener("segchange", e => {
+    if (e.detail === "system") delete document.documentElement.dataset.theme;
+    else document.documentElement.dataset.theme = e.detail;
+  });
+  $$("#accents .accent-sw").forEach(s => s.onclick = () => {
+    $$("#accents .accent-sw").forEach(x => x.classList.toggle("on", x === s));
+    document.documentElement.style.setProperty("--accent", s.dataset.c);
+    document.documentElement.style.setProperty("--accent-hover", s.dataset.c);
+  });
+
+  /* updates */
+  $("#upd").onclick = () => { $("#upd").innerHTML = '<span class="spin"></span>Checking…'; setTimeout(() => { $("#upd").innerHTML = '<i data-lucide="check"></i>Up to date'; Kiln.icons(); }, 1200); };
+});
+</script>
+</body>
+</html>
