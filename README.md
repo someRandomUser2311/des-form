@@ -18,11 +18,32 @@ npm run tauri build -- --bundles dmg   # unsigned DMG in target/release/bundle/d
 
 `cargo test` regenerates the typed IPC bindings in `src/lib/ipc/bindings.ts`.
 
+### Preview spike (M1)
+
+```bash
+KILN_DEV_OPEN=$PWD/tests/fixtures/spike-site npm run tauri dev
+```
+
+Opens `/dev/preview` on a folder: hover shows `tag.class W×H · file:line`, double-click edits plain text in place (only that byte range of the file changes), Select/Interact switches whether clicks reach the page, and the spike probes report in the Events panel. Edits write to the folder, so point it at a copy if you want to keep the fixture clean.
+
+### Browser and e2e testing
+
+The preview also runs in a normal browser through `tools/preview-devserver` (same Rust code as the app's `kiln-preview://` scheme, HTTP on 127.0.0.1:4310):
+
+```bash
+cargo run -p preview-devserver -- tests/fixtures/spike-site   # then open http://localhost:1420/dev/preview
+npm run e2e                                                    # Playwright, WebKit + Chromium
+```
+
+First run of the e2e suite needs `npx playwright install webkit chromium`.
+
 ## Layout
 
 - `src/`: SvelteKit SPA (Svelte 5 runes). Shared code lives in `src/lib` and is imported as `#lib/…`.
 - `src-tauri/`: thin Tauri glue (commands, protocol, native calls).
 - `crates/kiln-*`: the core logic, testable without Tauri.
+- `tools/`: dev-only binaries (`preview-devserver`).
+- `tests/e2e`, `tests/fixtures`: Playwright suites and fixture projects.
 
 ## Installing the DMG
 

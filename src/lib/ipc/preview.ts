@@ -1,0 +1,85 @@
+import { isTauri } from '@tauri-apps/api/core';
+import {
+	commands,
+	type AssetMode,
+	type ElementInfo_Serialize,
+	type FileMap_Serialize,
+	type OpenedFolder_Serialize,
+	type TextEditOutcome_Serialize
+} from './bindings';
+
+export type { AssetMode };
+export type ElementInfo = ElementInfo_Serialize;
+export type FileMap = FileMap_Serialize;
+export type OpenedFolder = OpenedFolder_Serialize;
+export type TextEditOutcome = TextEditOutcome_Serialize;
+
+/**
+ * The preview's backend. Inside the app it is the Tauri commands and the
+ * `kiln-preview` scheme; in a plain browser (vite dev, Playwright) it is the
+ * `preview-devserver` tool on 127.0.0.1:4310, which runs the same Rust code.
+ */
+export interface PreviewApi {
+	kind: 'tauri' | 'devserver';
+	origin(): Promise<string>;
+	/** A folder to open on startup (KILN_DEV_OPEN, or the dev server's first project). */
+	initialFolder(): Promise<OpenedFolder | null>;
+	openFolder(path: string): Promise<OpenedFolder>;
+	elementMap(projectId: string, file: string): Promise<FileMap>;
+	editText(projectId: string, file: string, elementId: string, text: string, baseHash: string): Promise<TextEditOutcome>;
+	setAssetMode(mode: AssetMode): Promise<void>;
+	log(message: string): void;
+}
+
+/** Normalise IPC / HTTP errors (`{ kind, message }`) to an Error. */
+function toError(e: unknown): Error {
+	if (e instanceof Error) return e;
+	if (e && typeof e === 'object' && 'message' in e) return new Error(String((e as { message: unknown }).message));
+	return new Error(String(e));
+}
+
+const tauriApi: PreviewApi = {
+	kind: 'tauri',
+	origin: () => commands.previewOrigin(),
+	async initialFolder() {
+		const start = await commands.devStartup();
+		return start?.openFolder ? tauriApi.openFolder(start.openFolder) : null;
+	},
+	openFolder: (path) => commands.debugOpenFolder(path).catch((e) => Promise.reject(toError(e))),
+	elementMap: (projectId, file) => commands.previewElementMap(projectId, file).catch((e) => Promise.reject(toError(e))),
+	editText: (projectId, file, elementId, text, baseHash) =>
+		commands.previewEditText(projectId, file, elementId, text, baseHash).catch((e) => Promise.reject(toError(e))),
+	setAssetMode: (mode) => commands.setPreviewAssetMode(mode),
+	log: (message) => void commands.devLog(message).catch(() => {})
+};
+
+export const DEVSERVER = 'http://127.0.0.1:4310';
+
+async function http<T>(path: string, init?: RequestInit): Promise<T> {
+	const res = await fetch(`${DEVSERVER}${path}`, {
+		...init,
+		headers: init?.body ? { 'content-type': 'application/json' } : undefined
+	});
+	if (!res.ok) throw toError(await res.json().catch(() => ({ message: `HTTP ${res.status}` })));
+	return res.status === 204 ? (undefined as T) : res.json();
+}
+
+const devserverApi: PreviewApi = {
+	kind: 'devserver',
+	origin: async () => DEVSERVER,
+	async initialFolder() {
+		const list = await http<OpenedFolder[]>('/api/projects');
+		return list[0] ?? null;
+	},
+	openFolder: (path) => http('/api/open', { method: 'POST', body: JSON.stringify({ path }) }),
+	elementMap: (projectId, file) =>
+		http(`/api/elements?projectId=${encodeURIComponent(projectId)}&file=${encodeURIComponent(file)}`),
+	editText: (projectId, file, elementId, text, baseHash) =>
+		http('/api/edit-text', { method: 'POST', body: JSON.stringify({ projectId, file, elementId, text, baseHash }) }),
+	setAssetMode: (mode) => http('/api/asset-mode', { method: 'POST', body: JSON.stringify({ mode }) }),
+	log: (message) => console.info('[kiln]', message)
+};
+
+export function previewApi(): PreviewApi {
+	return isTauri() ? tauriApi : devserverApi;
+}

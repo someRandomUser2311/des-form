@@ -1,0 +1,16 @@
+---
+source: crates/kiln-sourcemap/src/tree.rs
+expression: "outline(&Document::parse(src))"
+---
+ul @1:1 Explicit
+  li @1:5 Implied "one"
+  li @1:12 Implied "two"
+p @1:24 Implied "a"
+p @1:28 Implied "b"
+div @1:32 Explicit "c"
+table @1:44 Explicit
+  tr @1:51 Implied
+    td @1:55 Implied "1"
+    td @1:60 Implied "2"
+  tr @1:65 Implied
+    td @1:69 Implied "3"

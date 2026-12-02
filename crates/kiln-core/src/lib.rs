@@ -4,6 +4,7 @@ use serde::Serialize;
 
 /// Errors surfaced to the UI. Messages must never contain secrets (API keys, auth headers).
 #[derive(Debug, thiserror::Error, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(tag = "kind", content = "message", rename_all = "camelCase")]
 pub enum KilnError {
     #[error("not found: {0}")]

@@ -1,0 +1,9 @@
+---
+source: crates/kiln-preview/src/inject.rs
+expression: "inject_html(src, \"index.html\")"
+---
+<!DOCTYPE html>
+<html><head><script src="/__kiln/bridge.js" data-kiln-bridge></script><title>t</title></head>
+<body data-od-id="e3" class="b">
+<h1 data-od-id="e4" class="title">Hi</h1><br data-od-id="e5"/><img data-od-id="e6" src=a.png/>
+</body></html>

@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Spike — preview protocol</title>
+  <link rel="stylesheet" href="styles.css">
+  <script type="module" src="probe.js"></script>
+</head>
+<body>
+  <header class="site-header">
+    <a class="logo" href="index.html">Fieldnote</a>
+    <nav><a href="about.html">About</a> <a href="#pricing">Pricing</a></nav>
+    <h1 class="title">Notes that stay out of your way</h1>
+  </header>
+  <main>
+    <p class="lead">Capture anything in seconds. <em>Find it</em> in one.</p>
+    <p class="note">Tom &amp; Jerry&nbsp;approve — double-click any plain text to edit it.</p>
+    <section class="cards">
+      <article class="card"><h2>Fast capture</h2><p>Hit a shortcut, type, done.</p></article>
+      <article class="card"><h2>Calm search</h2><p>Everything is one search away.</p></article>
+      <article class="card"><h2>Yours</h2><p>Plain files on your disk.</p></article>
+    </section>
+    <table class="pricing" id="pricing">
+      <tr><th>Plan<th>Price
+      <tr><td>Free<td>$0
+      <tr><td>Pro<td>$6
+    </table>
+    <ul class="faq">
+      <li>Works offline
+      <li>Exports to Markdown
+    </ul>
+    <button type="button" class="cta" onclick="alert('should not fire in select mode')">Start free</button>
+    <div class="spacer" aria-hidden="true"></div>
+    <h3 class="probe-title">Spike probes</h3>
+    <pre id="probe-results">running…</pre>
+  </main>
+</body>
+</html>

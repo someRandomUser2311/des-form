@@ -7,6 +7,19 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
+kiln-sourcemap = { path = "../kiln-sourcemap" }
+percent-encoding = "2.3"
+serde.workspace = true
+thiserror.workspace = true
+
+specta = { version = "=2.0.0-rc.28", features = ["derive"], optional = true }
+
+[features]
+specta = ["dep:specta"]
+
+[dev-dependencies]
+insta = "1.49"
+tempfile = "3.27"
 
 [lints]
 workspace = true

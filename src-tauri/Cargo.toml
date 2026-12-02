@@ -15,8 +15,11 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2.5", features = [] }
 
 [dependencies]
-kiln-core = { path = "../crates/kiln-core" }
+kiln-core = { path = "../crates/kiln-core", features = ["specta"] }
+kiln-preview = { path = "../crates/kiln-preview", features = ["specta"] }
+kiln-sourcemap = { path = "../crates/kiln-sourcemap" }
 tauri = { version = "2.13", features = [] }
+tauri-plugin-dialog = "2"
 serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true

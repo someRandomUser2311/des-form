@@ -7,6 +7,22 @@ import type { InvokeOptions } from "@tauri-apps/api/core";
 /** Commands */
 export const commands = {
 	appInfo: (options?: InvokeOptions) => __TAURI_INVOKE<AppInfo>("app_info", undefined, options),
+	/**  Debug: serve any folder as a project (replaced by the projects store in M3). */
+	debugOpenFolder: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<OpenedFolder_Serialize>("debug_open_folder", { path }, options),
+	/**  Origin of the preview scheme on this platform (e.g. `kiln-preview://localhost`). */
+	previewOrigin: (options?: InvokeOptions) => __TAURI_INVOKE<string>("preview_origin", undefined, options),
+	previewElementMap: (projectId: string, file: string, options?: InvokeOptions) => __TAURI_INVOKE<FileMap_Serialize>("preview_element_map", { projectId, file }, options),
+	/**  Write an inline text edit back to the source file. */
+	previewEditText: (projectId: string, file: string, elementId: string, text: string, baseHash: string, options?: InvokeOptions) => __TAURI_INVOKE<TextEditOutcome_Serialize>("preview_edit_text", { projectId, file, elementId, text, baseHash }, options),
+	previewAssetMode: (options?: InvokeOptions) => __TAURI_INVOKE<AssetMode>("preview_asset_mode", undefined, options),
+	setPreviewAssetMode: (mode: AssetMode, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_preview_asset_mode", { mode }, options),
+	/**
+	 *  Debug builds only: lets `KILN_DEV_OPEN=/path npm run tauri dev` jump straight
+	 *  into the preview spike page. Always `None` in release builds.
+	 */
+	devStartup: (options?: InvokeOptions) => __TAURI_INVOKE<DevStartup_Serialize | null>("dev_startup", undefined, options),
+	/**  Debug builds only: forward a line from the UI to the app log. */
+	devLog: (message: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("dev_log", { message }, options),
 };
 
 /* Types */
@@ -16,4 +32,106 @@ export type AppInfo = {
 	tauriVersion: string,
 	os: string,
 	arch: string,
+};
+
+/**  Which remote assets the preview may load (Settings → Privacy & network). */
+export type AssetMode = 
+/**  Only the project's own files. */
+"fullyLocal" | 
+/**  Also `https:` images, fonts and stylesheets. Remote scripts stay blocked. */
+"allowHttpsAssets";
+
+export type DevStartup = DevStartup_Serialize | DevStartup_Deserialize;
+
+export type DevStartup_Deserialize = {
+	/**  Folder to open in the debug preview page (`KILN_DEV_OPEN`). */
+	openFolder?: string | null,
+};
+
+export type DevStartup_Serialize = {
+	/**  Folder to open in the debug preview page (`KILN_DEV_OPEN`). */
+	openFolder: string | null,
+};
+
+export type ElementInfo = ElementInfo_Serialize | ElementInfo_Deserialize;
+
+export type ElementInfo_Deserialize = {
+	/**  The `data-od-id` value, e.g. `e12`. */
+	id: string,
+	tag: string,
+	/**  The element's own `id` attribute, if any. */
+	htmlId?: string | null,
+	classes: string[],
+	line: number,
+	col: number,
+	parent?: string | null,
+	textEditable: boolean,
+	confident: boolean,
+};
+
+export type ElementInfo_Serialize = {
+	/**  The `data-od-id` value, e.g. `e12`. */
+	id: string,
+	tag: string,
+	/**  The element's own `id` attribute, if any. */
+	htmlId: string | null,
+	classes: string[],
+	line: number,
+	col: number,
+	parent: string | null,
+	textEditable: boolean,
+	confident: boolean,
+};
+
+export type FileMap = FileMap_Serialize | FileMap_Deserialize;
+
+export type FileMap_Deserialize = {
+	file: string,
+	hash: string,
+	elements: ElementInfo_Deserialize[],
+};
+
+export type FileMap_Serialize = {
+	file: string,
+	hash: string,
+	elements: ElementInfo_Serialize[],
+};
+
+/**  Errors surfaced to the UI. Messages must never contain secrets (API keys, auth headers). */
+export type KilnError = { kind: "notFound"; message: string } | { kind: "invalid"; message: string } | { kind: "internal"; message: string };
+
+export type OpenedFolder = OpenedFolder_Serialize | OpenedFolder_Deserialize;
+
+export type OpenedFolder_Deserialize = {
+	id: string,
+	name: string,
+	root: string,
+	/**  `index.html` if present, else the first HTML file found at the top level. */
+	entry?: string | null,
+};
+
+export type OpenedFolder_Serialize = {
+	id: string,
+	name: string,
+	root: string,
+	/**  `index.html` if present, else the first HTML file found at the top level. */
+	entry: string | null,
+};
+
+export type TextEditOutcome = TextEditOutcome_Serialize | TextEditOutcome_Deserialize;
+
+export type TextEditOutcome_Deserialize = {
+	/**  Hash of the file after the edit (unchanged when nothing changed). */
+	hash: string,
+	changed: boolean,
+	/**  Byte range of the source that was replaced, in the old file. */
+	replaced?: [number, number] | null,
+};
+
+export type TextEditOutcome_Serialize = {
+	/**  Hash of the file after the edit (unchanged when nothing changed). */
+	hash: string,
+	changed: boolean,
+	/**  Byte range of the source that was replaced, in the old file. */
+	replaced: [number, number] | null,
 };

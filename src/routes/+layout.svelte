@@ -3,7 +3,10 @@
 	import '@fontsource-variable/jetbrains-mono';
 	import '@fontsource-variable/inter';
 	import '#lib/styles/app.css';
+	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
+	import { isTauri } from '@tauri-apps/api/core';
+	import { commands } from '#lib/ipc/bindings.ts';
 	import { onMount } from 'svelte';
 	import Sidebar from '#lib/shell/Sidebar.svelte';
 	import { isFullBleed } from '#lib/shell/nav.ts';
@@ -11,7 +14,15 @@
 
 	let { children } = $props();
 
-	onMount(() => theme.init());
+	onMount(() => {
+		theme.init();
+		// Dev: `KILN_DEV_OPEN=/folder npm run tauri dev` opens the preview spike directly.
+		if (import.meta.env.DEV && isTauri() && page.url.pathname === '/') {
+			commands.devStartup().then((s) => {
+				if (s?.openFolder) void goto('/dev/preview');
+			});
+		}
+	});
 
 	const fullBleed = $derived(isFullBleed(page.url.pathname));
 </script>

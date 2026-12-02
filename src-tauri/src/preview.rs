@@ -1,0 +1,85 @@
+//! The `kiln-preview` URI scheme: serves project files to the sandboxed preview iframe.
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::RwLock;
+
+use kiln_preview::{
+    AssetMode, PreviewRoute, ServeOptions, error_response, parse_route, serve_bridge, serve_file,
+};
+use tauri::http::{Request, Response};
+
+pub const SCHEME: &str = "kiln-preview";
+
+/// Origin the preview is served from on this platform.
+pub fn origin() -> String {
+    if cfg!(any(target_os = "windows", target_os = "android")) {
+        format!("http://{SCHEME}.localhost")
+    } else {
+        format!("{SCHEME}://localhost")
+    }
+}
+
+/// Projects the preview may serve, keyed by project id. Filled by the open-folder
+/// debug command for now; the projects store takes over in M3.
+#[derive(Default)]
+pub struct PreviewState {
+    projects: RwLock<HashMap<String, PathBuf>>,
+    asset_mode: RwLock<AssetMode>,
+}
+
+impl PreviewState {
+    pub fn register(&self, id: String, root: PathBuf) {
+        self.projects
+            .write()
+            .expect("preview state poisoned")
+            .insert(id, root);
+    }
+
+    pub fn root(&self, id: &str) -> Option<PathBuf> {
+        self.projects
+            .read()
+            .expect("preview state poisoned")
+            .get(id)
+            .cloned()
+    }
+
+    pub fn asset_mode(&self) -> AssetMode {
+        *self.asset_mode.read().expect("preview state poisoned")
+    }
+
+    pub fn set_asset_mode(&self, mode: AssetMode) {
+        *self.asset_mode.write().expect("preview state poisoned") = mode;
+    }
+}
+
+/// Handle one request to the scheme. Runs off the main thread.
+pub fn handle(state: &PreviewState, request: &Request<Vec<u8>>) -> Response<Vec<u8>> {
+    let path = request.uri().path();
+    let result = match parse_route(path) {
+        Some(PreviewRoute::Bridge) => Ok(serve_bridge()),
+        Some(PreviewRoute::ProjectFile { project_id, rel }) => match state.root(&project_id) {
+            Some(root) => serve_file(
+                &root,
+                &rel,
+                &ServeOptions {
+                    origin: origin(),
+                    asset_mode: state.asset_mode(),
+                },
+            ),
+            None => Err(kiln_preview::PreviewError::NotFound),
+        },
+        None => Err(kiln_preview::PreviewError::NotFound),
+    };
+    let res = result.unwrap_or_else(|err| {
+        tracing::debug!(%path, %err, "preview request failed");
+        error_response(&err)
+    });
+    let mut builder = Response::builder().status(res.status);
+    for (name, value) in res.headers {
+        builder = builder.header(name, value);
+    }
+    builder
+        .body(res.body)
+        .unwrap_or_else(|_| Response::new(Vec::new()))
+}

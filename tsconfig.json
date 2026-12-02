@@ -1,7 +1,15 @@
 {
 	"extends": "$app/tsconfig",
-	"include": ["src", "test", "*"],
-	"exclude": ["src/service-worker"],
+	"include": [
+		"src",
+		"test",
+		"*",
+		"crates/kiln-preview/assets/*.js",
+		"tests/e2e"
+	],
+	"exclude": [
+		"src/service-worker"
+	],
 	"compilerOptions": {
 		"allowJs": true,
 		"checkJs": true,

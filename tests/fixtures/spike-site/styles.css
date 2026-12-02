@@ -1,0 +1,22 @@
+@font-face {
+  font-family: "Spike Serif";
+  src: url("fonts/spike.woff2") format("woff2");
+  font-display: block;
+}
+:root { --ink: #1b1a18; --paper: #fbfaf7; --accent: #3d5afe; }
+* { box-sizing: border-box; }
+body { margin: 0; font: 16px/1.55 -apple-system, system-ui, sans-serif; color: var(--ink); background: var(--paper); }
+.site-header { padding: 32px 48px 24px; }
+.site-header nav { display: inline-flex; gap: 12px; margin-left: 16px; }
+.logo { font-weight: 700; color: var(--ink); text-decoration: none; }
+.title { font: 400 56px/1.05 "Spike Serif", Georgia, serif; margin: 28px 0 0; max-width: 14ch; }
+main { padding: 0 48px 64px; }
+.lead { font-size: 20px; color: #5b5852; }
+.cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin: 32px 0; }
+.card { background: #fff; border: 1px solid #e3e1db; border-radius: 14px; padding: 20px; }
+.card h2 { margin: 0 0 6px; font-size: 18px; }
+.pricing { border-collapse: collapse; margin: 16px 0; }
+.pricing td, .pricing th { border: 1px solid #e3e1db; padding: 6px 12px; text-align: left; }
+.cta { background: var(--accent); color: #fff; border: 0; border-radius: 10px; padding: 12px 18px; font-size: 15px; }
+.spacer { height: 900px; }
+#probe-results { background: #fff; border: 1px solid #e3e1db; border-radius: 10px; padding: 12px; white-space: pre-wrap; font-size: 12px; }

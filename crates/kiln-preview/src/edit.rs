@@ -1,0 +1,171 @@
+//! Element maps for the preview overlay, and text edits written back to disk.
+
+use std::path::Path;
+
+use kiln_sourcemap::{Document, apply_patch, doc_hash, set_text, text_editable};
+use serde::Serialize;
+
+use crate::{PreviewError, element_attr_value, parse_element_attr, resolve_file};
+
+/// Upper bound for one inline text edit.
+const MAX_TEXT_LEN: usize = 20_000;
+
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct ElementInfo {
+    /// The `data-od-id` value, e.g. `e12`.
+    pub id: String,
+    pub tag: String,
+    /// The element's own `id` attribute, if any.
+    pub html_id: Option<String>,
+    pub classes: Vec<String>,
+    pub line: u32,
+    pub col: u32,
+    pub parent: Option<String>,
+    pub text_editable: bool,
+    pub confident: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct FileMap {
+    pub file: String,
+    pub hash: String,
+    pub elements: Vec<ElementInfo>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct TextEditOutcome {
+    /// Hash of the file after the edit (unchanged when nothing changed).
+    pub hash: String,
+    pub changed: bool,
+    /// Byte range of the source that was replaced, in the old file.
+    pub replaced: Option<(u32, u32)>,
+}
+
+/// Selectable elements of an HTML file, with their source positions.
+pub fn element_map(root: &Path, rel: &str) -> Result<FileMap, PreviewError> {
+    let (path, rel) = resolve_file(root, rel)?;
+    let src = std::fs::read_to_string(&path)?;
+    let doc = Document::parse(src);
+    let elements = doc
+        .elements()
+        .iter()
+        .filter(|el| doc.is_selectable(el))
+        .map(|el| ElementInfo {
+            id: element_attr_value(el.id),
+            tag: el.tag.clone(),
+            html_id: el.attr("id").and_then(|a| a.value.clone()),
+            classes: el.classes().into_iter().map(str::to_string).collect(),
+            line: el.line,
+            col: el.col,
+            parent: el
+                .parent
+                .filter(|&p| doc.get(p).is_some_and(|p| doc.is_selectable(p)))
+                .map(element_attr_value),
+            text_editable: text_editable(&doc, el),
+            confident: el.confident,
+        })
+        .collect();
+    Ok(FileMap {
+        file: rel,
+        hash: doc.hash(),
+        elements,
+    })
+}
+
+/// Replace one element's text in an HTML file, if the file still matches `base_hash`.
+pub fn edit_text(
+    root: &Path,
+    rel: &str,
+    element_id: &str,
+    text: &str,
+    base_hash: &str,
+) -> Result<TextEditOutcome, PreviewError> {
+    if text.len() > MAX_TEXT_LEN {
+        return Err(PreviewError::Edit(kiln_sourcemap::PatchError::NotTextOnly(
+            0,
+        )));
+    }
+    let id = parse_element_attr(element_id).ok_or(PreviewError::NotFound)?;
+    let (path, _) = resolve_file(root, rel)?;
+    let src = std::fs::read_to_string(&path)?;
+    if doc_hash(&src) != base_hash {
+        return Err(PreviewError::Edit(kiln_sourcemap::PatchError::Stale));
+    }
+    let doc = Document::parse(src.as_str());
+    let Some(patch) = set_text(&doc, id, text)? else {
+        return Ok(TextEditOutcome {
+            hash: base_hash.to_string(),
+            changed: false,
+            replaced: None,
+        });
+    };
+    let out = apply_patch(&src, &patch)?;
+    write_atomic(&path, out.as_bytes())?;
+    Ok(TextEditOutcome {
+        hash: doc_hash(&out),
+        changed: true,
+        replaced: Some((patch.range.start as u32, patch.range.end as u32)),
+    })
+}
+
+/// Write via a temp file in the same folder and rename, so readers never see half a file.
+fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("file");
+    let tmp = path.with_file_name(format!(".{name}.kiln-tmp"));
+    std::fs::write(&tmp, bytes)?;
+    if let Ok(meta) = std::fs::metadata(path) {
+        let _ = std::fs::set_permissions(&tmp, meta.permissions());
+    }
+    std::fs::rename(&tmp, path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PAGE: &str = "<!doctype html>\n<html>\n<head><title>T</title></head>\n<body>\n  <h1 class=\"title\">Hello</h1>\n  <p>Intro <b>x</b></p>\n</body>\n</html>\n";
+
+    #[test]
+    fn edits_only_the_text_range() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("index.html"), PAGE).unwrap();
+        let map = element_map(dir.path(), "index.html").unwrap();
+        let h1 = map.elements.iter().find(|e| e.tag == "h1").unwrap();
+        assert_eq!((h1.line, h1.col, h1.text_editable), (5, 3, true));
+        assert_eq!(h1.classes, ["title"]);
+        assert!(
+            map.elements.iter().all(|e| e.tag != "title"),
+            "head elements are not selectable"
+        );
+
+        let out = edit_text(dir.path(), "index.html", &h1.id, "Hello, world", &map.hash).unwrap();
+        assert!(out.changed);
+        let after = std::fs::read_to_string(dir.path().join("index.html")).unwrap();
+        assert_eq!(after, PAGE.replace(">Hello<", ">Hello, world<"));
+        assert!(!dir.path().join(".index.html.kiln-tmp").exists());
+
+        // The old hash is now stale.
+        let err = edit_text(dir.path(), "index.html", &h1.id, "again", &map.hash).unwrap_err();
+        assert_eq!(err.status(), 409);
+    }
+
+    #[test]
+    fn mixed_content_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("index.html"), PAGE).unwrap();
+        let map = element_map(dir.path(), "index.html").unwrap();
+        let p = map.elements.iter().find(|e| e.tag == "p").unwrap();
+        assert!(!p.text_editable);
+        assert!(edit_text(dir.path(), "index.html", &p.id, "x", &map.hash).is_err());
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("index.html")).unwrap(),
+            PAGE
+        );
+    }
+}

@@ -1,0 +1,29 @@
+---
+source: crates/kiln-sourcemap/src/tree.rs
+expression: "outline(&Document::parse(src))"
+---
+html @2:1 Explicit head
+  head @3:1 Explicit head
+    meta @4:3 Void head
+    title @5:3 Explicit head "Fieldnote — notes that stay"
+    link @6:3 Void head
+    style @7:3 Explicit head ".hero > h1 { font-size: 48px; } /* <div> in CSS is not a tag */"
+  body @11:1 Explicit
+    header @13:3 Explicit
+      a @14:5 Explicit "Fieldnote"
+      nav @15:5 Explicit
+        ul @16:7 Explicit
+          li @17:9 Implied
+            a @17:13 Explicit "Features"
+          li @18:9 Implied
+            a @18:13 Explicit "Pricing"
+    section @22:3 Explicit
+      h1 @23:5 Explicit "Notes that stay out of your way"
+      p @24:5 Implied
+        em @24:50 Explicit "Find it"
+      p @25:5 Implied
+        img @26:5 Void
+        button @27:5 Explicit "Start free"
+    svg @29:3 Explicit
+      path @29:51 SelfClosing
+    script @30:3 Explicit "import { x } from \"./app.js\"; if (1 < 2) document.title = \"</p>\";"

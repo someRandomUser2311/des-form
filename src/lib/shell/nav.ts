@@ -24,5 +24,5 @@ export function activeNav(pathname: string): NavKey | null {
 
 /** Routes that fill the whole window (no sidebar). */
 export function isFullBleed(pathname: string): boolean {
-	return pathname.startsWith('/onboarding') || pathname.startsWith('/studio');
+	return pathname.startsWith('/onboarding') || pathname.startsWith('/studio') || pathname.startsWith('/dev/');
 }
