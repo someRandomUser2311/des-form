@@ -18,6 +18,9 @@ tauri-build = { version = "2.5", features = [] }
 kiln-core = { path = "../crates/kiln-core", features = ["specta"] }
 kiln-preview = { path = "../crates/kiln-preview", features = ["specta"] }
 kiln-sourcemap = { path = "../crates/kiln-sourcemap" }
+kiln-store = { path = "../crates/kiln-store", features = ["specta"] }
+kiln-providers = { path = "../crates/kiln-providers", features = ["specta"] }
+tokio-util = "0.7"
 tauri = { version = "2.13", features = [] }
 tauri-plugin-dialog = "2"
 serde.workspace = true

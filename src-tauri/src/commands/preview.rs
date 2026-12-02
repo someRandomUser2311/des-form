@@ -7,6 +7,7 @@ use specta::Type;
 use tauri::State;
 
 use crate::preview::{self, PreviewState};
+use crate::state::{AppState, db_err};
 
 #[derive(Debug, Clone, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -118,7 +119,14 @@ pub fn preview_asset_mode(state: State<'_, PreviewState>) -> AssetMode {
 
 #[tauri::command]
 #[specta::specta]
-pub fn set_preview_asset_mode(state: State<'_, PreviewState>, mode: AssetMode) {
+pub fn set_preview_asset_mode(
+    state: State<'_, PreviewState>,
+    app: State<'_, AppState>,
+    mode: AssetMode,
+) -> Result<(), KilnError> {
     tracing::info!(?mode, "preview asset mode");
     state.set_asset_mode(mode);
+    app.store()
+        .set_setting(super::settings::PREVIEW_ASSET_MODE, &mode)
+        .map_err(db_err)
 }

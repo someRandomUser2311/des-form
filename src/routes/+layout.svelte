@@ -11,17 +11,24 @@
 	import Sidebar from '#lib/shell/Sidebar.svelte';
 	import { isFullBleed } from '#lib/shell/nav.ts';
 	import { theme } from '#lib/shell/theme.svelte.ts';
+	import Toasts from '#lib/ui/Toasts.svelte';
 
 	let { children } = $props();
 
 	onMount(() => {
 		theme.init();
-		// Dev: `KILN_DEV_OPEN=/folder npm run tauri dev` opens the preview spike directly.
-		if (import.meta.env.DEV && isTauri() && page.url.pathname === '/') {
-			commands.devStartup().then((s) => {
-				if (s?.openFolder) void goto('/dev/preview');
-			});
-		}
+		if (!isTauri() || page.url.pathname !== '/') return;
+		void (async () => {
+			// Dev: `KILN_DEV_OPEN=/folder npm run tauri dev` opens the preview spike directly.
+			if (import.meta.env.DEV) {
+				const dev = await commands.devStartup();
+				if (dev?.selftest) return goto('/dev/selftest');
+				if (dev?.openFolder) return goto('/dev/preview');
+			}
+			// First launch: no providers and onboarding not finished or skipped.
+			const [settings, providers] = await Promise.all([commands.appSettings(), commands.listProviders()]);
+			if (!settings.onboarded && providers.length === 0) await goto('/onboarding');
+		})();
 	});
 
 	const fullBleed = $derived(isFullBleed(page.url.pathname));
@@ -31,3 +38,4 @@
 	{#if !fullBleed}<Sidebar />{/if}
 	{@render children()}
 </div>
+<Toasts />

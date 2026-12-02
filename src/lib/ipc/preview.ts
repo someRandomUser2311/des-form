@@ -49,7 +49,11 @@ const tauriApi: PreviewApi = {
 	elementMap: (projectId, file) => commands.previewElementMap(projectId, file).catch((e) => Promise.reject(toError(e))),
 	editText: (projectId, file, elementId, text, baseHash) =>
 		commands.previewEditText(projectId, file, elementId, text, baseHash).catch((e) => Promise.reject(toError(e))),
-	setAssetMode: (mode) => commands.setPreviewAssetMode(mode),
+	setAssetMode: (mode) =>
+		commands.setPreviewAssetMode(mode).then(
+			() => undefined,
+			(e) => Promise.reject(toError(e))
+		),
 	log: (message) => void commands.devLog(message).catch(() => {})
 };
 

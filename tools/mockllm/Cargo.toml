@@ -1,0 +1,18 @@
+[package]
+name = "mockllm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+description = "A fake OpenAI-compatible and Azure OpenAI server for tests and offline development."
+
+[dependencies]
+axum = "0.8"
+bytes = "1"
+futures-util = "0.3"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time"] }
+serde_json.workspace = true
+
+[lints]
+workspace = true

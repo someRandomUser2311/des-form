@@ -2,6 +2,7 @@
 
 mod commands;
 mod preview;
+mod state;
 
 use tauri_specta::{Builder, collect_commands};
 use tracing_subscriber::EnvFilter;
@@ -20,6 +21,21 @@ fn specta_builder() -> Builder<tauri::Wry> {
         commands::preview::set_preview_asset_mode,
         commands::dev::dev_startup,
         commands::dev::dev_log,
+        commands::providers::list_providers,
+        commands::providers::save_provider,
+        commands::providers::delete_provider,
+        commands::providers::test_provider,
+        commands::providers::refresh_models,
+        commands::providers::list_models,
+        commands::providers::add_model,
+        commands::providers::update_model,
+        commands::providers::delete_model,
+        commands::chat::chat_send,
+        commands::chat::chat_cancel,
+        commands::usage::usage_recent,
+        commands::settings::app_settings,
+        commands::settings::set_default_model,
+        commands::settings::set_onboarded,
     ])
 }
 
@@ -57,6 +73,15 @@ pub fn run() {
         .invoke_handler(builder.invoke_handler())
         .setup(move |app| {
             builder.mount_events(app);
+            use tauri::Manager;
+            let state = state::AppState::open(app.handle())?;
+            if let Ok(Some(mode)) = state
+                .store()
+                .setting(commands::settings::PREVIEW_ASSET_MODE)
+            {
+                app.state::<preview::PreviewState>().set_asset_mode(mode);
+            }
+            app.manage(state);
             tracing::info!(version = %app.package_info().version, "Kiln started");
             Ok(())
         })

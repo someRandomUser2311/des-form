@@ -1,0 +1,91 @@
+//! App-wide state: the database, the secret store, and cancellable in-flight calls.
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::{Mutex, MutexGuard};
+
+use kiln_core::KilnError;
+use kiln_store::{KeychainStore, SecretStore, Store, StoreError};
+use tauri::{AppHandle, Manager};
+use tokio_util::sync::CancellationToken;
+
+pub struct AppState {
+    store: Mutex<Store>,
+    pub secrets: Box<dyn SecretStore>,
+    running: Mutex<HashMap<String, CancellationToken>>,
+}
+
+/// Map a store error for the UI. Keychain messages never include the secret.
+pub fn db_err(e: StoreError) -> KilnError {
+    match e {
+        StoreError::NotFound(what) => KilnError::NotFound(what),
+        StoreError::Secret(msg) => KilnError::Internal(format!("keychain: {msg}")),
+        other => KilnError::Internal(other.to_string()),
+    }
+}
+
+fn data_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    // Debug builds can point at a throwaway folder (tests, demos).
+    if cfg!(debug_assertions)
+        && let Ok(dir) = std::env::var("KILN_DATA_DIR")
+    {
+        return Ok(PathBuf::from(dir));
+    }
+    app.path().app_data_dir().map_err(|e| e.to_string())
+}
+
+fn secret_store() -> Box<dyn SecretStore> {
+    if cfg!(debug_assertions) && std::env::var("KILN_DEV_SECRETS").as_deref() == Ok("memory") {
+        tracing::warn!("KILN_DEV_SECRETS=memory: API keys are kept in memory only (debug build)");
+        return Box::new(kiln_store::MemoryStore::new());
+    }
+    Box::new(KeychainStore::new())
+}
+
+impl AppState {
+    pub fn open(app: &AppHandle) -> Result<Self, String> {
+        let dir = data_dir(app)?;
+        std::fs::create_dir_all(&dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
+        let path = dir.join("kiln.db");
+        let store = Store::open(&path).map_err(|e| format!("open {}: {e}", path.display()))?;
+        tracing::info!(db = %path.display(), "database ready");
+        Ok(Self {
+            store: Mutex::new(store),
+            secrets: secret_store(),
+            running: Mutex::new(HashMap::new()),
+        })
+    }
+
+    /// The database. Hold the guard only for synchronous queries, never across `.await`.
+    pub fn store(&self) -> MutexGuard<'_, Store> {
+        self.store.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// Register a cancellable call under `id` (replacing any previous one).
+    pub fn begin(&self, id: &str) -> CancellationToken {
+        let token = CancellationToken::new();
+        if let Some(old) = self
+            .running
+            .lock()
+            .unwrap()
+            .insert(id.to_string(), token.clone())
+        {
+            old.cancel();
+        }
+        token
+    }
+
+    pub fn end(&self, id: &str) {
+        self.running.lock().unwrap().remove(id);
+    }
+
+    pub fn cancel(&self, id: &str) -> bool {
+        match self.running.lock().unwrap().remove(id) {
+            Some(t) => {
+                t.cancel();
+                true
+            }
+            None => false,
+        }
+    }
+}

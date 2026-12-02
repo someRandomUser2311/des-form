@@ -6,6 +6,8 @@ use specta::Type;
 pub struct DevStartup {
     /// Folder to open in the debug preview page (`KILN_DEV_OPEN`).
     pub open_folder: Option<String>,
+    /// mockllm address for the provider self-test page (`KILN_DEV_SELFTEST`).
+    pub selftest: Option<String>,
 }
 
 /// Debug builds only: lets `KILN_DEV_OPEN=/path npm run tauri dev` jump straight
@@ -16,8 +18,11 @@ pub fn dev_startup() -> Option<DevStartup> {
     if !cfg!(debug_assertions) {
         return None;
     }
-    std::env::var("KILN_DEV_OPEN").ok().map(|f| DevStartup {
-        open_folder: Some(f),
+    let open_folder = std::env::var("KILN_DEV_OPEN").ok();
+    let selftest = std::env::var("KILN_DEV_SELFTEST").ok();
+    (open_folder.is_some() || selftest.is_some()).then_some(DevStartup {
+        open_folder,
+        selftest,
     })
 }
 

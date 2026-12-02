@@ -1,0 +1,488 @@
+//! A fake Chat Completions server. Behaviour depends on the model name:
+//!
+//! | model | behaviour |
+//! |---|---|
+//! | `mock-gpt` | streams text, calls tools, sees images |
+//! | `mock-notools` | 400 when `tools` is sent |
+//! | `mock-novision` | ignores images (answers without seeing them) |
+//! | `mock-slow` | 120 ms per word, 60 words (for cancel tests) |
+//! | `mock-429` | every other request gets 429 with `Retry-After: 1` |
+//! | `mock-nousage` | rejects `stream_options` and never reports usage |
+//! | `mock-reasoning` | rejects `max_tokens`, streams reasoning before text |
+//! | `mock-midstream-error` | sends a few words, then an error chunk |
+//!
+//! Put `[slow]` in the last user message to slow any model down.
+
+use std::convert::Infallible;
+use std::net::SocketAddr;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use axum::Router;
+use axum::body::Body;
+use axum::extract::{Path, Query, State};
+use axum::http::{HeaderMap, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use bytes::Bytes;
+use futures_util::StreamExt;
+use serde_json::{Value, json};
+
+pub const OPENAI_KEY: &str = "sk-mock";
+pub const AZURE_KEY: &str = "azure-mock";
+pub const MODELS: &[&str] = &[
+    "mock-gpt",
+    "mock-notools",
+    "mock-novision",
+    "mock-slow",
+    "mock-429",
+    "mock-nousage",
+    "mock-reasoning",
+    "mock-midstream-error",
+];
+
+#[derive(Debug, Clone)]
+pub struct Recorded {
+    pub path: String,
+    pub body: Value,
+}
+
+#[derive(Default)]
+pub struct MockState {
+    calls_429: AtomicU32,
+    requests: Mutex<Vec<Recorded>>,
+}
+
+impl MockState {
+    /// Chat request bodies received so far.
+    pub fn requests(&self) -> Vec<Recorded> {
+        self.requests.lock().unwrap().clone()
+    }
+}
+
+pub struct MockServer {
+    pub addr: SocketAddr,
+    pub state: Arc<MockState>,
+}
+
+impl MockServer {
+    /// Start on 127.0.0.1 (`port` 0 picks a free port).
+    pub async fn start(port: u16) -> std::io::Result<Self> {
+        let state = Arc::new(MockState::default());
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await?;
+        let addr = listener.local_addr()?;
+        let app = router(state.clone());
+        tokio::spawn(async move {
+            axum::serve(listener, app).await.ok();
+        });
+        Ok(Self { addr, state })
+    }
+
+    pub fn openai_base(&self) -> String {
+        format!("http://{}/v1", self.addr)
+    }
+    pub fn azure_endpoint(&self) -> String {
+        format!("http://{}", self.addr)
+    }
+}
+
+pub fn router(state: Arc<MockState>) -> Router {
+    Router::new()
+        .route("/v1/models", get(openai_models))
+        .route("/v1/chat/completions", post(openai_chat))
+        .route("/openai/models", get(azure_models))
+        .route("/openai/v1/models", get(azure_v1_models))
+        .route(
+            "/openai/deployments/{dep}/chat/completions",
+            post(azure_chat),
+        )
+        .route("/openai/v1/chat/completions", post(azure_v1_chat))
+        .with_state(state)
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Flavor {
+    OpenAi,
+    Azure,
+}
+
+fn error(status: StatusCode, message: &str, code: &str) -> Response {
+    (status, axum::Json(json!({ "error": { "message": message, "type": "invalid_request_error", "code": code } })))
+        .into_response()
+}
+
+fn bearer_ok(h: &HeaderMap) -> bool {
+    h.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok())
+        == Some(&format!("Bearer {OPENAI_KEY}"))
+}
+
+fn azure_ok(h: &HeaderMap) -> bool {
+    h.get("api-key").and_then(|v| v.to_str().ok()) == Some(AZURE_KEY)
+}
+
+fn unauthorized() -> Response {
+    error(
+        StatusCode::UNAUTHORIZED,
+        "Incorrect API key provided.",
+        "invalid_api_key",
+    )
+}
+
+fn model_list() -> Value {
+    json!({ "object": "list", "data": MODELS.iter().map(|m| json!({ "id": m, "object": "model", "owned_by": "mockllm" })).collect::<Vec<_>>() })
+}
+
+async fn openai_models(h: HeaderMap) -> Response {
+    if !bearer_ok(&h) {
+        return unauthorized();
+    }
+    axum::Json(model_list()).into_response()
+}
+
+async fn azure_models(
+    h: HeaderMap,
+    Query(q): Query<std::collections::HashMap<String, String>>,
+) -> Response {
+    if !azure_ok(&h) {
+        return error(
+            StatusCode::UNAUTHORIZED,
+            "Access denied due to invalid subscription key.",
+            "401",
+        );
+    }
+    if !q.contains_key("api-version") {
+        return error(StatusCode::NOT_FOUND, "Resource not found", "404");
+    }
+    axum::Json(model_list()).into_response()
+}
+
+async fn azure_v1_models(h: HeaderMap) -> Response {
+    if !azure_ok(&h) {
+        return error(
+            StatusCode::UNAUTHORIZED,
+            "Access denied due to invalid subscription key.",
+            "401",
+        );
+    }
+    axum::Json(model_list()).into_response()
+}
+
+async fn openai_chat(State(s): State<Arc<MockState>>, h: HeaderMap, body: Bytes) -> Response {
+    if !bearer_ok(&h) {
+        return unauthorized();
+    }
+    let Ok(body) = serde_json::from_slice::<Value>(&body) else {
+        return error(StatusCode::BAD_REQUEST, "Invalid JSON body", "invalid_json");
+    };
+    let model = body["model"].as_str().unwrap_or_default().to_string();
+    respond(&s, "/v1/chat/completions", &model, body, Flavor::OpenAi)
+}
+
+async fn azure_chat(
+    State(s): State<Arc<MockState>>,
+    h: HeaderMap,
+    Path(dep): Path<String>,
+    Query(q): Query<std::collections::HashMap<String, String>>,
+    body: Bytes,
+) -> Response {
+    if !azure_ok(&h) {
+        return error(
+            StatusCode::UNAUTHORIZED,
+            "Access denied due to invalid subscription key.",
+            "401",
+        );
+    }
+    if !q.contains_key("api-version") {
+        return error(StatusCode::NOT_FOUND, "Resource not found", "404");
+    }
+    let Ok(body) = serde_json::from_slice::<Value>(&body) else {
+        return error(StatusCode::BAD_REQUEST, "Invalid JSON body", "invalid_json");
+    };
+    if !MODELS.contains(&dep.as_str()) {
+        return error(
+            StatusCode::NOT_FOUND,
+            "The API deployment for this resource does not exist.",
+            "DeploymentNotFound",
+        );
+    }
+    respond(
+        &s,
+        "/openai/deployments/chat/completions",
+        &dep,
+        body,
+        Flavor::Azure,
+    )
+}
+
+async fn azure_v1_chat(State(s): State<Arc<MockState>>, h: HeaderMap, body: Bytes) -> Response {
+    if !azure_ok(&h) {
+        return error(
+            StatusCode::UNAUTHORIZED,
+            "Access denied due to invalid subscription key.",
+            "401",
+        );
+    }
+    let Ok(body) = serde_json::from_slice::<Value>(&body) else {
+        return error(StatusCode::BAD_REQUEST, "Invalid JSON body", "invalid_json");
+    };
+    let model = body["model"].as_str().unwrap_or_default().to_string();
+    respond(
+        &s,
+        "/openai/v1/chat/completions",
+        &model,
+        body,
+        Flavor::Azure,
+    )
+}
+
+/// Text of the last user message, and whether it has an image.
+fn last_user(body: &Value) -> (String, bool) {
+    let msgs = body["messages"].as_array().cloned().unwrap_or_default();
+    let Some(m) = msgs.iter().rev().find(|m| m["role"] == "user") else {
+        return (String::new(), false);
+    };
+    match &m["content"] {
+        Value::String(s) => (s.clone(), false),
+        Value::Array(parts) => {
+            let text = parts
+                .iter()
+                .filter_map(|p| p["text"].as_str())
+                .collect::<Vec<_>>()
+                .join(" ");
+            let image = parts.iter().any(|p| p["type"] == "image_url");
+            (text, image)
+        }
+        _ => (String::new(), false),
+    }
+}
+
+enum Reply {
+    Text {
+        reasoning: Vec<String>,
+        words: Vec<String>,
+    },
+    Tool {
+        name: String,
+    },
+}
+
+fn respond(s: &MockState, path: &str, model: &str, body: Value, flavor: Flavor) -> Response {
+    s.requests.lock().unwrap().push(Recorded {
+        path: path.into(),
+        body: body.clone(),
+    });
+    if !MODELS.contains(&model) {
+        return error(
+            StatusCode::NOT_FOUND,
+            &format!("The model `{model}` does not exist"),
+            "model_not_found",
+        );
+    }
+    let tools = body["tools"].as_array().cloned().unwrap_or_default();
+    if model == "mock-notools" && !tools.is_empty() {
+        return error(
+            StatusCode::BAD_REQUEST,
+            "tools is not supported in this model",
+            "invalid_request_error",
+        );
+    }
+    if model == "mock-nousage" && body.get("stream_options").is_some() {
+        return error(
+            StatusCode::BAD_REQUEST,
+            "Unrecognized request argument supplied: stream_options",
+            "invalid_request_error",
+        );
+    }
+    if model == "mock-reasoning" && body.get("max_tokens").is_some() {
+        return error(
+            StatusCode::BAD_REQUEST,
+            "Unsupported parameter: 'max_tokens' is not supported with this model. Use 'max_completion_tokens' instead.",
+            "unsupported_parameter",
+        );
+    }
+    if model == "mock-429" && s.calls_429.fetch_add(1, Ordering::SeqCst).is_multiple_of(2) {
+        let mut r = error(
+            StatusCode::TOO_MANY_REQUESTS,
+            "Rate limit reached for requests",
+            "rate_limit_exceeded",
+        );
+        r.headers_mut()
+            .insert(header::RETRY_AFTER, "1".parse().unwrap());
+        return r;
+    }
+
+    let (text, image) = last_user(&body);
+    let slow = model == "mock-slow" || text.contains("[slow]");
+    let forced = match &body["tool_choice"] {
+        Value::Object(o) => o
+            .get("function")
+            .and_then(|f| f["name"].as_str())
+            .map(str::to_string),
+        Value::String(s) if s == "required" => tools
+            .first()
+            .and_then(|t| t["function"]["name"].as_str())
+            .map(str::to_string),
+        _ => None,
+    };
+    let reply = if let Some(name) = forced.filter(|_| !tools.is_empty()) {
+        Reply::Tool { name }
+    } else {
+        let answer = if image {
+            if model == "mock-novision" {
+                "I don't see an image.".to_string()
+            } else {
+                "Red.".to_string()
+            }
+        } else if text.to_ascii_lowercase().contains("ready") {
+            "ready".to_string()
+        } else if slow {
+            (1..=60)
+                .map(|i| format!("word{i}"))
+                .collect::<Vec<_>>()
+                .join(" ")
+        } else {
+            let said: String = text.chars().take(80).collect();
+            format!("Hello from {model}. You said: {said}")
+        };
+        let words: Vec<String> = answer
+            .split(' ')
+            .enumerate()
+            .map(|(i, w)| {
+                if i == 0 {
+                    w.to_string()
+                } else {
+                    format!(" {w}")
+                }
+            })
+            .collect();
+        let reasoning = if model == "mock-reasoning" {
+            vec!["Thinking".into(), " about".into(), " it.".into()]
+        } else {
+            vec![]
+        };
+        Reply::Text { reasoning, words }
+    };
+
+    let prompt_tokens = (serde_json::to_string(&body["messages"])
+        .map(|s| s.len())
+        .unwrap_or(0) as u32)
+        .div_ceil(4);
+    let (completion_tokens, reasoning_tokens) = match &reply {
+        Reply::Text { reasoning, words } => (
+            words.len() as u32 + reasoning.len() as u32,
+            reasoning.len() as u32,
+        ),
+        Reply::Tool { .. } => (10, 0),
+    };
+    let usage = json!({
+        "prompt_tokens": prompt_tokens,
+        "completion_tokens": completion_tokens,
+        "total_tokens": prompt_tokens + completion_tokens,
+        "prompt_tokens_details": { "cached_tokens": 0 },
+        "completion_tokens_details": { "reasoning_tokens": reasoning_tokens }
+    });
+    let send_usage = model != "mock-nousage" && body["stream_options"]["include_usage"] == true;
+
+    if body["stream"] != true {
+        let message = match &reply {
+            Reply::Text { words, .. } => json!({ "role": "assistant", "content": words.concat() }),
+            Reply::Tool { name } => json!({ "role": "assistant", "content": null, "tool_calls": [
+                { "id": "call_mock_1", "type": "function", "function": { "name": name, "arguments": "{\"status\":\"ok\"}" } }
+            ]}),
+        };
+        let finish = if matches!(reply, Reply::Tool { .. }) {
+            "tool_calls"
+        } else {
+            "stop"
+        };
+        return axum::Json(json!({
+            "id": "chatcmpl-mock", "object": "chat.completion", "created": 0, "model": model,
+            "choices": [{ "index": 0, "message": message, "finish_reason": finish }],
+            "usage": usage
+        }))
+        .into_response();
+    }
+
+    let delay = Duration::from_millis(if slow { 120 } else { 10 });
+    let chunk = |delta: Value, finish: Value| {
+        json!({ "id": "chatcmpl-mock", "object": "chat.completion.chunk", "created": 0, "model": model,
+                "choices": [{ "index": 0, "delta": delta, "finish_reason": finish }] })
+    };
+    let mut events: Vec<(Duration, String)> = Vec::new();
+    let mut push = |d: Duration, v: Value| events.push((d, format!("data: {v}\n\n")));
+    if flavor == Flavor::Azure {
+        push(
+            Duration::ZERO,
+            json!({ "choices": [], "prompt_filter_results": [{ "prompt_index": 0, "content_filter_results": {} }] }),
+        );
+    }
+    push(
+        Duration::ZERO,
+        chunk(json!({ "role": "assistant", "content": "" }), Value::Null),
+    );
+    let finish = match &reply {
+        Reply::Text { reasoning, words } => {
+            for r in reasoning {
+                push(delay, chunk(json!({ "reasoning_content": r }), Value::Null));
+            }
+            for (i, w) in words.iter().enumerate() {
+                if model == "mock-midstream-error" && i == 3 {
+                    push(
+                        delay,
+                        json!({ "error": { "message": "The server had an error while processing your request.", "code": "server_error" } }),
+                    );
+                    break;
+                }
+                push(delay, chunk(json!({ "content": w }), Value::Null));
+            }
+            "stop"
+        }
+        Reply::Tool { name } => {
+            push(
+                delay,
+                chunk(
+                    json!({ "tool_calls": [{ "index": 0, "id": "call_mock_1", "type": "function", "function": { "name": name, "arguments": "" } }] }),
+                    Value::Null,
+                ),
+            );
+            push(
+                delay,
+                chunk(
+                    json!({ "tool_calls": [{ "index": 0, "function": { "arguments": "{\"status\":" } }] }),
+                    Value::Null,
+                ),
+            );
+            push(
+                delay,
+                chunk(
+                    json!({ "tool_calls": [{ "index": 0, "function": { "arguments": "\"ok\"}" } }] }),
+                    Value::Null,
+                ),
+            );
+            "tool_calls"
+        }
+    };
+    if model != "mock-midstream-error" {
+        push(Duration::ZERO, chunk(json!({}), json!(finish)));
+        if send_usage {
+            push(
+                Duration::ZERO,
+                json!({ "id": "chatcmpl-mock", "object": "chat.completion.chunk", "choices": [], "usage": usage }),
+            );
+        }
+        events.push((Duration::ZERO, "data: [DONE]\n\n".into()));
+    }
+
+    let stream = futures_util::stream::iter(events).then(|(d, s)| async move {
+        if !d.is_zero() {
+            tokio::time::sleep(d).await;
+        }
+        Ok::<_, Infallible>(Bytes::from(s))
+    });
+    Response::builder()
+        .header(header::CONTENT_TYPE, "text/event-stream")
+        .header(header::CACHE_CONTROL, "no-cache")
+        .body(Body::from_stream(stream))
+        .unwrap()
+}

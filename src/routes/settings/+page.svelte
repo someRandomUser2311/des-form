@@ -12,8 +12,15 @@
 	} from '@lucide/svelte';
 	import type { Component } from 'svelte';
 	import { onMount } from 'svelte';
+	import { replaceState } from '$app/navigation';
 	import EmptyState from '#lib/ui/EmptyState.svelte';
 	import { appInfo, type AppInfo } from '#lib/ipc/app.ts';
+	import { previewApi, type AssetMode } from '#lib/ipc/preview.ts';
+	import { commands } from '#lib/ipc/bindings.ts';
+	import { isTauri } from '@tauri-apps/api/core';
+	import ProvidersPanel from '#lib/settings/ProvidersPanel.svelte';
+	import ModelsPanel from '#lib/settings/ModelsPanel.svelte';
+	import { toasts } from '#lib/ui/toast.svelte.ts';
 	import { theme } from '#lib/shell/theme.svelte.ts';
 	import type { ThemeMode } from '#lib/shell/theme.ts';
 
@@ -27,12 +34,12 @@
 	};
 
 	const sections: Section[] = [
-		{ key: 'providers', label: 'Providers', icon: Plug, group: 'Models', blurb: 'LiteLLM / OpenAI-compatible and Azure OpenAI endpoints. Keys live in the macOS Keychain.', milestone: 'M2' },
-		{ key: 'models', label: 'Models', icon: Cpu, group: 'Models', blurb: 'Capabilities, context windows and prices for each model.', milestone: 'M2' },
+		{ key: 'providers', label: 'Providers', icon: Plug, group: 'Models', blurb: 'LiteLLM / OpenAI-compatible and Azure OpenAI endpoints. Keys live in the macOS Keychain.' },
+		{ key: 'models', label: 'Models', icon: Cpu, group: 'Models', blurb: 'Capabilities, context windows and prices for each model.' },
 		{ key: 'roles', label: 'Model roles', icon: Route, group: 'Models', blurb: 'Which model leads design, makes small edits, reads images, writes motion and does utility work.', milestone: 'M5' },
 		{ key: 'agent', label: 'Agent', icon: Bot, group: 'Models', blurb: 'Step and token limits, context and compaction.', milestone: 'M4' },
 		{ key: 'editor', label: 'Editor & preview', icon: MousePointer2, group: 'App', blurb: 'Selection, manual edits and preview behaviour.', milestone: 'M7' },
-		{ key: 'privacy', label: 'Privacy & network', icon: Shield, group: 'App', blurb: 'Preview asset mode (Fully local / Allow https images & fonts) and usage logs.', milestone: 'M1' },
+		{ key: 'privacy', label: 'Privacy & network', icon: Shield, group: 'App', blurb: 'What the design preview may load from the internet.' },
 		{ key: 'appearance', label: 'Appearance', icon: SunMoon, group: 'App', blurb: 'Theme for the app window.' },
 		{ key: 'storage', label: 'Storage', icon: HardDrive, group: 'App', blurb: 'Projects folder, revision storage and cleanup.', milestone: 'M14' },
 		{ key: 'about', label: 'About', icon: Info, group: 'App', blurb: 'Version and licences.' }
@@ -41,6 +48,22 @@
 	let current = $state('providers');
 	const section = $derived(sections.find((s) => s.key === current) ?? sections[0]);
 	let info = $state<AppInfo | null>(null);
+	let assetMode = $state<AssetMode>('fullyLocal');
+
+	const assetModes: [AssetMode, string, string][] = [
+		['fullyLocal', 'Fully local', 'Only the project’s own files load. Remote images and fonts show as missing.'],
+		['allowHttpsAssets', 'Allow https images & fonts', 'Also load images, fonts and stylesheets from https:// URLs. Scripts always stay local.']
+	];
+
+	async function setAssetMode(mode: AssetMode) {
+		try {
+			await previewApi().setAssetMode(mode);
+			assetMode = mode;
+			toasts.show(mode === 'fullyLocal' ? 'Preview: fully local' : 'Preview: https images & fonts allowed', 'success');
+		} catch (e) {
+			toasts.show((e as Error).message, 'error');
+		}
+	}
 
 	const themes: [ThemeMode, string][] = [
 		['system', 'System'],
@@ -52,11 +75,12 @@
 		const hash = location.hash.slice(1);
 		if (sections.some((s) => s.key === hash)) current = hash;
 		appInfo().then((i: AppInfo | null) => (info = i));
+		if (isTauri()) commands.previewAssetMode().then((m) => (assetMode = m));
 	});
 
 	function go(key: string) {
 		current = key;
-		history.replaceState(history.state, '', `#${key}`);
+		replaceState(`#${key}`, {});
 	}
 </script>
 
@@ -77,14 +101,43 @@
 		</nav>
 		<div class="spanel">
 			<div class="spanel-inner">
-				<div class="sec-head">
-					<div class="grow">
-						<h2>{section.label}</h2>
-						<p class="muted">{section.blurb}</p>
+				{#if section.key === 'providers'}
+					<ProvidersPanel />
+				{:else if section.key === 'models'}
+					<ModelsPanel />
+				{:else}
+					<div class="sec-head">
+						<div class="grow">
+							<h2>{section.label}</h2>
+							<p class="muted">{section.blurb}</p>
+						</div>
 					</div>
-				</div>
+				{/if}
 
-				{#if section.key === 'appearance'}
+				{#if section.key === 'providers' || section.key === 'models'}
+					<!-- rendered above -->
+				{:else if section.key === 'privacy'}
+					<div class="card">
+						<div class="set-row">
+							<div class="lbl">
+								<b>Preview assets</b><span>Applies to every project’s preview. Exported files are not affected.</span>
+							</div>
+						</div>
+						{#each assetModes as [mode, label, hint] (mode)}
+							<label class="set-row radio-row">
+								<input type="radio" name="asset-mode" checked={assetMode === mode} onchange={() => setAssetMode(mode)} />
+								<div class="lbl"><b>{label}</b><span>{hint}</span></div>
+							</label>
+						{/each}
+					</div>
+					<div class="card">
+						<div class="set-row">
+							<div class="lbl">
+								<b>Usage log</b><span>Kiln records token counts and timings for every model call, never prompts or replies. See the Usage page.</span>
+							</div>
+						</div>
+					</div>
+				{:else if section.key === 'appearance'}
 					<div class="card">
 						<div class="set-row">
 							<div class="lbl"><b>Theme</b><span>System follows macOS light and dark mode.</span></div>
@@ -217,6 +270,13 @@
 		display: flex;
 		align-items: center;
 		gap: 8px;
+	}
+	.radio-row {
+		cursor: pointer;
+	}
+	.radio-row input {
+		accent-color: var(--accent);
+		margin: 0;
 	}
 	.brand-mark.big {
 		width: 40px;

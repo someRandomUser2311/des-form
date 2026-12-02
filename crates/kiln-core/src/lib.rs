@@ -1,5 +1,7 @@
 //! Shared domain types, ids and errors used across Kiln crates.
 
+pub mod llm;
+
 use serde::Serialize;
 
 /// Errors surfaced to the UI. Messages must never contain secrets (API keys, auth headers).
