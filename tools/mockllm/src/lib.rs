@@ -10,6 +10,7 @@
 //! | `mock-nousage` | rejects `stream_options` and never reports usage |
 //! | `mock-reasoning` | rejects `max_tokens`, streams reasoning before text |
 //! | `mock-midstream-error` | sends a few words, then an error chunk |
+//! | `mock-agent` | a scripted design agent, see [`agent`] |
 //!
 //! Put `[slow]` in the last user message to slow any model down.
 
@@ -29,6 +30,8 @@ use bytes::Bytes;
 use futures_util::StreamExt;
 use serde_json::{Value, json};
 
+pub mod agent;
+
 pub const OPENAI_KEY: &str = "sk-mock";
 pub const AZURE_KEY: &str = "azure-mock";
 pub const MODELS: &[&str] = &[
@@ -40,6 +43,7 @@ pub const MODELS: &[&str] = &[
     "mock-nousage",
     "mock-reasoning",
     "mock-midstream-error",
+    "mock-agent",
 ];
 
 #[derive(Debug, Clone)]
@@ -262,9 +266,8 @@ enum Reply {
         reasoning: Vec<String>,
         words: Vec<String>,
     },
-    Tool {
-        name: String,
-    },
+    /// Tool calls: (name, JSON arguments).
+    Calls(Vec<(String, String)>),
 }
 
 fn respond(s: &MockState, path: &str, model: &str, body: Value, flavor: Flavor) -> Response {
@@ -326,7 +329,15 @@ fn respond(s: &MockState, path: &str, model: &str, body: Value, flavor: Flavor) 
         _ => None,
     };
     let reply = if let Some(name) = forced.filter(|_| !tools.is_empty()) {
-        Reply::Tool { name }
+        Reply::Calls(vec![(name, "{\"status\":\"ok\"}".into())])
+    } else if model == "mock-agent" {
+        match agent::script(&body, &text) {
+            agent::Script::Calls(c) => Reply::Calls(c),
+            agent::Script::Text(t) => Reply::Text {
+                reasoning: vec![],
+                words: t.split_inclusive(' ').map(str::to_string).collect(),
+            },
+        }
     } else {
         let answer = if image {
             if model == "mock-novision" {
@@ -373,7 +384,7 @@ fn respond(s: &MockState, path: &str, model: &str, body: Value, flavor: Flavor) 
             words.len() as u32 + reasoning.len() as u32,
             reasoning.len() as u32,
         ),
-        Reply::Tool { .. } => (10, 0),
+        Reply::Calls(c) => (c.iter().map(|(_, a)| a.len() as u32 / 4 + 10).sum(), 0),
     };
     let usage = json!({
         "prompt_tokens": prompt_tokens,
@@ -387,11 +398,13 @@ fn respond(s: &MockState, path: &str, model: &str, body: Value, flavor: Flavor) 
     if body["stream"] != true {
         let message = match &reply {
             Reply::Text { words, .. } => json!({ "role": "assistant", "content": words.concat() }),
-            Reply::Tool { name } => json!({ "role": "assistant", "content": null, "tool_calls": [
-                { "id": "call_mock_1", "type": "function", "function": { "name": name, "arguments": "{\"status\":\"ok\"}" } }
-            ]}),
+            Reply::Calls(c) => {
+                json!({ "role": "assistant", "content": null, "tool_calls": c.iter().enumerate().map(|(i, (name, args))|
+                json!({ "id": format!("call_mock_{}", i + 1), "type": "function", "function": { "name": name, "arguments": args } })
+            ).collect::<Vec<_>>() })
+            }
         };
-        let finish = if matches!(reply, Reply::Tool { .. }) {
+        let finish = if matches!(reply, Reply::Calls(_)) {
             "tool_calls"
         } else {
             "stop"
@@ -438,28 +451,27 @@ fn respond(s: &MockState, path: &str, model: &str, body: Value, flavor: Flavor) 
             }
             "stop"
         }
-        Reply::Tool { name } => {
-            push(
-                delay,
-                chunk(
-                    json!({ "tool_calls": [{ "index": 0, "id": "call_mock_1", "type": "function", "function": { "name": name, "arguments": "" } }] }),
-                    Value::Null,
-                ),
-            );
-            push(
-                delay,
-                chunk(
-                    json!({ "tool_calls": [{ "index": 0, "function": { "arguments": "{\"status\":" } }] }),
-                    Value::Null,
-                ),
-            );
-            push(
-                delay,
-                chunk(
-                    json!({ "tool_calls": [{ "index": 0, "function": { "arguments": "\"ok\"}" } }] }),
-                    Value::Null,
-                ),
-            );
+        Reply::Calls(calls) => {
+            // Arguments arrive in pieces, like a real model.
+            let size = if model == "mock-agent" { 64 } else { 10 };
+            for (i, (name, args)) in calls.iter().enumerate() {
+                push(
+                    delay,
+                    chunk(
+                        json!({ "tool_calls": [{ "index": i, "id": format!("call_mock_{}", i + 1), "type": "function", "function": { "name": name, "arguments": "" } }] }),
+                        Value::Null,
+                    ),
+                );
+                for piece in agent::chunks(args, size) {
+                    push(
+                        delay,
+                        chunk(
+                            json!({ "tool_calls": [{ "index": i, "function": { "arguments": piece } }] }),
+                            Value::Null,
+                        ),
+                    );
+                }
+            }
             "tool_calls"
         }
     };

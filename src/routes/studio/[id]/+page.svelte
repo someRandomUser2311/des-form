@@ -7,7 +7,6 @@
 		Columns2,
 		Download,
 		Eye,
-		FolderOpen,
 		Hand,
 		History,
 		House,
@@ -19,7 +18,6 @@
 		Redo2,
 		RotateCw,
 		Smartphone,
-		Sparkles,
 		Tablet,
 		TriangleAlert,
 		Type,
@@ -42,10 +40,10 @@
 		type ProjectInfo
 	} from '#lib/ipc/projects.ts';
 	import ExportModal from '#lib/projects/ExportModal.svelte';
-	import { kindMeta } from '#lib/projects/meta.ts';
 	import RenameModal from '#lib/projects/RenameModal.svelte';
 	import { projects } from '#lib/projects/store.svelte.ts';
 	import Canvas from '#lib/studio/canvas/Canvas.svelte';
+	import ChatPanel from '#lib/studio/chat/ChatPanel.svelte';
 	import CodeView from '#lib/studio/code/CodeView.svelte';
 	import {
 		DEFAULT_LAYOUT,
@@ -274,6 +272,11 @@
 		void (codeView?.settle() ?? Promise.resolve()).then(() => (exporting = target));
 	}
 
+	function openFile(path: string) {
+		codePath = path;
+		if (layout.view === 'preview') setLayout({ view: 'split' });
+	}
+
 	function renamed(i: ProjectInfo) {
 		if (opened) opened.info = i;
 		projects.upsert(i);
@@ -345,30 +348,21 @@
 	{:else}
 		{@const p = opened.info.project}
 		<div class="body" class:split={layout.view === 'split'} class:code-only={layout.view === 'code'}>
-			<section class="chat">
-				<div class="chat-head"><strong>Chat</strong><span class="spacer"></span></div>
-				<div class="msgs">
-					{#if p.brief}
-						<div class="msg-user">{p.brief}</div>
-					{/if}
-					<div class="msg-ai">
-						<div class="who"><span class="role-chip">Kiln</span><span class="spacer"></span></div>
-						<p class="small">
-							Started from the <b>{kindMeta(p.kind).label.toLowerCase()}</b> template{ds ? ` in ${ds.name}` : ''}. Chat with the
-							design agent is coming next — for now, edit the code or double-click text in the preview.
-						</p>
-					</div>
-				</div>
-				<div class="chat-foot">
-					<button class="btn ghost sm" onclick={() => revealProject(p.id).catch((e) => toasts.show(e.message, 'error'))}>
-						<span class="icon-sm"><FolderOpen /></span><span class="mono xs truncate">{opened.info.folder}</span>
-					</button>
-					<div class="composer disabled">
-						<textarea rows="2" disabled placeholder="Describe a change… (agent coming soon)"></textarea>
-						<div class="bar"><span class="spacer"></span><span class="send"><Sparkles /></span></div>
-					</div>
-				</div>
-			</section>
+			<ChatPanel
+				projectId={p.id}
+				brief={p.brief}
+				folder={opened.info.folder}
+				onReveal={() => revealProject(p.id).catch((e) => toasts.show(e.message, 'error'))}
+				onFiles={(paths) => void diskChanged(paths, false)}
+				onHistory={(h) => {
+					if (opened) opened.history = h;
+				}}
+				onUndone={(r) => {
+					if (opened) opened.history = r.history;
+					if (r.changed.length) void diskChanged(r.changed, true);
+				}}
+				onOpenFile={openFile}
+			/>
 
 			{#if showCanvas}
 				<section class="canvas-col">
@@ -526,104 +520,6 @@
 	}
 	.body.split {
 		grid-template-columns: 340px minmax(0, 1fr) minmax(0, 1fr);
-	}
-	.chat {
-		display: flex;
-		flex-direction: column;
-		min-height: 0;
-		background: var(--surface);
-		border-right: 1px solid var(--border);
-	}
-	.chat-head {
-		display: flex;
-		align-items: center;
-		gap: 6px;
-		padding: 8px 10px 8px 14px;
-		border-bottom: 1px solid var(--border);
-		height: 41px;
-	}
-	.msgs {
-		flex: 1;
-		overflow: auto;
-		padding: 14px;
-		display: flex;
-		flex-direction: column;
-		gap: 14px;
-	}
-	.msg-user {
-		align-self: flex-end;
-		max-width: 90%;
-		background: var(--surface-2);
-		border: 1px solid var(--border);
-		border-radius: 14px 14px 4px 14px;
-		padding: 9px 12px;
-		white-space: pre-wrap;
-	}
-	.msg-ai {
-		display: flex;
-		flex-direction: column;
-		gap: 6px;
-	}
-	.who {
-		display: flex;
-		align-items: center;
-		gap: 6px;
-		font-size: 12px;
-		color: var(--text-3);
-	}
-	.role-chip {
-		font-size: 11px;
-		font-weight: 600;
-		padding: 1px 7px;
-		border-radius: 99px;
-		background: var(--accent-soft);
-		color: var(--accent);
-	}
-	.chat-foot {
-		display: flex;
-		flex-direction: column;
-		gap: 4px;
-		padding: 0 10px 10px;
-	}
-	.chat-foot > .btn {
-		justify-content: flex-start;
-		max-width: 100%;
-		color: var(--text-3);
-	}
-	.composer {
-		border: 1px solid var(--border-strong);
-		border-radius: 14px;
-		background: var(--surface);
-	}
-	.composer.disabled {
-		opacity: 0.6;
-	}
-	.composer textarea {
-		width: 100%;
-		border: 0;
-		outline: none;
-		resize: none;
-		padding: 9px 12px 4px;
-		background: transparent;
-		min-height: 44px;
-	}
-	.composer .bar {
-		display: flex;
-		align-items: center;
-		padding: 6px 8px;
-	}
-	.send {
-		width: 28px;
-		height: 28px;
-		border-radius: 8px;
-		background: var(--surface-2);
-		color: var(--text-3);
-		display: grid;
-		place-items: center;
-	}
-	.send :global(svg) {
-		width: 14px;
-		height: 14px;
 	}
 	.canvas-col {
 		position: relative;

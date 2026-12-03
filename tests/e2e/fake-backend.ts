@@ -6,8 +6,8 @@ import type { Page } from '@playwright/test';
  * like the real IPC does. The real commands are covered by Rust tests and the
  * native self-test (`/dev/selftest`).
  */
-export async function installFakeBackend(page: Page, opts: { onboarded?: boolean; seedProjects?: boolean } = {}) {
-	await page.addInitScript(({ onboarded, seedProjects }: { onboarded: boolean; seedProjects: boolean }) => {
+export async function installFakeBackend(page: Page, opts: { onboarded?: boolean; seedProjects?: boolean; agentModel?: boolean } = {}) {
+	await page.addInitScript(({ onboarded, seedProjects, agentModel }: { onboarded: boolean; seedProjects: boolean; agentModel: boolean }) => {
 		type Row = Record<string, unknown>;
 		const callbacks = new Map<number, (m: unknown) => void>();
 		let nextCb = 1;
@@ -24,6 +24,8 @@ export async function installFakeBackend(page: Page, opts: { onboarded?: boolean
 			/** Per project: revisions (full file maps), HEAD index and the current files. */
 			repos: {} as Record<string, { revs: { label: string; files: Record<string, string>; at: number }[]; head: number; files: Record<string, string> }>,
 			defaultDs: 'editorial',
+			/** Per project chat: messages, tool calls and runs, as the real store keeps them. */
+			chats: {} as Record<string, { title: string; messages: Row[]; toolCalls: Row[]; runs: Row[] }>,
 			seeded: false
 		};
 		// Survive full page loads within a test (sessionStorage is per tab).
@@ -106,6 +108,21 @@ export async function installFakeBackend(page: Page, opts: { onboarded?: boolean
 			r.files = { ...r.revs[to].files };
 			const changed = [...new Set([...Object.keys(before), ...Object.keys(r.files)])].filter((k) => before[k] !== r.files[k]);
 			return { history: historyOf(pid), changed };
+		};
+
+		if (agentModel && !state.providers.length) {
+			state.providers.push({ id: 'prov-agent', kind: 'openai', name: 'Fake', baseUrl: 'https://fake.test/v1', keyHint: '…mock', headers: [], azureApiVersion: null, azureV1Route: false, allowPrivateNetwork: false, lastTest: null, createdAt: now() });
+			const m = addModel('prov-agent', 'fake-agent', 'manual');
+			state.settings.defaultModelId = m.id as string;
+		}
+
+		// ---- agent ----------------------------------------------------------
+		const chatOf = (pid: string) => (state.chats[pid] ??= { title: 'Chat', messages: [], toolCalls: [], runs: [] });
+		const message = (pid: string, runId: string, role: string, text: string): Row => {
+			const c = chatOf(pid);
+			const m = { id: id(), chatId: `chat-${pid}`, runId, seq: c.messages.length + 1, role, text, reasoning: '', toolCallId: null, notice: null, model: role === 'assistant' ? 'fake-agent' : null, createdAt: now() };
+			c.messages.push(m);
+			return m;
 		};
 
 		/** Tauri event listeners registered through plugin:event|listen. */
@@ -254,6 +271,26 @@ export async function installFakeBackend(page: Page, opts: { onboarded?: boolean
 				return { path: a.path, hash: hash(a.text as string) };
 			},
 			project_history: (a) => historyOf(proj(a.id).id as string),
+			chat_transcript: (a) => {
+				const pid = proj(a.projectId).id as string;
+				const c = chatOf(pid);
+				return structuredClone({
+					chat: { id: `chat-${pid}`, projectId: pid, title: c.title, createdAt: now(), updatedAt: now() },
+					messages: c.messages.filter((m) => m.role !== 'tool'),
+					toolCalls: c.toolCalls,
+					runs: c.runs,
+					model: state.models.find((m) => m.id === state.settings.defaultModelId) ?? null
+				});
+			},
+			agent_cancel: (a) => (state.cancelled.add(`run:${a.projectId}`), true),
+			continue_prompt: () => 'Continue where you left off.',
+			undo_run: (a) => {
+				for (const [pid, c] of Object.entries(state.chats)) {
+					const run = c.runs.find((r) => r.id === a.runId);
+					if (run) return restore(pid, Math.max(0, state.repos[pid].head - 1));
+				}
+				throw { kind: 'notFound', message: 'run' };
+			},
 			undo_project: (a) => {
 				const pid = proj(a.id).id as string;
 				return restore(pid, Math.max(0, state.repos[pid].head - 1));
@@ -279,6 +316,64 @@ export async function installFakeBackend(page: Page, opts: { onboarded?: boolean
 		};
 
 		const asyncHandlers: Record<string, (a: Row) => Promise<unknown>> = {
+			/** A scripted run: a sentence, an edit to styles.css, a summary. Stops when cancelled. */
+			async agent_send(a) {
+				const pid = proj(a.projectId).id as string;
+				const ch = a.onEvent as { id: number };
+				const c = chatOf(pid);
+				const r = state.repos[pid];
+				state.cancelled.delete(`run:${pid}`);
+				let n = 0;
+				const out = (m: unknown) => send(ch, m, n++);
+				const run: Row = { id: id(), projectId: pid, chatId: `chat-${pid}`, status: 'running', modelId: state.settings.defaultModelId, modelName: 'fake-agent', providerName: 'Fake', steps: 0, promptTokens: 0, completionTokens: 0, baseRevisionId: `${pid}-r${r.head}`, revisionId: null, error: null, limitReason: null, startedAt: now(), endedAt: null };
+				c.runs.push(run);
+				out({ type: 'runStarted', run: structuredClone(run), message: message(pid, run.id as string, 'user', a.prompt as string) });
+				const stopped = () => state.cancelled.has(`run:${pid}`);
+				const finish = (status: string) => {
+					let changed = false;
+					if (JSON.stringify(r.files) !== JSON.stringify(r.revs[r.head].files)) {
+						r.revs = r.revs.slice(0, r.head + 1);
+						r.revs.push({ label: 'Tightened spacing', files: { ...r.files }, at: now() });
+						r.head = r.revs.length - 1;
+						changed = true;
+					}
+					Object.assign(run, { status, endedAt: now(), promptTokens: 2400, completionTokens: 180, revisionId: changed ? `${pid}-r${r.head}` : null });
+					out({ type: 'runFinished', run: structuredClone(run), history: historyOf(pid) });
+					return structuredClone(run);
+				};
+				const stream = async (text: string) => {
+					for (const w of text.split(/(?<= )/)) {
+						if (stopped()) return false;
+						await sleep(60);
+						out({ type: 'agent', event: { type: 'textDelta', text: w } });
+					}
+					return true;
+				};
+				run.steps = 1;
+				out({ type: 'agent', event: { type: 'stepStarted', step: 1 } });
+				if (!(await stream("I'll tighten the spacing in styles.css. "))) return finish('cancelled');
+				out({ type: 'agent', event: { type: 'toolPending', index: 0, name: 'edit_file', path: 'styles.css' } });
+				await sleep(300);
+				if (stopped()) return finish('cancelled');
+				const m1 = message(pid, run.id as string, 'assistant', "I'll tighten the spacing in styles.css.");
+				out({ type: 'message', message: m1 });
+				const tool: Row = { id: id(), runId: run.id, messageId: m1.id, callId: 'call_1', name: 'edit_file', args: '{}', status: 'running', summary: '', path: 'styles.css', added: 0, removed: 0, ms: 0, createdAt: now() };
+				c.toolCalls.push(tool);
+				out({ type: 'tool', tool: structuredClone(tool) });
+				r.files['styles.css'] = (r.files['styles.css'] ?? '') + '\n.hero { padding: 32px 24px; }\n';
+				Object.assign(tool, { status: 'ok', summary: 'Edited styles.css', added: 1, removed: 0, ms: 3 });
+				out({ type: 'tool', tool: structuredClone(tool) });
+				out({ type: 'agent', event: { type: 'filesChanged', paths: ['styles.css'] } });
+				run.steps = 2;
+				out({ type: 'agent', event: { type: 'stepStarted', step: 2 } });
+				if (!(await stream('Done. The hero now has **tighter** padding on small screens.'))) return finish('cancelled');
+				out({ type: 'message', message: message(pid, run.id as string, 'assistant', 'Done. The hero now has **tighter** padding on small screens.') });
+				out({ type: 'agent', event: { type: 'usage', promptTokens: 2400, completionTokens: 180 } });
+				const result = finish('done');
+				if (c.title === 'Chat') c.title = 'Tighter hero spacing';
+				out({ type: 'named', chatTitle: c.title, revisionLabel: 'Tightened spacing' });
+				return result;
+			},
 			async test_provider(a) {
 				const p = state.providers.find((x) => x.id === a.id)!;
 				const ch = a.onCheck as { id: number };
@@ -355,5 +450,5 @@ export async function installFakeBackend(page: Page, opts: { onboarded?: boolean
 				throw { kind: 'internal', message: `fake backend: no command ${cmd}` };
 			}
 		};
-	}, { onboarded: opts.onboarded ?? false, seedProjects: opts.seedProjects ?? false });
+	}, { onboarded: opts.onboarded ?? false, seedProjects: opts.seedProjects ?? false, agentModel: opts.agentModel ?? false });
 }

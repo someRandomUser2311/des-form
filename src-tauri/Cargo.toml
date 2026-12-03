@@ -20,6 +20,7 @@ kiln-preview = { path = "../crates/kiln-preview", features = ["specta"] }
 kiln-sourcemap = { path = "../crates/kiln-sourcemap" }
 kiln-store = { path = "../crates/kiln-store", features = ["specta"] }
 kiln-providers = { path = "../crates/kiln-providers", features = ["specta"] }
+kiln-agent = { path = "../crates/kiln-agent", features = ["specta"] }
 tokio-util = "0.7"
 tauri = { version = "2.13", features = [] }
 tauri-plugin-dialog = "2"

@@ -53,6 +53,24 @@ KILN_DATA_DIR=/tmp/kiln-data KILN_PROJECTS_DIR=/tmp/kiln-projects KILN_DEV_SECRE
   KILN_DEV_SELFTEST=projects:/tmp/kiln-export npm run tauri dev   # logs "SELFTEST PASS"
 ```
 
+### Agent (M4)
+
+The Studio's chat runs the design agent on the project's model (the project's own choice, else the default model). The agent works through tools — `list_files`, `read_file`, `write_file`, `edit_file` (exact, unique replacements, with errors that point at the near miss) and `read_design_system` — sandboxed to the project folder (no `..`, absolute paths, hidden files, `.kiln` or `node_modules`). Models without tool support (`tools` off in Settings → Models) get the same job through `<artifact path="…">` blocks in their reply.
+
+- **Runs:** at most 24 steps and 400k tokens; a run that hits a limit offers **Continue**. **Stop** cancels mid-stream: files already written stay, the half-streamed tool call never runs, and the saved conversation stays valid for the next message.
+- **Chat:** replies render as Markdown; each tool call is a row with its file and +/− lines (click the file to open it in the code view); reasoning shows as a collapsible Thought; retries (429s, timeouts) show while they wait. The preview and code view refresh as each file is written. A brief typed on Home is sent when the Studio opens an empty chat.
+- **History:** a run is one revision. **Undo** on a run is a plain undo when it's the latest change; otherwise only the files that run changed are put back, as a new revision.
+- **Utility calls:** after a run, the default model names the chat (first message) and the revision ("Added Journal link"). Every call, including these, is in the usage log with its project, chat and run.
+- Runs, messages and tool calls are stored in `kiln.db`; runs still marked running when Kiln quit are closed as interrupted at the next start.
+
+`tools/mockllm` has a scripted `mock-agent` model for this: it builds a two-file page from a brief, adds a Journal link with `edit_file` when asked, slows down with `[slow]` in the message, answers with artifact blocks for `[artifact]`, and loops on "loop". The agent self-test drives the real Studio against it (build from a brief, an `edit_file` change, Stop mid-run, Undo, the Utility names, usage rows):
+
+```bash
+cargo run -p mockllm   # in another terminal
+KILN_DATA_DIR=/tmp/kiln-data KILN_PROJECTS_DIR=/tmp/kiln-projects KILN_DEV_SECRETS=memory \
+  KILN_DEV_SELFTEST=agent:http://127.0.0.1:4320 npm run tauri dev   # logs "SELFTEST PASS"
+```
+
 Debug-build-only environment variables (release builds ignore them):
 
 | Variable | Effect |
@@ -62,6 +80,7 @@ Debug-build-only environment variables (release builds ignore them):
 | `KILN_DEV_SECRETS=memory` | Keep secrets in memory instead of the Keychain (avoids Keychain prompts after each rebuild) |
 | `KILN_DEV_SELFTEST=<url>` | Open `/dev/selftest` and run the provider self-test against mockllm at `<url>` |
 | `KILN_DEV_SELFTEST=projects:<dir>` | Run the projects self-test, writing its exports to `<dir>` |
+| `KILN_DEV_SELFTEST=agent:<url>` | Run the agent self-test against mockllm at `<url>` |
 | `KILN_DEV_OPEN=<folder>` | Open `/dev/preview` on a folder |
 
 `/dev/chat` is a scratch chat for trying a model, with Stop.

@@ -4,6 +4,7 @@
 //! The database never holds secrets: API keys and secret header values live in the
 //! keychain, keyed by provider id. Everything else about a provider is here.
 
+mod chat;
 mod migrations;
 mod models;
 mod projects;
@@ -17,6 +18,7 @@ use std::path::Path;
 
 use rusqlite::Connection;
 
+pub use chat::{MessageRole, MessageRow, RunEnd, RunRow, RunStatus, ToolCallRow, ToolStatus};
 pub use models::{Detected, ModelPatch, ModelRow, ModelSource, TokenParam};
 pub use projects::{ChatRow, ProjectKind, ProjectRow};
 pub use providers::{HeaderRow, ProviderKind, ProviderRow, TestResult};

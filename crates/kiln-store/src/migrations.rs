@@ -3,7 +3,7 @@
 use rusqlite_migration::{M, Migrations};
 
 pub(crate) fn migrations() -> Migrations<'static> {
-    Migrations::new(vec![M::up(V1), M::up(V2)])
+    Migrations::new(vec![M::up(V1), M::up(V2), M::up(V3)])
 }
 
 /// v1 (M2): settings, providers, models, usage log.
@@ -136,4 +136,60 @@ CREATE TABLE revision_files (
     size        INTEGER NOT NULL,
     PRIMARY KEY (revision_id, path)
 ) WITHOUT ROWID;
+"#;
+
+/// v3 (M4): agent runs, the chat transcript and tool calls.
+const V3: &str = r#"
+CREATE TABLE runs (
+    id               TEXT PRIMARY KEY,
+    project_id       TEXT NOT NULL REFERENCES projects (id) ON DELETE CASCADE,
+    chat_id          TEXT NOT NULL REFERENCES chats (id) ON DELETE CASCADE,
+    status           TEXT NOT NULL CHECK (status IN ('running', 'done', 'error', 'cancelled', 'limit')),
+    model_id         TEXT,
+    model_name       TEXT NOT NULL,
+    provider_name    TEXT NOT NULL,
+    steps            INTEGER NOT NULL DEFAULT 0,
+    prompt_tokens    INTEGER NOT NULL DEFAULT 0,
+    completion_tokens INTEGER NOT NULL DEFAULT 0,
+    base_revision_id TEXT,                   -- HEAD before the run (undo run goes back here)
+    revision_id      TEXT,                   -- the run's revision, if it changed files
+    error            TEXT,
+    limit_reason     TEXT,                   -- 'steps' or 'tokens'
+    started_at       INTEGER NOT NULL,
+    ended_at         INTEGER
+);
+CREATE INDEX runs_chat ON runs (chat_id, started_at);
+
+CREATE TABLE messages (
+    id           TEXT PRIMARY KEY,
+    chat_id      TEXT NOT NULL REFERENCES chats (id) ON DELETE CASCADE,
+    run_id       TEXT,
+    seq          INTEGER NOT NULL,
+    role         TEXT NOT NULL CHECK (role IN ('user', 'assistant', 'tool')),
+    text         TEXT NOT NULL DEFAULT '',
+    reasoning    TEXT NOT NULL DEFAULT '',
+    tool_calls   TEXT NOT NULL DEFAULT '[]', -- JSON, assistant messages: the model's tool calls
+    tool_call_id TEXT,                       -- tool messages: which call this answers
+    notice       TEXT,                       -- e.g. "Retried after a 429"
+    model        TEXT,
+    created_at   INTEGER NOT NULL,
+    UNIQUE (chat_id, seq)
+);
+
+CREATE TABLE tool_calls (
+    id          TEXT PRIMARY KEY,            -- run id + the model's call id
+    run_id      TEXT NOT NULL REFERENCES runs (id) ON DELETE CASCADE,
+    message_id  TEXT NOT NULL,
+    call_id     TEXT NOT NULL,
+    name        TEXT NOT NULL,
+    args        TEXT NOT NULL,               -- JSON text as the model sent it (file contents trimmed)
+    status      TEXT NOT NULL CHECK (status IN ('running', 'ok', 'error')),
+    summary     TEXT NOT NULL DEFAULT '',
+    path        TEXT,
+    added       INTEGER NOT NULL DEFAULT 0,
+    removed     INTEGER NOT NULL DEFAULT 0,
+    ms          INTEGER NOT NULL DEFAULT 0,
+    created_at  INTEGER NOT NULL
+);
+CREATE INDEX tool_calls_run ON tool_calls (run_id, created_at);
 "#;

@@ -32,6 +32,11 @@ fn specta_builder() -> Builder<tauri::Wry> {
             commands::providers::add_model,
             commands::providers::update_model,
             commands::providers::delete_model,
+            commands::agent::agent_send,
+            commands::agent::agent_cancel,
+            commands::agent::chat_transcript,
+            commands::agent::undo_run,
+            commands::agent::continue_prompt,
             commands::chat::chat_send,
             commands::chat::chat_cancel,
             commands::usage::usage_recent,
@@ -118,6 +123,11 @@ pub fn run() {
                 .setting(commands::settings::PREVIEW_ASSET_MODE)
             {
                 app.state::<preview::PreviewState>().set_asset_mode(mode);
+            }
+            match state.store().close_interrupted_runs() {
+                Ok(0) => {}
+                Ok(n) => tracing::info!(runs = n, "closed agent runs interrupted by the last quit"),
+                Err(e) => tracing::warn!(error = %e, "couldn't close interrupted runs"),
             }
             app.manage(state);
             app.manage(projects_rt::ProjectsRuntime::new(app.handle().clone()));

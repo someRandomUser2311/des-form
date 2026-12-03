@@ -129,6 +129,10 @@
 			const { runProjectsSelftest } = await import('#lib/dev/projectsSelftest.ts');
 			const ok = await runProjectsSelftest(dev.selftest.slice('projects:'.length), log);
 			void commands.devLog(`SELFTEST ${ok ? 'PASS' : 'FAIL'}`);
+		} else if (dev?.selftest?.startsWith('agent:')) {
+			const { runAgentSelftest } = await import('#lib/dev/agentSelftest.ts');
+			const ok = await runAgentSelftest(dev.selftest.slice('agent:'.length).replace(/\/$/, ''), log);
+			void commands.devLog(`SELFTEST ${ok ? 'PASS' : 'FAIL'}`);
 		} else if (dev?.selftest) await run(dev.selftest.replace(/\/$/, ''));
 		else log(false, 'KILN_DEV_SELFTEST is not set');
 	});

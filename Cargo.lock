@@ -2268,11 +2268,27 @@ dependencies = [
 [[package]]
 name = "kiln-agent"
 version = "0.0.1"
+dependencies = [
+ "kiln-projects",
+ "kiln-providers",
+ "mockllm",
+ "regex",
+ "serde",
+ "serde_json",
+ "similar",
+ "specta",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-util",
+ "tracing",
+]
 
 [[package]]
 name = "kiln-app"
 version = "0.0.1"
 dependencies = [
+ "kiln-agent",
  "kiln-core",
  "kiln-export",
  "kiln-preview",

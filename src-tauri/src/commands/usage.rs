@@ -21,6 +21,7 @@ fn cost(model: Option<&ModelRow>, u: &kiln_providers::Usage) -> Option<f64> {
 pub struct CallContext {
     pub chat_id: Option<String>,
     pub project_id: Option<String>,
+    pub run_id: Option<String>,
     pub role: Option<String>,
 }
 
@@ -48,7 +49,7 @@ pub fn log_call(
         project_id: ctx.project_id,
         chat_id: ctx.chat_id,
         message_id: None,
-        run_id: None,
+        run_id: ctx.run_id,
         role: ctx.role,
         purpose: purpose.into(),
         provider_id: Some(provider.id.clone()),

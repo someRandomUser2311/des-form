@@ -40,6 +40,23 @@ export const commands = {
 	updateModel: (id: string, patch: ModelPatch_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<ModelRow_Serialize>("update_model", { id, patch }, options),
 	deleteModel: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_model", { id }, options),
 	/**
+	 *  Send a message to the project's agent and stream the run on `on_event`.
+	 *  Returns the finished run.
+	 */
+	agentSend: (projectId: string, prompt: string, onEvent: Channel<ChatEvent_Deserialize>, options?: InvokeOptions) => __TAURI_INVOKE<RunRow_Serialize>("agent_send", { projectId, prompt, onEvent }, options),
+	/**  Stop the project's running agent. Returns whether one was running. */
+	agentCancel: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("agent_cancel", { projectId }, options),
+	/**  The project's chat, for the Studio. */
+	chatTranscript: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<Transcript_Serialize>("chat_transcript", { projectId }, options),
+	/**
+	 *  Take back the files a run changed. If the run is the latest revision this is
+	 *  a plain undo; otherwise its files are restored to how they were before it,
+	 *  as a new revision, keeping later changes to other files.
+	 */
+	undoRun: (runId: string, options?: InvokeOptions) => __TAURI_INVOKE<HistoryChange_Serialize>("undo_run", { runId }, options),
+	/**  The prompt the Continue button sends after a run stops at a limit. */
+	continuePrompt: (options?: InvokeOptions) => __TAURI_INVOKE<string>("continue_prompt", undefined, options),
+	/**
 	 *  Stream a reply from `model_id`. Events arrive on `on_event`; cancel with
 	 *  `chat_cancel(request_id)`.
 	 */
@@ -95,6 +112,30 @@ export const events = {
 };
 
 /* Types */
+export type AgentEvent = AgentEvent_Serialize | AgentEvent_Deserialize;
+
+export type AgentEvent_Deserialize = { type: "stepStarted"; step: number } | { type: "retrying"; attempt: number; delayMs: number; reason: string } | { type: "textDelta"; text: string } | { type: "reasoningDelta"; text: string } | 
+/**  A tool call is streaming in; `path` appears once its argument has. */
+{ type: "toolPending"; index: number; name: string; path?: string | null } | 
+/**
+ *  The model finished a step. Tool calls carry full arguments and are only
+ *  for persistence.
+ */
+{ type: "assistantMessage"; step: number; text: string; reasoning: string } | { type: "toolStarted"; callId: string; name: string; path?: string | null } | { type: "toolFinished"; result: ToolResult_Deserialize } | { type: "filesChanged"; paths: string[] } | 
+/**  Running totals for the run. */
+{ type: "usage"; promptTokens: number; completionTokens: number };
+
+export type AgentEvent_Serialize = { type: "stepStarted"; step: number } | { type: "retrying"; attempt: number; delayMs: number; reason: string } | { type: "textDelta"; text: string } | { type: "reasoningDelta"; text: string } | 
+/**  A tool call is streaming in; `path` appears once its argument has. */
+{ type: "toolPending"; index: number; name: string; path: string | null } | 
+/**
+ *  The model finished a step. Tool calls carry full arguments and are only
+ *  for persistence.
+ */
+{ type: "assistantMessage"; step: number; text: string; reasoning: string } | { type: "toolStarted"; callId: string; name: string; path: string | null } | { type: "toolFinished"; result: ToolResult_Serialize } | { type: "filesChanged"; paths: string[] } | 
+/**  Running totals for the run. */
+{ type: "usage"; promptTokens: number; completionTokens: number };
+
 /**  Build and platform info shown in Settings → About. */
 export type AppInfo = {
 	version: string,
@@ -127,6 +168,35 @@ export type AssetMode =
 "allowHttpsAssets";
 
 export type CallStatus = "ok" | "error" | "cancelled";
+
+/**  Streamed to the Studio while a run is going. */
+export type ChatEvent = ChatEvent_Serialize | ChatEvent_Deserialize;
+
+/**  Streamed to the Studio while a run is going. */
+export type ChatEvent_Deserialize = 
+/**  The user's message is saved and the run has begun. */
+{ type: "runStarted"; run: RunRow_Deserialize; message: MessageRow_Deserialize } | 
+/**  Live progress: text deltas, tool calls streaming in, files changing. */
+{ type: "agent"; event: AgentEvent_Deserialize } | 
+/**  A finished assistant message, as saved. */
+{ type: "message"; message: MessageRow_Deserialize } | 
+/**  A tool call row was added or updated. */
+{ type: "tool"; tool: ToolCallRow_Deserialize } | { type: "runFinished"; run: RunRow_Deserialize; history?: HistoryState_Deserialize | null } | 
+/**  The Utility model named the chat or the run's revision. */
+{ type: "named"; chatTitle?: string | null; revisionLabel?: string | null };
+
+/**  Streamed to the Studio while a run is going. */
+export type ChatEvent_Serialize = 
+/**  The user's message is saved and the run has begun. */
+{ type: "runStarted"; run: RunRow_Serialize; message: MessageRow_Serialize } | 
+/**  Live progress: text deltas, tool calls streaming in, files changing. */
+{ type: "agent"; event: AgentEvent_Serialize } | 
+/**  A finished assistant message, as saved. */
+{ type: "message"; message: MessageRow_Serialize } | 
+/**  A tool call row was added or updated. */
+{ type: "tool"; tool: ToolCallRow_Serialize } | { type: "runFinished"; run: RunRow_Serialize; history: HistoryState_Serialize | null } | 
+/**  The Utility model named the chat or the run's revision. */
+{ type: "named"; chatTitle: string | null; revisionLabel: string | null };
 
 export type ChatResult = ChatResult_Serialize | ChatResult_Deserialize;
 
@@ -434,6 +504,38 @@ export type KilnError = { kind: "notFound"; message: string } | { kind: "invalid
 { kind: "conflict"; message: string } | { kind: "internal"; message: string };
 
 export type Message = Message_Serialize | Message_Deserialize;
+
+export type MessageRole = "user" | "assistant" | "tool";
+
+export type MessageRow = MessageRow_Serialize | MessageRow_Deserialize;
+
+export type MessageRow_Deserialize = {
+	id: string,
+	chatId: string,
+	runId?: string | null,
+	seq: number,
+	role: MessageRole,
+	text: string,
+	reasoning: string,
+	toolCallId?: string | null,
+	notice?: string | null,
+	model?: string | null,
+	createdAt: number,
+};
+
+export type MessageRow_Serialize = {
+	id: string,
+	chatId: string,
+	runId: string | null,
+	seq: number,
+	role: MessageRole,
+	text: string,
+	reasoning: string,
+	toolCallId: string | null,
+	notice: string | null,
+	model: string | null,
+	createdAt: number,
+};
 
 export type Message_Deserialize = {
 	role: Role,
@@ -820,6 +922,50 @@ export type RevisionSource =
 
 export type Role = "system" | "user" | "assistant" | "tool";
 
+export type RunRow = RunRow_Serialize | RunRow_Deserialize;
+
+export type RunRow_Deserialize = {
+	id: string,
+	projectId: string,
+	chatId: string,
+	status: RunStatus,
+	modelId?: string | null,
+	modelName: string,
+	providerName: string,
+	steps: number,
+	promptTokens: number,
+	completionTokens: number,
+	baseRevisionId?: string | null,
+	revisionId?: string | null,
+	error?: string | null,
+	limitReason?: string | null,
+	startedAt: number,
+	endedAt?: number | null,
+};
+
+export type RunRow_Serialize = {
+	id: string,
+	projectId: string,
+	chatId: string,
+	status: RunStatus,
+	modelId: string | null,
+	modelName: string,
+	providerName: string,
+	steps: number,
+	promptTokens: number,
+	completionTokens: number,
+	baseRevisionId: string | null,
+	revisionId: string | null,
+	error: string | null,
+	limitReason: string | null,
+	startedAt: number,
+	endedAt: number | null,
+};
+
+export type RunStatus = "running" | "done" | "error" | "cancelled" | 
+/**  Stopped at the step or token limit; the user can continue. */
+"limit";
+
 export type SavedFile = {
 	path: string,
 	/**  New content hash; the base for the next save. */
@@ -910,6 +1056,44 @@ export type TokenParam = "max_tokens" | "max_completion_tokens";
 
 export type ToolCall = ToolCall_Serialize | ToolCall_Deserialize;
 
+export type ToolCallRow = ToolCallRow_Serialize | ToolCallRow_Deserialize;
+
+export type ToolCallRow_Deserialize = {
+	id: string,
+	runId: string,
+	messageId: string,
+	callId: string,
+	name: string,
+	/**  Arguments JSON, with long file contents trimmed. */
+	args: string,
+	status: ToolStatus,
+	/**  One line for the chat, e.g. "Wrote index.html". */
+	summary: string,
+	path?: string | null,
+	added: number,
+	removed: number,
+	ms: number,
+	createdAt: number,
+};
+
+export type ToolCallRow_Serialize = {
+	id: string,
+	runId: string,
+	messageId: string,
+	callId: string,
+	name: string,
+	/**  Arguments JSON, with long file contents trimmed. */
+	args: string,
+	status: ToolStatus,
+	/**  One line for the chat, e.g. "Wrote index.html". */
+	summary: string,
+	path: string | null,
+	added: number,
+	removed: number,
+	ms: number,
+	createdAt: number,
+};
+
 export type ToolCall_Deserialize = {
 	id: string,
 	type?: string,
@@ -920,6 +1104,62 @@ export type ToolCall_Serialize = {
 	id: string,
 	type: string,
 	function: FunctionCall,
+};
+
+/**  One finished tool call (or artifact write). */
+export type ToolResult = ToolResult_Serialize | ToolResult_Deserialize;
+
+/**  One finished tool call (or artifact write). */
+export type ToolResult_Deserialize = {
+	callId: string,
+	name: string,
+	/**  Arguments with long strings shortened. */
+	args: string,
+	ok: boolean,
+	summary: string,
+	path?: string | null,
+	added: number,
+	removed: number,
+	ms: number,
+};
+
+/**  One finished tool call (or artifact write). */
+export type ToolResult_Serialize = {
+	callId: string,
+	name: string,
+	/**  Arguments with long strings shortened. */
+	args: string,
+	ok: boolean,
+	summary: string,
+	path: string | null,
+	added: number,
+	removed: number,
+	ms: number,
+};
+
+export type ToolStatus = "running" | "ok" | "error";
+
+/**  A chat as the Studio shows it. Tool results (what the model read) are left out. */
+export type Transcript = Transcript_Serialize | Transcript_Deserialize;
+
+/**  A chat as the Studio shows it. Tool results (what the model read) are left out. */
+export type Transcript_Deserialize = {
+	chat: ChatRow,
+	messages: MessageRow_Deserialize[],
+	toolCalls: ToolCallRow_Deserialize[],
+	runs: RunRow_Deserialize[],
+	/**  The model a new message would use. */
+	model?: ModelRow_Deserialize | null,
+};
+
+/**  A chat as the Studio shows it. Tool results (what the model read) are left out. */
+export type Transcript_Serialize = {
+	chat: ChatRow,
+	messages: MessageRow_Serialize[],
+	toolCalls: ToolCallRow_Serialize[],
+	runs: RunRow_Serialize[],
+	/**  The model a new message would use. */
+	model: ModelRow_Serialize | null,
 };
 
 /**  Token counts reported by the provider (or estimated, see `CallRecord::estimated`). */

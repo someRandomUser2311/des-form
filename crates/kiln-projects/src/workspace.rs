@@ -400,7 +400,20 @@ impl Workspace {
     ) -> Result<Option<RevisionRow>> {
         let guard = self.project_lock(id);
         let _guard = lock(&guard);
-        self.snapshot_locked(db, id, source, label)
+        self.snapshot_locked(db, id, source, label, None)
+    }
+
+    /// Like `snapshot`, for an agent run: the revision carries the run id.
+    pub fn snapshot_run(
+        &self,
+        db: &Mutex<Store>,
+        id: &str,
+        label: &str,
+        run_id: &str,
+    ) -> Result<Option<RevisionRow>> {
+        let guard = self.project_lock(id);
+        let _guard = lock(&guard);
+        self.snapshot_locked(db, id, RevisionSource::Agent, label, Some(run_id))
     }
 
     fn snapshot_locked(
@@ -409,6 +422,7 @@ impl Workspace {
         id: &str,
         source: RevisionSource,
         label: &str,
+        run_id: Option<&str>,
     ) -> Result<Option<RevisionRow>> {
         let p = lock(db).project(id)?;
         let root = PathBuf::from(&p.root);
@@ -426,6 +440,7 @@ impl Workspace {
             parent_id: p.head_revision_id.clone(),
             source,
             label: label.to_string(),
+            run_id: run_id.map(str::to_string),
             ..Default::default()
         };
         for (path, f) in &after {
@@ -529,7 +544,7 @@ impl Workspace {
     fn step(&self, db: &Mutex<Store>, id: &str, back: bool) -> Result<HistoryMove> {
         let guard = self.project_lock(id);
         let _guard = lock(&guard);
-        self.snapshot_locked(db, id, RevisionSource::External, "Unsaved changes")?;
+        self.snapshot_locked(db, id, RevisionSource::External, "Unsaved changes", None)?;
         let p = lock(db).project(id)?;
         let Some(head_id) = p.head_revision_id.clone() else {
             return Ok(HistoryMove {
@@ -567,6 +582,83 @@ impl Workspace {
         let (changed, written) = self.materialize(Path::new(&p.root), &from, &to)?;
         lock(db).set_project_head(id, &target, true)?;
         tracing::info!(%id, back, files = changed.len(), "history step");
+        Ok(HistoryMove {
+            history: self.history(db, id)?,
+            changed,
+            written,
+        })
+    }
+
+    /// Bring back the files of an older revision as a new revision on top of
+    /// HEAD (so it can itself be undone). With `only`, just those paths are
+    /// restored and everything else stays as it is. Unrecorded changes are
+    /// recorded first.
+    pub fn restore(
+        &self,
+        db: &Mutex<Store>,
+        id: &str,
+        revision_id: &str,
+        only: Option<&[String]>,
+        label: &str,
+    ) -> Result<HistoryMove> {
+        let guard = self.project_lock(id);
+        let _guard = lock(&guard);
+        self.snapshot_locked(db, id, RevisionSource::External, "Unsaved changes", None)?;
+        let p = lock(db).project(id)?;
+        let target = lock(db).revision(revision_id)?;
+        if target.project_id != id {
+            return Err(ProjectError::Invalid(
+                "revision belongs to another project".into(),
+            ));
+        }
+        let (from, to) = {
+            let store = lock(db);
+            let from = match &p.head_revision_id {
+                Some(h) => store.revision_files(h)?,
+                None => Vec::new(),
+            };
+            let target = store.revision_files(revision_id)?;
+            let to = match only {
+                None => target,
+                Some(paths) => {
+                    let mut map: BTreeMap<String, FileEntry> =
+                        from.iter().map(|f| (f.path.clone(), f.clone())).collect();
+                    let old = manifest_map(&target);
+                    for p in paths {
+                        match old.get(p.as_str()) {
+                            Some(f) => map.insert(p.clone(), (*f).clone()),
+                            None => map.remove(p),
+                        };
+                    }
+                    map.into_values().collect()
+                }
+            };
+            (from, to)
+        };
+        let (changed, written) = self.materialize(Path::new(&p.root), &from, &to)?;
+        if !changed.is_empty() {
+            let (before, after) = (manifest_map(&from), manifest_map(&to));
+            let mut rev = NewRevision {
+                project_id: id.to_string(),
+                parent_id: p.head_revision_id.clone(),
+                source: RevisionSource::Restore,
+                label: label.to_string(),
+                ..Default::default()
+            };
+            for path in &changed {
+                match (
+                    before.contains_key(path.as_str()),
+                    after.contains_key(path.as_str()),
+                ) {
+                    (false, true) => rev.files_added += 1,
+                    (true, false) => rev.files_removed += 1,
+                    _ => rev.files_changed += 1,
+                }
+                rev.paths.push(path.clone());
+            }
+            lock(db).insert_revision(rev, &to)?;
+        }
+        tracing::info!(%id, revision_id, files = changed.len(), "restored revision");
         Ok(HistoryMove {
             history: self.history(db, id)?,
             changed,
@@ -1009,6 +1101,46 @@ mod tests {
         assert_eq!(m.history.redo_label.as_deref(), Some("Unsaved changes"));
         e.ws.redo(&e.db, &p.id).unwrap();
         assert_eq!(read(&p.root, "index.html"), "<h1>unsaved</h1>");
+    }
+
+    #[test]
+    fn run_snapshot_and_restore() {
+        let e = env();
+        let p = e.ws.create(&e.db, NewProject::default()).unwrap();
+        let root = PathBuf::from(&p.root);
+        let base = e.ws.history(&e.db, &p.id).unwrap().head.unwrap();
+        let original = read(&p.root, "index.html");
+
+        e.ws.write_text(&root, "index.html", "<h1>agent</h1>", None)
+            .unwrap();
+        e.ws.write_text(&root, "about.html", "<h1>about</h1>", None)
+            .unwrap();
+        let run =
+            e.ws.snapshot_run(&e.db, &p.id, "Built the page", "run1")
+                .unwrap()
+                .unwrap();
+        assert_eq!(run.run_id.as_deref(), Some("run1"));
+        assert_eq!(run.source, RevisionSource::Agent);
+
+        // A later manual edit, then restore the pre-run state: a new revision.
+        e.ws.write_text(&root, "styles.css", "body{}", None)
+            .unwrap();
+        e.ws.snapshot(&e.db, &p.id, RevisionSource::Code, "Edited styles.css")
+            .unwrap();
+        // Only the run's files: the later styles.css edit stays.
+        let m =
+            e.ws.restore(&e.db, &p.id, &base.id, Some(&run.paths), "Undid run")
+                .unwrap();
+        assert_eq!(read(&p.root, "index.html"), original);
+        assert_eq!(read(&p.root, "styles.css"), "body{}");
+        assert!(!root.join("about.html").exists());
+        let head = m.history.head.unwrap();
+        assert_eq!(head.source, RevisionSource::Restore);
+        assert_eq!(head.label, "Undid run");
+        assert_eq!(head.files_removed, 1);
+        // The restore itself can be undone.
+        e.ws.undo(&e.db, &p.id).unwrap();
+        assert_eq!(read(&p.root, "about.html"), "<h1>about</h1>");
     }
 
     #[test]

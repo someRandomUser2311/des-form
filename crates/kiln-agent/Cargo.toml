@@ -5,8 +5,27 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 publish = false
+description = "The agent loop: tools over the project folder, limits, cancellation"
 
 [dependencies]
+kiln-providers = { path = "../kiln-providers" }
+kiln-projects = { path = "../kiln-projects" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+tokio-util = "0.7"
+similar = "2.7"
+regex = "1.13"
+specta = { version = "=2.0.0-rc.28", features = ["derive"], optional = true }
+
+[features]
+specta = ["dep:specta", "kiln-providers/specta", "kiln-projects/specta"]
+
+[dev-dependencies]
+mockllm = { path = "../../tools/mockllm" }
+tokio = { version = "1.53", features = ["rt-multi-thread", "macros"] }
+tempfile = "3.27.0"
 
 [lints]
 workspace = true

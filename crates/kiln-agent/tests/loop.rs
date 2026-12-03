@@ -1,0 +1,279 @@
+//! The agent loop against the scripted `mock-agent` model.
+
+use kiln_agent::*;
+use kiln_providers::{
+    CallOutcome, Client, Message, ProviderConfig, ProviderKind, Role, Secret, TokenParam,
+};
+use mockllm::MockServer;
+use tokio_util::sync::CancellationToken;
+
+fn client(server: &MockServer) -> Client {
+    Client::new(ProviderConfig {
+        name: "Mock".into(),
+        kind: ProviderKind::Openai,
+        base_url: server.openai_base(),
+        api_key: Some(Secret::new(mockllm::OPENAI_KEY)),
+        azure_api_version: None,
+        azure_v1_route: false,
+        headers: vec![],
+        allow_private_network: true,
+    })
+    .unwrap()
+}
+
+#[derive(Default)]
+struct Log {
+    events: Vec<AgentEvent>,
+    calls: u32,
+    cancel_on_tool: Option<(String, CancellationToken)>,
+}
+
+impl Observer for Log {
+    fn event(&mut self, ev: AgentEvent) {
+        if let (Some((path, token)), AgentEvent::ToolPending { path: Some(p), .. }) =
+            (&self.cancel_on_tool, &ev)
+            && p == path
+        {
+            token.cancel();
+        }
+        self.events.push(ev);
+    }
+    fn call(&mut self, _step: u32, _out: &CallOutcome) {
+        self.calls += 1;
+    }
+}
+
+impl Log {
+    fn finished(&self) -> Vec<&ToolResult> {
+        self.events
+            .iter()
+            .filter_map(|e| match e {
+                AgentEvent::ToolFinished { result } => Some(result),
+                _ => None,
+            })
+            .collect()
+    }
+}
+
+fn input(prompt: &str, use_tools: bool, history: Vec<Message>) -> RunInput {
+    RunInput {
+        system: "You are a test agent.".into(),
+        history,
+        prompt: Message::user(prompt),
+        model: "mock-agent".into(),
+        token_param: TokenParam::default(),
+        max_output: None,
+        temperature: None,
+        stream_usage: true,
+        use_tools,
+        limits: RunLimits::default(),
+    }
+}
+
+fn design() -> DesignDoc {
+    DesignDoc {
+        name: "Ember".into(),
+        guide: "Warm and calm.".into(),
+        tokens: ":root{--accent:#b4532a}".into(),
+    }
+}
+
+#[tokio::test]
+async fn builds_then_edits_with_edit_file() {
+    let server = MockServer::start(0).await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let fs = FolderFs::new(dir.path());
+    let c = client(&server);
+    let cancel = CancellationToken::new();
+    let ds = design();
+
+    let mut log = Log::default();
+    let out = run(
+        &c,
+        &fs,
+        Some(&ds),
+        input("A landing page for a coffee roaster", true, vec![]),
+        &cancel,
+        &mut log,
+    )
+    .await;
+    assert_eq!(out.status, RunEndStatus::Done, "{out:?}");
+    assert_eq!(out.steps, 4);
+    assert_eq!(out.written, vec!["index.html", "styles.css"]);
+    assert!(out.final_text.contains("Ember & Oak"));
+    assert!(out.prompt_tokens > 0 && out.completion_tokens > 0);
+    let names: Vec<_> = log
+        .finished()
+        .iter()
+        .map(|r| (r.name.as_str(), r.ok))
+        .collect();
+    assert_eq!(
+        names,
+        [
+            ("read_design_system", true),
+            ("write_file", true),
+            ("write_file", true)
+        ]
+    );
+    assert!(log.finished()[1].added > 20 && log.finished()[1].removed == 0);
+    assert!(
+        log.finished()[1].args.contains("chars]"),
+        "long content trimmed in stored args"
+    );
+    assert!(
+        log.events.iter().any(
+            |e| matches!(e, AgentEvent::ToolPending { path: Some(p), .. } if p == "index.html")
+        )
+    );
+    assert!(dir.path().join("index.html").exists() && dir.path().join("styles.css").exists());
+    assert_eq!(log.calls, 4);
+
+    // Second turn: history from the first, then an edit.
+    let reqs = server.state.requests();
+    let first_history: Vec<Message> = vec![
+        Message::user("A landing page for a coffee roaster"),
+        Message::text(Role::Assistant, out.final_text),
+    ];
+    assert!(
+        reqs.last().unwrap().body["messages"]
+            .as_array()
+            .unwrap()
+            .len()
+            >= 8
+    );
+
+    let mut log = Log::default();
+    let out = run(
+        &c,
+        &fs,
+        Some(&ds),
+        input("Add a Journal link to the nav", true, first_history),
+        &cancel,
+        &mut log,
+    )
+    .await;
+    assert_eq!(out.status, RunEndStatus::Done, "{out:?}");
+    let names: Vec<_> = log
+        .finished()
+        .iter()
+        .map(|r| (r.name.as_str(), r.ok))
+        .collect();
+    assert_eq!(names, [("read_file", true), ("edit_file", true)]);
+    assert_eq!((log.finished()[1].added, log.finished()[1].removed), (1, 0));
+    let html = std::fs::read_to_string(dir.path().join("index.html")).unwrap();
+    assert!(
+        html.contains("      <a href=\"#journal\">Journal</a>\n    </nav>"),
+        "{html}"
+    );
+    assert_eq!(out.written, vec!["index.html"]);
+}
+
+#[tokio::test]
+async fn artifact_fallback_without_tools() {
+    let server = MockServer::start(0).await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let fs = FolderFs::new(dir.path());
+    let mut log = Log::default();
+    let out = run(
+        &client(&server),
+        &fs,
+        None,
+        input("A coffee page", false, vec![]),
+        &CancellationToken::new(),
+        &mut log,
+    )
+    .await;
+    assert_eq!(out.status, RunEndStatus::Done);
+    assert_eq!(out.steps, 1);
+    assert_eq!(out.written, vec!["index.html", "styles.css"]);
+    let css = std::fs::read_to_string(dir.path().join("styles.css")).unwrap();
+    assert!(css.starts_with(":root") && !css.contains("```"));
+    assert!(server.state.requests()[0].body.get("tools").is_none());
+}
+
+#[tokio::test]
+async fn cancel_mid_tool_stream_keeps_files_and_history_consistent() {
+    let server = MockServer::start(0).await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let fs = FolderFs::new(dir.path());
+    let cancel = CancellationToken::new();
+    // Cancel as soon as the styles.css write starts streaming.
+    let mut log = Log {
+        cancel_on_tool: Some(("styles.css".into(), cancel.clone())),
+        ..Default::default()
+    };
+    let out = run(
+        &client(&server),
+        &fs,
+        None,
+        input("A coffee page [slow]", true, vec![]),
+        &cancel,
+        &mut log,
+    )
+    .await;
+    assert_eq!(out.status, RunEndStatus::Cancelled, "{out:?}");
+    // index.html was written; the styles.css call was cut off mid-stream and never ran.
+    assert_eq!(out.written, vec!["index.html"]);
+    assert!(dir.path().join("index.html").exists() && !dir.path().join("styles.css").exists());
+    assert_eq!(log.finished().len(), 1);
+    // The last assistant message has no dangling tool calls.
+    match log
+        .events
+        .iter()
+        .rev()
+        .find(|e| matches!(e, AgentEvent::AssistantMessage { .. }))
+    {
+        Some(AgentEvent::AssistantMessage {
+            tool_calls, step, ..
+        }) => assert!(tool_calls.len() == 1 && *step == 1),
+        e => panic!("{e:?}"),
+    }
+}
+
+#[tokio::test]
+async fn step_limit_stops_a_looping_model() {
+    let server = MockServer::start(0).await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let fs = FolderFs::new(dir.path());
+    let mut log = Log::default();
+    let mut inp = input("loop forever", true, vec![]);
+    inp.limits = RunLimits {
+        max_steps: 3,
+        max_tokens: 1_000_000,
+    };
+    let out = run(
+        &client(&server),
+        &fs,
+        None,
+        inp,
+        &CancellationToken::new(),
+        &mut log,
+    )
+    .await;
+    assert_eq!(
+        (out.status, out.limit_reason.as_deref(), out.steps),
+        (RunEndStatus::Limit, Some("steps"), 3)
+    );
+    // Every tool call was answered, so the history can continue.
+    assert_eq!(log.finished().len(), 3);
+
+    let mut inp = input("loop forever", true, vec![]);
+    inp.limits = RunLimits {
+        max_steps: 24,
+        max_tokens: 50,
+    };
+    let out = run(
+        &client(&server),
+        &fs,
+        None,
+        inp,
+        &CancellationToken::new(),
+        &mut log,
+    )
+    .await;
+    assert_eq!(
+        (out.status, out.limit_reason.as_deref()),
+        (RunEndStatus::Limit, Some("tokens"))
+    );
+    assert!(out.steps < 5 && out.prompt_tokens + out.completion_tokens >= 50);
+}

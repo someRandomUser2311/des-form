@@ -127,6 +127,14 @@ fn rev_from_row(r: &Row<'_>) -> rusqlite::Result<RevisionRow> {
 
 impl Store {
     /// Record a revision with its full manifest and make it the project's HEAD.
+    pub fn set_revision_label(&self, id: &str, label: &str) -> Result<()> {
+        self.conn().execute(
+            "UPDATE revisions SET label = ?2 WHERE id = ?1",
+            params![id, label],
+        )?;
+        Ok(())
+    }
+
     pub fn insert_revision(&self, rev: NewRevision, files: &[FileEntry]) -> Result<RevisionRow> {
         let tx = self.conn().unchecked_transaction()?;
         let seq: u32 = tx.query_row(

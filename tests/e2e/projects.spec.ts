@@ -34,7 +34,8 @@ test('home: brief, type and design system create a project and open the studio',
 	await expect(page).toHaveURL(/\/studio\/id\d+$/);
 	await expect(page.locator('.proj-name')).toContainText('Support team dashboard');
 	await expect(page.locator('.ds-chip')).toContainText('Mono');
-	await expect(page.locator('.msg-user')).toContainText('open tickets');
+	// No model yet: the brief waits, and the chat says what to set up.
+	await expect(page.locator('.chat .callout')).toContainText('No model yet');
 	const [create] = await calls(page, 'create_project');
 	expect(create.args.input).toMatchObject({ kind: 'dashboard', designSystemId: 'mono' });
 	expect((await calls(page, 'set_default_design_system'))[0].args).toEqual({ id: 'mono' });

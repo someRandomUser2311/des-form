@@ -1,0 +1,183 @@
+//! `mock-agent`: a scripted design agent. The step is the number of tool
+//! results since the last user message.
+//!
+//! - default: (read_design_system) → write index.html → write styles.css → summary
+//! - "journal" in the prompt: read_file index.html → edit_file adds a Journal link → summary
+//! - "loop" in the prompt: list_files forever (for limit tests)
+//! - "[artifact]" in the prompt, or no tools offered with a brief: `<artifact>` blocks
+//! - no tools and a title/label request (Utility calls): a short phrase
+
+use serde_json::{Value, json};
+
+pub enum Script {
+    Text(String),
+    Calls(Vec<(String, String)>),
+}
+
+fn has_tool(body: &Value, name: &str) -> bool {
+    body["tools"]
+        .as_array()
+        .is_some_and(|t| t.iter().any(|t| t["function"]["name"] == name))
+}
+
+/// Tool results after the last user message.
+fn step(body: &Value) -> usize {
+    let msgs = body["messages"].as_array().cloned().unwrap_or_default();
+    msgs.iter()
+        .rev()
+        .take_while(|m| m["role"] != "user")
+        .filter(|m| m["role"] == "tool")
+        .count()
+}
+
+fn last_tool_result(body: &Value) -> String {
+    let msgs = body["messages"].as_array().cloned().unwrap_or_default();
+    msgs.iter()
+        .rev()
+        .take_while(|m| m["role"] != "user")
+        .find(|m| m["role"] == "tool")
+        .and_then(|m| m["content"].as_str().map(str::to_string))
+        .unwrap_or_default()
+}
+
+fn call(name: &str, args: Value) -> Script {
+    Script::Calls(vec![(name.to_string(), args.to_string())])
+}
+
+pub const INDEX_HTML: &str = r##"<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ember &amp; Oak Coffee</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="site-header">
+    <a class="brand" href="#">Ember &amp; Oak</a>
+    <nav class="nav">
+      <a href="#beans">Beans</a>
+      <a href="#visit">Visit</a>
+    </nav>
+  </header>
+  <main>
+    <section class="hero">
+      <h1 class="title">Small-batch coffee, roasted on Tuesdays.</h1>
+      <p class="lede">Single-origin beans from farms we know by name.</p>
+      <a class="button" href="#beans">See this week's beans</a>
+    </section>
+    <section id="beans" class="features">
+      <article class="card"><h2>Ethiopia Guji</h2><p>Peach, jasmine, black tea.</p></article>
+      <article class="card"><h2>Colombia Huila</h2><p>Red apple, caramel, cocoa.</p></article>
+      <article class="card"><h2>House espresso</h2><p>Dark chocolate and hazelnut.</p></article>
+    </section>
+  </main>
+  <footer id="visit" class="site-footer">
+    <p>12 Mill Lane · Open 7–3 daily</p>
+  </footer>
+</body>
+</html>
+"##;
+
+pub const STYLES_CSS: &str = r#":root {
+  --ink: #1d1a17;
+  --paper: #faf6f0;
+  --accent: #b4532a;
+}
+* { box-sizing: border-box; }
+body { margin: 0; font: 17px/1.6 system-ui, sans-serif; color: var(--ink); background: var(--paper); }
+.site-header { display: flex; justify-content: space-between; align-items: center; padding: 20px clamp(20px, 5vw, 64px); }
+.brand { font-weight: 700; color: inherit; text-decoration: none; }
+.nav { display: flex; gap: 24px; }
+.nav a { color: inherit; text-decoration: none; }
+.hero { padding: clamp(48px, 10vw, 120px) clamp(20px, 5vw, 64px); max-width: 880px; }
+.title { font-size: clamp(36px, 6vw, 64px); line-height: 1.05; margin: 0 0 16px; }
+.lede { font-size: 20px; margin: 0 0 28px; }
+.button { display: inline-block; padding: 12px 20px; border-radius: 999px; background: var(--accent); color: #fff; text-decoration: none; }
+.features { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 20px; padding: 0 clamp(20px, 5vw, 64px) 80px; }
+.card { background: #fff; border-radius: 16px; padding: 24px; }
+.site-footer { padding: 32px clamp(20px, 5vw, 64px); border-top: 1px solid #e6ddd0; }
+"#;
+
+pub fn script(body: &Value, text: &str) -> Script {
+    let lower = text.to_ascii_lowercase();
+    let tools = body["tools"].as_array().is_some_and(|t| !t.is_empty());
+    let artifact = lower.contains("[artifact]");
+
+    if !tools && !artifact {
+        // Utility calls: chat titles and revision labels.
+        if lower.contains("label") || lower.contains("summar") {
+            return Script::Text(
+                // Only the request matters; the instructions may quote examples.
+                if lower
+                    .lines()
+                    .filter(|l| l.starts_with("request:") || l.starts_with("summary:"))
+                    .any(|l| l.contains("journal"))
+                {
+                    "Added Journal link"
+                } else {
+                    "Built landing page"
+                }
+                .into(),
+            );
+        }
+        if lower.contains("title") {
+            return Script::Text("Coffee roaster landing".into());
+        }
+    }
+    if artifact || !tools {
+        return Script::Text(format!(
+            "Here's a first version.\n<artifact path=\"index.html\">\n{INDEX_HTML}</artifact>\n<artifact path=\"styles.css\">\n```css\n{STYLES_CSS}```\n</artifact>\nIt has a hero, three bean cards and a footer."
+        ));
+    }
+
+    let n = step(body);
+    if lower.contains("loop") {
+        return call("list_files", json!({}));
+    }
+    if lower.contains("journal") {
+        return match n {
+            0 => call("read_file", json!({ "path": "index.html" })),
+            1 => {
+                let html = last_tool_result(body);
+                let indent = html
+                    .lines()
+                    .find(|l| l.trim() == "</nav>")
+                    .map(|l| &l[..l.len() - l.trim_start().len()])
+                    .unwrap_or("    ");
+                call(
+                    "edit_file",
+                    json!({
+                        "path": "index.html",
+                        "old_string": format!("{indent}</nav>"),
+                        "new_string": format!("{indent}  <a href=\"#journal\">Journal</a>\n{indent}</nav>"),
+                    }),
+                )
+            }
+            _ => Script::Text("I added a **Journal** link to the end of the navigation.".into()),
+        };
+    }
+
+    // Build: optionally read the design system first.
+    let offset = usize::from(has_tool(body, "read_design_system"));
+    if offset == 1 && n == 0 {
+        return call("read_design_system", json!({}));
+    }
+    match n - offset {
+        0 => call("write_file", json!({ "path": "index.html", "content": INDEX_HTML })),
+        1 => call("write_file", json!({ "path": "styles.css", "content": STYLES_CSS })),
+        _ => Script::Text(
+            "I built a landing page for **Ember & Oak**: a hero with the roast-day promise, three bean cards and a footer with opening hours.\n\n- `index.html` — structure\n- `styles.css` — layout and colours"
+                .into(),
+        ),
+    }
+}
+
+/// Split `s` into pieces of about `size` chars.
+pub fn chunks(s: &str, size: usize) -> Vec<String> {
+    let chars: Vec<char> = s.chars().collect();
+    chars
+        .chunks(size.max(1))
+        .map(|c| c.iter().collect())
+        .collect()
+}
