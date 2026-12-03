@@ -11,7 +11,13 @@
 		FileSearch,
 		FolderOpen,
 		FolderTree,
+		Eye,
+		Image as ImageIcon,
 		LoaderCircle,
+		MousePointer2,
+		Paperclip,
+		ArrowUpRight,
+		X,
 		Pencil,
 		Play,
 		RotateCcw,
@@ -29,8 +35,15 @@
 		type ChatEvent,
 		type ModelRow,
 		type RunRow,
+		type SendRequest,
 		type ToolCallRow
 	} from '#lib/ipc/agent.ts';
+	import type { ProviderRow } from '#lib/ipc/bindings.ts';
+	import { listModels, listProviders } from '#lib/ipc/llm.ts';
+	import { projectRoles, roleClass, roleName, routeMessage, type Pin, type ProjectRoles, type Routed } from '#lib/ipc/roles.ts';
+	import ProjectRolesDialog from '#lib/roles/ProjectRolesDialog.svelte';
+	import RoleMenu from '#lib/roles/RoleMenu.svelte';
+	import type { SelectedElement } from '#lib/studio/canvas/label.ts';
 	import type { HistoryChange, HistoryState } from '#lib/ipc/projects.ts';
 	import { toasts } from '#lib/ui/toast.svelte.ts';
 	import { renderMarkdown } from './markdown.ts';
@@ -40,6 +53,7 @@
 		displayText,
 		formatDuration,
 		formatTokens,
+		groupSteps,
 		toolVerb,
 		type Turn
 	} from './transcript.ts';
@@ -57,9 +71,12 @@
 		/** A run was undone: files on disk changed. */
 		onUndone: (r: HistoryChange) => void;
 		onOpenFile: (path: string) => void;
+		/** Elements selected in the preview; attached to the next message. */
+		selection?: SelectedElement[];
+		onDeselect?: (id: string) => void;
 	}
 
-	let { projectId, brief, folder, onReveal, onFiles, onHistory, onUndone, onOpenFile }: Props = $props();
+	let { projectId, brief, folder, onReveal, onFiles, onHistory, onUndone, onOpenFile, selection = [], onDeselect }: Props = $props();
 
 	/** Briefs already sent this session (the Studio may be reopened before the run is saved). */
 	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- bookkeeping, never rendered
@@ -75,7 +92,22 @@
 	let undone = $state<string[]>([]);
 	let undoing = $state<string | null>(null);
 	let msgsEl: HTMLDivElement | undefined = $state();
+	let fileInput: HTMLInputElement | undefined = $state();
 	let stick = true;
+
+	// Model roles: the composer's menu and the live route preview.
+	let roles = $state<ProjectRoles | null>(null);
+	let models = $state<ModelRow[]>([]);
+	let providers = $state<ProviderRow[]>([]);
+	let routed = $state<Routed | null>(null);
+	let pin = $state<Pin | null>(null);
+	let keepPin = $state(false);
+	/** Plan-then-apply for the next message; null follows the project/Settings. */
+	let planPick = $state<boolean | null>(null);
+	let showProjectRoles = $state(false);
+	let images = $state<{ name: string; dataUrl: string }[]>([]);
+	const planApply = $derived(planPick ?? roles?.planApply ?? roles?.routing.planApply ?? false);
+	const MAX_IMAGES = 6;
 	let sendSeq = 0;
 	let loadedFor: string | null = null;
 
@@ -87,7 +119,44 @@
 
 	$effect(() => {
 		const pid = projectId;
-		if (pid !== loadedFor) void load(pid);
+		if (pid !== loadedFor) {
+			void load(pid);
+			void loadRoles(pid);
+		}
+	});
+
+	async function loadRoles(pid: string) {
+		try {
+			const [r, m, p] = await Promise.all([projectRoles(pid), listModels(), listProviders()]);
+			if (pid !== projectId) return;
+			roles = r;
+			models = m;
+			providers = p;
+		} catch (e) {
+			devEmit({ type: 'roles-error', error: (e as Error).message });
+		}
+	}
+
+	// Where the next message goes, updated as you type (debounced).
+	$effect(() => {
+		const req = {
+			text: draft,
+			selected: selection.length,
+			comments: 0,
+			images: images.length,
+			pin: $state.snapshot(pin),
+			escalated: false
+		};
+		const pid = projectId;
+		void roles; // re-route when the project's roles change
+		const t = setTimeout(() => {
+			routeMessage(pid, req)
+				.then((r) => {
+					if (pid === projectId) routed = r;
+				})
+				.catch(() => {});
+		}, 150);
+		return () => clearTimeout(t);
 	});
 
 	async function load(pid: string) {
@@ -106,7 +175,7 @@
 			const b = brief?.trim();
 			if (b && !t.messages.length && t.model && !autoSent.has(pid)) {
 				autoSent.add(pid);
-				void send(b);
+				void send(b, { bare: true });
 			}
 		} catch (e) {
 			loadError = (e as Error).message;
@@ -146,15 +215,40 @@
 		if (applyEvent(turns, ev)) void scrollDown();
 	}
 
-	async function send(text: string) {
+	interface SendOpts {
+		/** Just the text: no selection, images or menu choices (Continue, the brief). */
+		bare?: boolean;
+		escalatedFrom?: string;
+	}
+
+	async function send(text: string, opts: SendOpts = {}) {
 		const prompt = text.trim();
 		if (!prompt || running) return;
 		sending = true;
 		const mine = ++sendSeq;
 		stick = true;
-		if (prompt === draft.trim()) draft = '';
+		const fromComposer = prompt === draft.trim() && !opts.bare && !opts.escalatedFrom;
+		const request: SendRequest = opts.bare || opts.escalatedFrom
+			? { prompt, escalatedFrom: opts.escalatedFrom ?? null }
+			: {
+					prompt,
+					pin: $state.snapshot(pin),
+					keepPin,
+					planApply: planPick,
+					selection: selection.map((s) => ({ file: s.file, elementId: s.id, label: s.label })),
+					images: $state.snapshot(images)
+				};
+		if (fromComposer) {
+			draft = '';
+			images = [];
+			const kept = keepPin;
+			pin = null;
+			keepPin = false;
+			planPick = null;
+			if (kept) void loadRoles(projectId);
+		}
 		try {
-			await agentSend(projectId, prompt, onEvent);
+			await agentSend(projectId, request, onEvent);
 		} catch (e) {
 			const err = e as Error;
 			toasts.show(err.message, 'error');
@@ -174,7 +268,54 @@
 	}
 
 	async function doContinue() {
-		void send(await continuePrompt());
+		void send(await continuePrompt(), { bare: true });
+	}
+
+	async function addFiles(files: Iterable<File>) {
+		for (const f of files) {
+			if (!f.type.startsWith('image/')) continue;
+			if (images.length >= MAX_IMAGES) {
+				toasts.show(`Attach at most ${MAX_IMAGES} images`, 'error');
+				break;
+			}
+			if (f.size > 8 * 1024 * 1024) {
+				toasts.show(`${f.name} is larger than 8 MB`, 'error');
+				continue;
+			}
+			const dataUrl = await new Promise<string>((resolve, reject) => {
+				const r = new FileReader();
+				r.onload = () => resolve(String(r.result));
+				r.onerror = () => reject(r.error);
+				r.readAsDataURL(f);
+			});
+			images = [...images, { name: f.name || 'pasted image.png', dataUrl }];
+		}
+	}
+
+	function onPaste(e: ClipboardEvent) {
+		const files = [...(e.clipboardData?.files ?? [])].filter((f) => f.type.startsWith('image/'));
+		if (files.length) {
+			e.preventDefault();
+			void addFiles(files);
+		}
+	}
+
+	function onDrop(e: DragEvent) {
+		const files = [...(e.dataTransfer?.files ?? [])];
+		if (files.some((f) => f.type.startsWith('image/'))) {
+			e.preventDefault();
+			void addFiles(files);
+		}
+	}
+
+	/** "Selected: a | b" and other notes saved on the user's message. */
+	function notes(notice: string | null): { selected: string[]; other: string[] } {
+		const out = { selected: [] as string[], other: [] as string[] };
+		for (const line of (notice ?? '').split('\n').filter(Boolean)) {
+			if (line.startsWith('Selected: ')) out.selected.push(...line.slice(10).split(' | '));
+			else out.other.push(line);
+		}
+		return out;
 	}
 
 	async function undo(run: RunRow) {
@@ -260,18 +401,48 @@
 
 		{#each turns as turn (turn.key)}
 			{#if turn.user}
-				<div class="msg-user">{turn.user.text}</div>
+				{@const n = notes(turn.user.notice)}
+				<div class="msg-user">
+					{#if n.selected.length || turn.user.attachments.length || n.other.length}
+						<div class="ctx">
+							{#each n.other as o (o)}<span class="ctx-chip img"><span>{o}</span></span>{/each}
+							{#each n.selected as l (l)}<span class="ctx-chip" title={l}><MousePointer2 size={11} /><span>{l.split(' · ')[0]}</span></span>{/each}
+							{#each turn.user.attachments as a (a.file)}<span class="ctx-chip img" title={a.name}><ImageIcon size={11} /><span>{a.name}</span></span>{/each}
+						</div>
+					{/if}
+					{turn.user.text}
+				</div>
 			{/if}
 			{@const run = turn.run}
+			{@const groups = groupSteps(turn.steps)}
 			<div class="msg-ai">
 				<div class="who">
-					<span class="role-chip">Agent</span>
+					<span class="role-chip {roleClass(run?.role)}">{roleName(run?.role)}</span>
 					<span class="truncate">{run?.modelName ?? turn.steps[0]?.message.model ?? ''}</span>
+					{#if run?.routeReason}<span class="subtle truncate reason" title={run.routeReason}>· {run.routeReason === 'pinned' ? 'Chosen in the menu' : run.routeReason === 'model chosen in the menu' ? 'Chosen in the menu' : `Auto: ${run.routeReason}`}</span>{/if}
 					<span class="spacer"></span>
 					{#if turn.user}<span>{time(turn.user.createdAt)}</span>{/if}
 				</div>
 
-				{#each turn.steps as step (step.message.id)}
+				{#each groups as g, gi (gi)}
+				{#if g.role === 'vision'}
+					<details class="substep vision-step">
+						<summary>
+							<span class="icon-sm"><Eye /></span><span class="role-chip vision">Vision</span><span class="mono xs">{g.model}</span>
+							<span class="subtle">read {turn.user?.attachments.length ?? 0} image{turn.user?.attachments.length === 1 ? '' : 's'}</span>
+							<span class="icon-sm chev"><ChevronRight /></span>
+						</summary>
+						<!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitised by DOMPurify -->
+						<div class="md thought-text" role="presentation" onclick={blockLinks}>{@html renderMarkdown(g.steps.map((x) => x.message.text).join('\n\n'))}</div>
+					</details>
+				{:else}
+				{#if groups.length > 1 || (run && g.role && g.role !== run.role)}
+					<div class="substep-head">
+						<span class="role-chip {roleClass(g.role)}">{roleName(g.role)}</span><span class="mono xs truncate">{g.model ?? ''}</span>
+						{#if g.role === 'lead' && run?.role === 'editor'}<span class="subtle xs">plan</span>{/if}
+					</div>
+				{/if}
+				{#each g.steps as step (step.message.id)}
 					{#if step.message.reasoning}
 						<details class="thought">
 							<summary><span class="icon-sm"><Brain /></span>Thought<span class="icon-sm chev"><ChevronRight /></span></summary>
@@ -301,9 +472,20 @@
 						</div>
 					{/if}
 				{/each}
+				{/if}
+				{/each}
 
 				{#if turn.live}
 					{@const live = turn.live}
+					{#if live.phase && (live.phase.step !== 'act' || groups.length)}
+						{@const ph = live.phase}
+						{#if ph.role !== groups.at(-1)?.role || ph.model !== groups.at(-1)?.model}
+							<div class="substep-head">
+								<span class="role-chip {roleClass(ph.role)}">{roleName(ph.role)}</span><span class="mono xs truncate">{ph.model}</span>
+								<span class="subtle xs">{ph.step === 'vision' ? 'reading images…' : ph.step === 'plan' ? 'planning…' : ''}</span>
+							</div>
+						{/if}
+					{/if}
 					{#if live.retry}
 						<div class="callout warning small slim">
 							<span class="icon-sm"><Clock /></span>
@@ -365,6 +547,19 @@
 					{:else if run.status === 'cancelled'}
 						<div class="xs subtle">Stopped.</div>
 					{/if}
+					{#if run.escalation}
+						<div class="callout warning small slim escalate">
+							<span class="icon-sm"><TriangleAlert /></span>
+							<div class="grow">
+								<div><b>The Editor stopped:</b> {run.escalation}</div>
+								{#if turn.user}
+									<button class="btn sm retry" disabled={running} onclick={() => send(turn.user!.text, { escalatedFrom: run.id })}>
+										<span class="icon-sm"><ArrowUpRight /></span>Escalate to Design lead
+									</button>
+								{/if}
+							</div>
+						</div>
+					{/if}
 					<div class="run-foot">
 						<span class="mono xs subtle">
 							{formatTokens(run.promptTokens)} in · {formatTokens(run.completionTokens)} out{run.endedAt ? ` · ${runSeconds(run)}` : ''}
@@ -404,18 +599,70 @@
 		<button class="btn ghost sm folder" onclick={onReveal}>
 			<span class="icon-sm"><FolderOpen /></span><span class="mono xs truncate">{folder}</span>
 		</button>
-		<div class="composer">
+		<div class="composer" role="group" aria-label="Message composer" ondragover={(e) => e.preventDefault()} ondrop={onDrop}>
+			{#if selection.length || images.length}
+				<div class="composer-ctx">
+					{#each selection as sel (sel.id)}
+						<span class="ctx-chip" title={sel.label}>
+							<MousePointer2 size={11} /><span>{sel.label.split(' · ')[0]}</span>
+							{#if onDeselect}<button aria-label="Remove {sel.label}" onclick={() => onDeselect(sel.id)}><X size={11} /></button>{/if}
+						</span>
+					{/each}
+					{#each images as img, i (i)}
+						<span class="ctx-chip img" title={img.name}>
+							<img src={img.dataUrl} alt="" class="thumb" /><span>{img.name}</span>
+							<button aria-label="Remove {img.name}" onclick={() => (images = images.filter((_, j) => j !== i))}><X size={11} /></button>
+						</span>
+					{/each}
+				</div>
+			{/if}
 			<textarea
 				rows="2"
 				bind:value={draft}
+				onpaste={onPaste}
 				onkeydown={onKeydown}
 				placeholder={running ? 'The agent is working…' : 'Describe a change…'}
 				aria-label="Message the agent"
 				disabled={!model}
 			></textarea>
 			<div class="bar">
-				<span class="xs subtle hint">{running ? '' : '↵ send · ⇧↵ new line'}</span>
+				<button class="btn ghost icon sm" aria-label="Attach images" data-tip="Attach images" disabled={!model} onclick={() => fileInput?.click()}><Paperclip /></button>
+				<input
+					bind:this={fileInput}
+					type="file"
+					accept="image/png,image/jpeg,image/webp,image/gif"
+					multiple
+					hidden
+					onchange={(e) => {
+						const el = e.currentTarget as HTMLInputElement;
+						void addFiles(el.files ?? []).then(() => (el.value = ''));
+					}}
+				/>
+				<span class="xs subtle hint truncate">
+					{#if routed?.vision && images.length}
+						Vision · {routed.vision.name} reads the images first
+					{:else if routed?.visionMissing && images.length}
+						No model here can read images
+					{:else if !running}
+						↵ send · ⇧↵ new line
+					{/if}
+				</span>
 				<span class="spacer"></span>
+				<RoleMenu
+					{routed}
+					roles={roles?.roles ?? []}
+					{models}
+					{providers}
+					{pin}
+					chatPin={roles?.pin ?? null}
+					{keepPin}
+					{planApply}
+					disabled={!model}
+					onpin={(p) => (pin = p)}
+					onkeep={(k) => (keepPin = k)}
+					onplan={(on) => (planPick = on)}
+					onproject={() => (showProjectRoles = true)}
+				/>
 				{#if running}
 					<button class="send stop" onclick={stop} aria-label="Stop" data-tip="Stop"><Square /></button>
 				{:else}
@@ -425,6 +672,16 @@
 		</div>
 	</div>
 </section>
+
+<ProjectRolesDialog
+	open={showProjectRoles}
+	{projectId}
+	{roles}
+	{models}
+	{providers}
+	onchanged={() => void loadRoles(projectId)}
+	onclose={() => (showProjectRoles = false)}
+/>
 
 <style>
 	.chat {
@@ -481,14 +738,50 @@
 		color: var(--text-3);
 		min-width: 0;
 	}
-	.role-chip {
-		font-size: 11px;
-		font-weight: 650;
-		padding: 1px 7px;
-		border-radius: 5px;
-		background: var(--accent-soft);
-		color: var(--accent);
-		flex: none;
+	.reason {
+		min-width: 0;
+	}
+	.msg-user .ctx {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 4px;
+		margin-bottom: 6px;
+	}
+	.substep-head {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		font-size: 12px;
+		color: var(--text-3);
+		padding-top: 2px;
+		min-width: 0;
+	}
+	.substep summary {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		font-size: 12px;
+		color: var(--text-3);
+		cursor: pointer;
+		list-style: none;
+	}
+	.substep summary::-webkit-details-marker {
+		display: none;
+	}
+	.substep[open] .chev {
+		transform: rotate(90deg);
+	}
+	.composer-ctx {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 4px;
+		padding: 8px 10px 0;
+	}
+	.thumb {
+		width: 14px;
+		height: 14px;
+		object-fit: cover;
+		border-radius: 3px;
 	}
 	.thought summary {
 		display: inline-flex;
@@ -709,6 +1002,7 @@
 	}
 	.hint {
 		white-space: nowrap;
+		min-width: 0;
 	}
 	.send {
 		width: 28px;

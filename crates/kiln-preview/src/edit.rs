@@ -78,6 +78,30 @@ pub fn element_map(root: &Path, rel: &str) -> Result<FileMap, PreviewError> {
     })
 }
 
+/// An element's source, for the agent: its line and outer HTML (cut at `max` bytes).
+pub fn element_source(
+    root: &Path,
+    rel: &str,
+    element_id: &str,
+    max: usize,
+) -> Result<(u32, String), PreviewError> {
+    let id = parse_element_attr(element_id).ok_or(PreviewError::NotFound)?;
+    let (path, _) = resolve_file(root, rel)?;
+    let src = std::fs::read_to_string(&path)?;
+    let doc = Document::parse(src.as_str());
+    let el = doc.get(id).ok_or(PreviewError::NotFound)?;
+    let range = el.outer();
+    let mut end = range.end.min(range.start + max);
+    while !src.is_char_boundary(end) {
+        end -= 1;
+    }
+    let mut html = src[range.start..end].to_string();
+    if end < range.end {
+        html.push_str("\n…");
+    }
+    Ok((el.line, html))
+}
+
 /// Replace one element's text in an HTML file, if the file still matches `base_hash`.
 pub fn edit_text(
     root: &Path,
@@ -128,6 +152,25 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn element_source_is_the_outer_html() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("index.html"),
+            "<!doctype html><html><body>\n<h1 class=\"t\">Hi <b>there</b></h1>\n</body></html>",
+        )
+        .unwrap();
+        let map = element_map(dir.path(), "index.html").unwrap();
+        let h1 = map.elements.iter().find(|e| e.tag == "h1").unwrap();
+        let (line, html) = element_source(dir.path(), "index.html", &h1.id, 4000).unwrap();
+        assert_eq!(
+            (line, html.as_str()),
+            (2, "<h1 class=\"t\">Hi <b>there</b></h1>")
+        );
+        let (_, cut) = element_source(dir.path(), "index.html", &h1.id, 8).unwrap();
+        assert_eq!(cut, "<h1 clas\n…");
+    }
 
     const PAGE: &str = "<!doctype html>\n<html>\n<head><title>T</title></head>\n<body>\n  <h1 class=\"title\">Hello</h1>\n  <p>Intro <b>x</b></p>\n</body>\n</html>\n";
 

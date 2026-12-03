@@ -56,6 +56,83 @@ pub const READ_FILE: &str = "read_file";
 pub const WRITE_FILE: &str = "write_file";
 pub const EDIT_FILE: &str = "edit_file";
 pub const READ_DESIGN_SYSTEM: &str = "read_design_system";
+pub const REQUEST_ESCALATION: &str = "request_escalation";
+
+/// Which tools a phase of a run gets.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ToolSet {
+    /// Read and write (or `<artifact>` blocks for models without tools).
+    #[default]
+    Full,
+    /// Read only: the Design lead writing a plan.
+    ReadOnly,
+    /// No tools and no artifacts: a plain reply (e.g. Vision describing images).
+    None,
+}
+
+/// Tool definitions for a phase. `escalation` adds request_escalation (the Editor).
+pub fn definitions_for(has_design_system: bool, set: ToolSet, escalation: bool) -> Vec<ToolDef> {
+    let mut defs = match set {
+        ToolSet::None => return vec![],
+        ToolSet::Full => definitions(has_design_system),
+        ToolSet::ReadOnly => definitions(has_design_system)
+            .into_iter()
+            .filter(|d| d.function.name != WRITE_FILE && d.function.name != EDIT_FILE)
+            .collect(),
+    };
+    if escalation && set == ToolSet::Full {
+        defs.push(ToolDef::function(
+            REQUEST_ESCALATION,
+            "Stop and hand the request to the Design lead. Call this instead of continuing when the request needs more than a small, scoped edit: changes across several sections or files, a new layout, or a restyle.",
+            json!({
+                "type": "object",
+                "properties": { "reason": { "type": "string", "description": "One sentence on why the change is bigger than a small edit" } },
+                "required": ["reason"],
+                "additionalProperties": false
+            }),
+        ));
+    }
+    defs
+}
+
+/// What a write_file or edit_file call would change, without writing: the
+/// path and lines added/removed. None for other tools or calls that would fail.
+pub fn preview_change(fs: &dyn ProjectFs, name: &str, args: &str) -> Option<(String, u32, u32)> {
+    match name {
+        WRITE_FILE => {
+            let a: WriteArgs = serde_json::from_str(args).ok()?;
+            let path = check_path(&a.path).ok()?;
+            let old = fs.read(&path).ok()?.unwrap_or_default();
+            let (add, del) = diffstat(&old, &a.content);
+            Some((path, add, del))
+        }
+        EDIT_FILE => {
+            let a: EditArgs = serde_json::from_str(args).ok()?;
+            let path = check_path(&a.path).ok()?;
+            let old = fs.read(&path).ok()??;
+            if a.old_string.is_empty() || !old.contains(&a.old_string) {
+                return None;
+            }
+            let new = if a.replace_all {
+                old.replace(&a.old_string, &a.new_string)
+            } else {
+                old.replacen(&a.old_string, &a.new_string, 1)
+            };
+            let (add, del) = diffstat(&old, &new);
+            Some((path, add, del))
+        }
+        _ => None,
+    }
+}
+
+/// The reason given to request_escalation.
+pub fn escalation_reason(args: &str) -> String {
+    serde_json::from_str::<Value>(args)
+        .ok()
+        .and_then(|v| v["reason"].as_str().map(str::trim).map(str::to_string))
+        .filter(|r| !r.is_empty())
+        .unwrap_or_else(|| "The request needs more than a small edit.".into())
+}
 
 pub fn definitions(has_design_system: bool) -> Vec<ToolDef> {
     let mut defs = vec![

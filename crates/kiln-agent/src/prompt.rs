@@ -2,6 +2,8 @@
 
 use std::fmt::Write as _;
 
+use kiln_core::llm::AgentRole;
+
 use crate::fs::FileInfo;
 
 pub struct PromptInput<'a> {
@@ -13,6 +15,10 @@ pub struct PromptInput<'a> {
     pub files: &'a [FileInfo],
     /// The model calls tools. When false it writes `<artifact>` blocks.
     pub use_tools: bool,
+    /// Which role the model plays in this run.
+    pub role: AgentRole,
+    /// The Design lead writes a plan for the Editor instead of editing.
+    pub plan_only: bool,
 }
 
 /// Files listed in the prompt; the model can call list_files for the rest.
@@ -52,6 +58,29 @@ pub fn system_prompt(p: &PromptInput<'_>) -> String {
                 ""
             }
         );
+    }
+
+    match (p.role, p.plan_only) {
+        (_, true) => s.push_str(
+            "## Your job: a plan\n\
+             You are the Design lead. Don't change any files: the Editor, a faster model, will carry out your plan with edit_file and write_file. \
+             Read the files you need, then reply with a short numbered plan (at most 8 steps). Each step names the file, the element or selector, and the exact change, \
+             including any new copy. Order the steps so the page works after each one.\n\n",
+        ),
+        (AgentRole::Editor, false) => s.push_str(
+            "## Your role: Editor\n\
+             You make small, scoped edits: the selected elements, comment fixes, copy and style tweaks. Change only what the request needs, with edit_file. \
+             Don't restyle other parts of the page or rewrite whole files. \
+             If the request turns out to need more (several sections, a new layout, a restyle, a new page), call request_escalation with the reason instead of continuing; \
+             the user can then hand it to the Design lead.\n\n",
+        ),
+        (AgentRole::Motion, false) => s.push_str(
+            "## Your role: Motion\n\
+             You design UI animations with plain CSS (transitions, @keyframes) and the Web Animations API; no animation libraries. \
+             Keep motion purposeful and short (150–600 ms for UI, staggered reveals under a second), animate transform and opacity, \
+             and wrap everything in a prefers-reduced-motion check so it can be turned off.\n\n",
+        ),
+        _ => {}
     }
 
     s.push_str("## Files\n");
@@ -108,6 +137,8 @@ mod tests {
             design_system: Some("Ember"),
             files: &files,
             use_tools: true,
+            role: AgentRole::Lead,
+            plan_only: false,
         };
         let t = system_prompt(&base);
         assert!(
@@ -126,5 +157,15 @@ mod tests {
                 && !a.contains("read_design_system")
                 && !a.contains("Design system")
         );
+        let ed = system_prompt(&PromptInput {
+            role: AgentRole::Editor,
+            ..base
+        });
+        assert!(ed.contains("request_escalation") && !t.contains("request_escalation"));
+        let plan = system_prompt(&PromptInput {
+            plan_only: true,
+            ..base
+        });
+        assert!(plan.contains("numbered plan") && plan.contains("Don't change any files"));
     }
 }

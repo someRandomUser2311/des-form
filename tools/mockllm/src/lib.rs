@@ -11,6 +11,7 @@
 //! | `mock-reasoning` | rejects `max_tokens`, streams reasoning before text |
 //! | `mock-midstream-error` | sends a few words, then an error chunk |
 //! | `mock-agent` | a scripted design agent, see [`agent`] |
+//! | `mock-agent-*` | the same agent under another name (e.g. `mock-agent-mini` as the Editor, `mock-agent-vision` as Vision) |
 //!
 //! Put `[slow]` in the last user message to slow any model down.
 
@@ -44,6 +45,8 @@ pub const MODELS: &[&str] = &[
     "mock-reasoning",
     "mock-midstream-error",
     "mock-agent",
+    "mock-agent-mini",
+    "mock-agent-vision",
 ];
 
 #[derive(Debug, Clone)]
@@ -330,7 +333,7 @@ fn respond(s: &MockState, path: &str, model: &str, body: Value, flavor: Flavor) 
     };
     let reply = if let Some(name) = forced.filter(|_| !tools.is_empty()) {
         Reply::Calls(vec![(name, "{\"status\":\"ok\"}".into())])
-    } else if model == "mock-agent" {
+    } else if model.starts_with("mock-agent") {
         match agent::script(&body, &text) {
             agent::Script::Calls(c) => Reply::Calls(c),
             agent::Script::Text(t) => Reply::Text {
@@ -453,7 +456,11 @@ fn respond(s: &MockState, path: &str, model: &str, body: Value, flavor: Flavor) 
         }
         Reply::Calls(calls) => {
             // Arguments arrive in pieces, like a real model.
-            let size = if model == "mock-agent" { 64 } else { 10 };
+            let size = if model.starts_with("mock-agent") {
+                64
+            } else {
+                10
+            };
             for (i, (name, args)) in calls.iter().enumerate() {
                 push(
                     delay,

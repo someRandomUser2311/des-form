@@ -5,5 +5,6 @@ pub mod dev;
 pub mod preview;
 pub mod projects;
 pub mod providers;
+pub mod roles;
 pub mod settings;
 pub mod usage;

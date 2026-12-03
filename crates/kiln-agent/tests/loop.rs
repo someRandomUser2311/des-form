@@ -66,6 +66,8 @@ fn input(prompt: &str, use_tools: bool, history: Vec<Message>) -> RunInput {
         temperature: None,
         stream_usage: true,
         use_tools,
+        tool_set: ToolSet::Full,
+        scope: None,
         limits: RunLimits::default(),
     }
 }
@@ -276,4 +278,178 @@ async fn step_limit_stops_a_looping_model() {
         (RunEndStatus::Limit, Some("tokens"))
     );
     assert!(out.steps < 5 && out.prompt_tokens + out.completion_tokens >= 50);
+}
+
+fn seed(dir: &std::path::Path) {
+    std::fs::write(dir.join("index.html"), mockllm::agent::INDEX_HTML).unwrap();
+    std::fs::write(dir.join("styles.css"), mockllm::agent::STYLES_CSS).unwrap();
+}
+
+fn editor(prompt: &str) -> RunInput {
+    RunInput {
+        scope: Some(Scope {
+            max_files: 2,
+            max_lines: 120,
+        }),
+        ..input(prompt, true, vec![])
+    }
+}
+
+#[tokio::test]
+async fn editor_makes_a_scoped_edit() {
+    let server = MockServer::start(0).await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    seed(dir.path());
+    let fs = FolderFs::new(dir.path());
+    let mut log = Log::default();
+    let out = run(
+        &client(&server),
+        &fs,
+        None,
+        editor("Make the title shorter"),
+        &CancellationToken::new(),
+        &mut log,
+    )
+    .await;
+    assert_eq!(out.status, RunEndStatus::Done, "{out:?}");
+    assert_eq!(out.written, vec!["index.html"]);
+    let html = std::fs::read_to_string(dir.path().join("index.html")).unwrap();
+    assert!(html.contains(">Roasted on Tuesdays.</h1>"));
+    // The Editor is offered request_escalation; a lead run isn't.
+    let reqs = server.state.requests();
+    let tools = |i: usize| reqs[i].body["tools"].to_string();
+    assert!(tools(0).contains("request_escalation"));
+}
+
+#[tokio::test]
+async fn scope_guard_stops_an_overreaching_editor() {
+    let server = MockServer::start(0).await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    seed(dir.path());
+    let fs = FolderFs::new(dir.path());
+    let mut log = Log::default();
+    let out = run(
+        &client(&server),
+        &fs,
+        None,
+        editor("Make this card match the hero [overreach]"),
+        &CancellationToken::new(),
+        &mut log,
+    )
+    .await;
+    assert_eq!(out.status, RunEndStatus::Escalated, "{out:?}");
+    assert!(
+        out.escalation.as_deref().unwrap().contains("150 lines"),
+        "{out:?}"
+    );
+    assert!(out.written.is_empty(), "the write never ran");
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("styles.css")).unwrap(),
+        mockllm::agent::STYLES_CSS
+    );
+    let r = log.finished();
+    assert_eq!(r.len(), 1);
+    assert!(!r[0].ok && r[0].summary.contains("beyond the Editor's scope"));
+
+    // Without a scope (the Design lead), the same write goes through.
+    let out = run(
+        &client(&server),
+        &fs,
+        None,
+        input("Make this card match the hero [overreach]", true, vec![]),
+        &CancellationToken::new(),
+        &mut Log::default(),
+    )
+    .await;
+    assert_eq!(out.status, RunEndStatus::Done, "{out:?}");
+}
+
+#[tokio::test]
+async fn editor_can_ask_for_the_lead() {
+    let server = MockServer::start(0).await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    seed(dir.path());
+    let mut log = Log::default();
+    let out = run(
+        &client(&server),
+        &FolderFs::new(dir.path()),
+        None,
+        editor("Add a pricing section [escalate]"),
+        &CancellationToken::new(),
+        &mut log,
+    )
+    .await;
+    assert_eq!(out.status, RunEndStatus::Escalated);
+    assert_eq!(
+        out.escalation.as_deref(),
+        Some("This needs a new section and layout changes across the page.")
+    );
+    assert!(log.finished()[0].ok);
+}
+
+#[tokio::test]
+async fn plan_phase_is_read_only_and_vision_gets_no_tools() {
+    let server = MockServer::start(0).await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    seed(dir.path());
+    let fs = FolderFs::new(dir.path());
+    let out = run(
+        &client(&server),
+        &fs,
+        None,
+        RunInput {
+            tool_set: ToolSet::ReadOnly,
+            ..input("Add a Journal link to the nav", true, vec![])
+        },
+        &CancellationToken::new(),
+        &mut Log::default(),
+    )
+    .await;
+    assert_eq!(out.status, RunEndStatus::Done);
+    assert!(out.written.is_empty() && out.final_text.starts_with("1. In `index.html`"));
+    let reqs = server.state.requests();
+    let t = reqs[0].body["tools"].to_string();
+    assert!(t.contains("read_file") && !t.contains("write_file") && !t.contains("edit_file"));
+
+    let image = Message {
+        role: Role::User,
+        content: Some(kiln_providers::Content::Parts(vec![
+            kiln_providers::Part::Text {
+                text: "Describe this".into(),
+            },
+            kiln_providers::Part::ImageUrl {
+                image_url: kiln_providers::ImageUrl {
+                    url: "data:image/png;base64,iVBORw0KGgo=".into(),
+                    detail: None,
+                },
+            },
+        ])),
+        tool_calls: vec![],
+        tool_call_id: None,
+    };
+    let out = run(
+        &client(&server),
+        &fs,
+        None,
+        RunInput {
+            tool_set: ToolSet::None,
+            prompt: image,
+            ..input("", true, vec![])
+        },
+        &CancellationToken::new(),
+        &mut Log::default(),
+    )
+    .await;
+    assert_eq!(out.status, RunEndStatus::Done);
+    assert!(out.final_text.contains("pricing table"));
+    assert!(
+        server
+            .state
+            .requests()
+            .last()
+            .unwrap()
+            .body
+            .get("tools")
+            .is_none()
+    );
 }

@@ -43,6 +43,7 @@
 	import RenameModal from '#lib/projects/RenameModal.svelte';
 	import { projects } from '#lib/projects/store.svelte.ts';
 	import Canvas from '#lib/studio/canvas/Canvas.svelte';
+	import type { SelectedElement } from '#lib/studio/canvas/label.ts';
 	import ChatPanel from '#lib/studio/chat/ChatPanel.svelte';
 	import CodeView from '#lib/studio/code/CodeView.svelte';
 	import {
@@ -77,6 +78,7 @@
 	let codePath = $state('index.html');
 	let canvasWidth = $state(0);
 	let canvas: Canvas | undefined = $state();
+	let selection = $state<SelectedElement[]>([]);
 	let codeView: CodeView | undefined = $state();
 	let busy = $state(false);
 	let renaming = $state<ProjectInfo | null>(null);
@@ -362,6 +364,8 @@
 					if (r.changed.length) void diskChanged(r.changed, true);
 				}}
 				onOpenFile={openFile}
+				selection={showCanvas ? selection : []}
+				onDeselect={(id) => canvas?.deselect(id)}
 			/>
 
 			{#if showCanvas}
@@ -387,6 +391,7 @@
 							onScale={(s) => (scale = s)}
 							onFile={(f) => (shownFile = f)}
 							onEdited={(f) => codeView?.diskChanged([f], false)}
+							onSelection={(els) => (selection = els)}
 							onEvent={(line, level) => {
 								if (level === 'error') toasts.show(line, 'error');
 								api.log(line);

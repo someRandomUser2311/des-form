@@ -10,6 +10,7 @@ mod models;
 mod projects;
 mod providers;
 mod revisions;
+mod roles;
 pub mod secrets;
 mod settings;
 mod usage;
@@ -18,11 +19,15 @@ use std::path::Path;
 
 use rusqlite::Connection;
 
-pub use chat::{MessageRole, MessageRow, RunEnd, RunRow, RunStatus, ToolCallRow, ToolStatus};
+pub use chat::{
+    AgentRole, Attachment, MessageRole, MessageRow, RunEnd, RunRow, RunStatus, ToolCallRow,
+    ToolStatus,
+};
 pub use models::{Detected, ModelPatch, ModelRow, ModelSource, TokenParam};
 pub use projects::{ChatRow, ProjectKind, ProjectRow};
 pub use providers::{HeaderRow, ProviderKind, ProviderRow, TestResult};
 pub use revisions::{FileEntry, NewRevision, RevisionRow, RevisionSource};
+pub use roles::{APP_SCOPE, RoleAssignment};
 pub use secrets::{KeychainStore, MemoryStore, SecretStore};
 pub use usage::{CallStatus, UsageFilter, UsageRow};
 

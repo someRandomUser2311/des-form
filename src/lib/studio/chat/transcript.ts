@@ -4,6 +4,14 @@
  * up to date by live `ChatEvent`s.
  */
 import type { ChatEvent, MessageRow, RunRow, ToolCallRow, Transcript } from '#lib/ipc/agent.ts';
+import type { AgentRole } from '#lib/ipc/bindings.ts';
+
+export interface Phase {
+	role: AgentRole;
+	model: string;
+	/** "vision", "plan" or "act". */
+	step: string;
+}
 
 export interface Pending {
 	index: number;
@@ -22,6 +30,8 @@ export interface Live {
 	/** When the run started streaming (ms), for "Thought for …". */
 	reasoningStarted: number | null;
 	reasoningMs: number;
+	/** The phase streaming now (Vision, the Design lead's plan, the acting role). */
+	phase: Phase | null;
 }
 
 export interface Step {
@@ -47,7 +57,8 @@ export function emptyLive(): Live {
 		promptTokens: 0,
 		completionTokens: 0,
 		reasoningStarted: null,
-		reasoningMs: 0
+		reasoningMs: 0,
+		phase: null
 	};
 }
 
@@ -152,6 +163,14 @@ export function applyEvent(turns: Turn[], ev: ChatEvent, now = Date.now()): bool
 		case 'tool':
 			upsertTool(turn, ev.tool);
 			return true;
+		case 'phase': {
+			const live = (turn.live ??= emptyLive());
+			live.phase = { role: ev.role, model: ev.model, step: ev.step };
+			if (turn.run && ev.step === 'act') {
+				turn.run = { ...turn.run, role: ev.role, modelName: ev.model, providerName: ev.provider };
+			}
+			return true;
+		}
 		case 'runFinished':
 			turn.run = ev.run;
 			turn.live = null;
@@ -201,4 +220,22 @@ export function formatDuration(ms: number): string {
 	if (ms < 1000) return `${Math.max(1, Math.round(ms / 100) / 10)}s`;
 	const s = Math.round(ms / 1000);
 	return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`;
+}
+
+/** Steps grouped by consecutive role: a sub-header shows when the role changes. */
+export interface StepGroup {
+	role: AgentRole | null;
+	model: string | null;
+	steps: Step[];
+}
+
+export function groupSteps(steps: Step[]): StepGroup[] {
+	const out: StepGroup[] = [];
+	for (const st of steps) {
+		const role = st.message.agentRole ?? null;
+		const last = out.at(-1);
+		if (last && last.role === role && last.model === st.message.model) last.steps.push(st);
+		else out.push({ role, model: st.message.model, steps: [st] });
+	}
+	return out;
 }

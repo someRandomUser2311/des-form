@@ -41,9 +41,11 @@ export const commands = {
 	deleteModel: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_model", { id }, options),
 	/**
 	 *  Send a message to the project's agent and stream the run on `on_event`.
-	 *  Returns the finished run.
+	 *  Routing picks the role (or the composer pinned one); images go through the
+	 *  Vision model when the acting model can't read them; with plan-then-apply the
+	 *  Design lead plans and the Editor applies. Returns the finished run.
 	 */
-	agentSend: (projectId: string, prompt: string, onEvent: Channel<ChatEvent_Deserialize>, options?: InvokeOptions) => __TAURI_INVOKE<RunRow_Serialize>("agent_send", { projectId, prompt, onEvent }, options),
+	agentSend: (projectId: string, request: SendRequest_Deserialize, onEvent: Channel<ChatEvent_Deserialize>, options?: InvokeOptions) => __TAURI_INVOKE<RunRow_Serialize>("agent_send", { projectId, request, onEvent }, options),
 	/**  Stop the project's running agent. Returns whether one was running. */
 	agentCancel: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("agent_cancel", { projectId }, options),
 	/**  The project's chat, for the Studio. */
@@ -56,6 +58,18 @@ export const commands = {
 	undoRun: (runId: string, options?: InvokeOptions) => __TAURI_INVOKE<HistoryChange_Serialize>("undo_run", { runId }, options),
 	/**  The prompt the Continue button sends after a run stops at a limit. */
 	continuePrompt: (options?: InvokeOptions) => __TAURI_INVOKE<string>("continue_prompt", undefined, options),
+	roleSettings: (options?: InvokeOptions) => __TAURI_INVOKE<RoleSettings_Serialize>("role_settings", undefined, options),
+	/**  Set (or clear, with None) a role's model, app-wide or for one project. */
+	setRoleModel: (projectId: string | null, role: AgentRole, modelId: string | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_role_model", { projectId, role, modelId }, options),
+	setRouting: (routing: Routing_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_routing", { routing }, options),
+	/**  Clear the app-wide role models and routing settings. */
+	resetRoles: (options?: InvokeOptions) => __TAURI_INVOKE<null>("reset_roles", undefined, options),
+	projectRoles: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<ProjectRoles_Serialize>("project_roles", { projectId }, options),
+	setProjectPlanApply: (projectId: string, planApply: boolean | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_project_plan_apply", { projectId, planApply }, options),
+	/**  Keep a role or model for the rest of the chat (None: back to Auto). */
+	setChatPin: (projectId: string, pin: Pin | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_chat_pin", { projectId, pin }, options),
+	/**  Where a message would go, for the composer (updated as you type). */
+	routeMessage: (projectId: string, request: RouteRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Routed_Serialize>("route_message", { projectId, request }, options),
 	/**
 	 *  Stream a reply from `model_id`. Events arrive on `on_event`; cancel with
 	 *  `chat_cancel(request_id)`.
@@ -136,6 +150,19 @@ export type AgentEvent_Serialize = { type: "stepStarted"; step: number } | { typ
 /**  Running totals for the run. */
 { type: "usage"; promptTokens: number; completionTokens: number };
 
+/**  Which kind of work a model is doing (requirements §3.1). */
+export type AgentRole = 
+/**  First drafts, new sections, layout changes, restyles, plans. */
+"lead" | 
+/**  Small, scoped edits. */
+"editor" | 
+/**  Reads images. */
+"vision" | 
+/**  UI animation. */
+"motion" | 
+/**  Titles, labels, summaries, compaction. */
+"utility";
+
 /**  Build and platform info shown in Settings → About. */
 export type AppInfo = {
 	version: string,
@@ -167,6 +194,15 @@ export type AssetMode =
 /**  Also `https:` images, fonts and stylesheets. Remote scripts stay blocked. */
 "allowHttpsAssets";
 
+/**  An image attached to a user message. The bytes live in app data. */
+export type Attachment = {
+	name: string,
+	mime: string,
+	size: number,
+	/**  File name under the app data `attachments/` folder. */
+	file: string,
+};
+
 export type CallStatus = "ok" | "error" | "cancelled";
 
 /**  Streamed to the Studio while a run is going. */
@@ -176,6 +212,13 @@ export type ChatEvent = ChatEvent_Serialize | ChatEvent_Deserialize;
 export type ChatEvent_Deserialize = 
 /**  The user's message is saved and the run has begun. */
 { type: "runStarted"; run: RunRow_Deserialize; message: MessageRow_Deserialize } | 
+/**
+ *  A phase of the run begins: Vision reading images, the Design lead's
+ *  plan, or the acting role doing the work.
+ */
+{ type: "phase"; role: AgentRole; model: string; provider: string; 
+/**  "vision", "plan" or "act". */
+step: string } | 
 /**  Live progress: text deltas, tool calls streaming in, files changing. */
 { type: "agent"; event: AgentEvent_Deserialize } | 
 /**  A finished assistant message, as saved. */
@@ -189,6 +232,13 @@ export type ChatEvent_Deserialize =
 export type ChatEvent_Serialize = 
 /**  The user's message is saved and the run has begun. */
 { type: "runStarted"; run: RunRow_Serialize; message: MessageRow_Serialize } | 
+/**
+ *  A phase of the run begins: Vision reading images, the Design lead's
+ *  plan, or the acting role doing the work.
+ */
+{ type: "phase"; role: AgentRole; model: string; provider: string; 
+/**  "vision", "plan" or "act". */
+step: string } | 
 /**  Live progress: text deltas, tool calls streaming in, files changing. */
 { type: "agent"; event: AgentEvent_Serialize } | 
 /**  A finished assistant message, as saved. */
@@ -484,6 +534,13 @@ export type HistoryState_Serialize = {
 	revisions: number,
 };
 
+/**  An image pasted or dropped into the composer. */
+export type ImageInput = {
+	name: string,
+	/**  `data:image/png;base64,…` */
+	dataUrl: string,
+};
+
 export type ImageUrl = ImageUrl_Serialize | ImageUrl_Deserialize;
 
 export type ImageUrl_Deserialize = {
@@ -520,6 +577,10 @@ export type MessageRow_Deserialize = {
 	toolCallId?: string | null,
 	notice?: string | null,
 	model?: string | null,
+	/**  Assistant messages: the role that wrote it. */
+	agentRole?: AgentRole | null,
+	/**  User messages: attached images. */
+	attachments: Attachment[],
 	createdAt: number,
 };
 
@@ -534,6 +595,10 @@ export type MessageRow_Serialize = {
 	toolCallId: string | null,
 	notice: string | null,
 	model: string | null,
+	/**  Assistant messages: the role that wrote it. */
+	agentRole: AgentRole | null,
+	/**  User messages: attached images. */
+	attachments: Attachment[],
 	createdAt: number,
 };
 
@@ -697,6 +762,9 @@ export type Part_Deserialize = { type: "text"; text: string } | { type: "image_u
 
 export type Part_Serialize = { type: "text"; text: string } | { type: "image_url"; image_url: ImageUrl_Serialize };
 
+/**  A choice from the composer's model menu. */
+export type Pin = { kind: "role"; role: AgentRole } | { kind: "model"; modelId: string };
+
 /**  Files in an open project changed outside Kiln. */
 export type ProjectChanged = {
 	projectId: string,
@@ -745,6 +813,29 @@ export type ProjectInfo_Serialize = {
 
 /**  What kind of design a project is. Picks the starter template. */
 export type ProjectKind = "prototype" | "landing" | "dashboard" | "deck" | "mobile";
+
+/**  Roles as one project sees them, with its chat's pin. */
+export type ProjectRoles = ProjectRoles_Serialize | ProjectRoles_Deserialize;
+
+/**  Roles as one project sees them, with its chat's pin. */
+export type ProjectRoles_Deserialize = {
+	roles: RoleInfo_Deserialize[],
+	/**  The project's plan-then-apply choice; None follows Settings. */
+	planApply?: boolean | null,
+	routing: Routing_Deserialize,
+	/**  Kept for the rest of the chat. */
+	pin?: Pin | null,
+};
+
+/**  Roles as one project sees them, with its chat's pin. */
+export type ProjectRoles_Serialize = {
+	roles: RoleInfo_Serialize[],
+	/**  The project's plan-then-apply choice; None follows Settings. */
+	planApply: boolean | null,
+	routing: Routing_Serialize,
+	/**  Kept for the rest of the chat. */
+	pin: Pin | null,
+};
 
 export type ProjectRow = ProjectRow_Serialize | ProjectRow_Deserialize;
 
@@ -922,6 +1013,153 @@ export type RevisionSource =
 
 export type Role = "system" | "user" | "assistant" | "tool";
 
+/**  One role as Settings or the Studio shows it. */
+export type RoleInfo = RoleInfo_Serialize | RoleInfo_Deserialize;
+
+/**  One role as Settings or the Studio shows it. */
+export type RoleInfo_Deserialize = {
+	role: AgentRole,
+	/**  The model set in this scope (app, or the project's override). */
+	modelId?: string | null,
+	/**  The model the role actually uses. */
+	effective?: ModelRow_Deserialize | null,
+	providerName?: string | null,
+	source?: RoleSource | null,
+	warnings: string[],
+};
+
+/**  One role as Settings or the Studio shows it. */
+export type RoleInfo_Serialize = {
+	role: AgentRole,
+	/**  The model set in this scope (app, or the project's override). */
+	modelId: string | null,
+	/**  The model the role actually uses. */
+	effective: ModelRow_Serialize | null,
+	providerName: string | null,
+	source: RoleSource | null,
+	warnings: string[],
+};
+
+export type RoleSettings = RoleSettings_Serialize | RoleSettings_Deserialize;
+
+export type RoleSettings_Deserialize = {
+	roles: RoleInfo_Deserialize[],
+	routing: Routing_Deserialize,
+};
+
+export type RoleSettings_Serialize = {
+	roles: RoleInfo_Serialize[],
+	routing: Routing_Serialize,
+};
+
+/**  Where a role's model came from. */
+export type RoleSource = 
+/**  A model pinned in the composer. */
+"pinned" | 
+/**  The project's override. */
+"project" | 
+/**  The app-wide default (Settings → Model roles). */
+"app" | 
+/**  Nothing set for the role: it uses the Design lead's model. */
+"sameAsLead" | 
+/**  No roles set at all: the default model from Settings → Models. */
+"defaultModel";
+
+export type Route = {
+	role: AgentRole,
+	/**  Short reason, e.g. "1 selected element" or "page-wide change". */
+	reason: string,
+	/**  Chosen by Auto (not pinned). */
+	auto: boolean,
+};
+
+/**  What the composer is about to send. */
+export type RouteRequest = RouteRequest_Serialize | RouteRequest_Deserialize;
+
+/**  What the composer is about to send. */
+export type RouteRequest_Deserialize = {
+	text?: string,
+	selected?: number,
+	comments?: number,
+	images?: number,
+	/**  This message's pin; the chat's pin applies when None. */
+	pin?: Pin | null,
+	/**  Escalated from an Editor run: always the Design lead. */
+	escalated?: boolean,
+};
+
+/**  What the composer is about to send. */
+export type RouteRequest_Serialize = {
+	text: string,
+	selected: number,
+	comments: number,
+	images: number,
+	/**  This message's pin; the chat's pin applies when None. */
+	pin: Pin | null,
+	/**  Escalated from an Editor run: always the Design lead. */
+	escalated: boolean,
+};
+
+/**  The decision for a message: role, reason, model, and the sub-steps it implies. */
+export type Routed = Routed_Serialize | Routed_Deserialize;
+
+/**  The decision for a message: role, reason, model, and the sub-steps it implies. */
+export type Routed_Deserialize = {
+	model?: ModelRow_Deserialize | null,
+	providerName?: string | null,
+	source?: RoleSource | null,
+	/**  Images go to this Vision model first (the acting model can't read them). */
+	vision?: ModelRow_Deserialize | null,
+	/**  Images are attached but no model can read them. */
+	visionMissing: boolean,
+} & Route;
+
+/**  The decision for a message: role, reason, model, and the sub-steps it implies. */
+export type Routed_Serialize = {
+	model: ModelRow_Serialize | null,
+	providerName: string | null,
+	source: RoleSource | null,
+	/**  Images go to this Vision model first (the acting model can't read them). */
+	vision: ModelRow_Serialize | null,
+	/**  Images are attached but no model can read them. */
+	visionMissing: boolean,
+} & Route;
+
+/**  Routing thresholds and switches, editable in Settings → Model roles. */
+export type Routing = Routing_Serialize | Routing_Deserialize;
+
+/**  Routing thresholds and switches, editable in Settings → Model roles. */
+export type Routing_Deserialize = {
+	/**  Requests scoped to at most this many selected elements or comments go to the Editor. */
+	editorMaxTargets?: number,
+	/**  Stop the Editor when its change grows beyond its scope, and offer the Design lead. */
+	escalate?: boolean,
+	/**  The Editor's scope: files it may change in one run… */
+	editorMaxFiles?: number,
+	/**  …and lines it may add plus remove. */
+	editorMaxLines?: number,
+	/**  Plan with the Design lead, apply with the Editor (default for new messages). */
+	planApply?: boolean,
+	/**  Describe images with the Vision model when the acting model can't read them. */
+	visionPrepass?: boolean,
+};
+
+/**  Routing thresholds and switches, editable in Settings → Model roles. */
+export type Routing_Serialize = {
+	/**  Requests scoped to at most this many selected elements or comments go to the Editor. */
+	editorMaxTargets: number,
+	/**  Stop the Editor when its change grows beyond its scope, and offer the Design lead. */
+	escalate: boolean,
+	/**  The Editor's scope: files it may change in one run… */
+	editorMaxFiles: number,
+	/**  …and lines it may add plus remove. */
+	editorMaxLines: number,
+	/**  Plan with the Design lead, apply with the Editor (default for new messages). */
+	planApply: boolean,
+	/**  Describe images with the Vision model when the acting model can't read them. */
+	visionPrepass: boolean,
+};
+
 export type RunRow = RunRow_Serialize | RunRow_Deserialize;
 
 export type RunRow_Deserialize = {
@@ -939,6 +1177,12 @@ export type RunRow_Deserialize = {
 	revisionId?: string | null,
 	error?: string | null,
 	limitReason?: string | null,
+	/**  The role that did the work (the Editor in plan-then-apply). */
+	role: AgentRole,
+	/**  Why this role: "1 selected element", "pinned", … */
+	routeReason?: string | null,
+	/**  Set when the Editor stopped because the change grew beyond its scope. */
+	escalation?: string | null,
 	startedAt: number,
 	endedAt?: number | null,
 };
@@ -958,6 +1202,12 @@ export type RunRow_Serialize = {
 	revisionId: string | null,
 	error: string | null,
 	limitReason: string | null,
+	/**  The role that did the work (the Editor in plan-then-apply). */
+	role: AgentRole,
+	/**  Why this role: "1 selected element", "pinned", … */
+	routeReason: string | null,
+	/**  Set when the Editor stopped because the change grew beyond its scope. */
+	escalation: string | null,
 	startedAt: number,
 	endedAt: number | null,
 };
@@ -970,6 +1220,50 @@ export type SavedFile = {
 	path: string,
 	/**  New content hash; the base for the next save. */
 	hash: string,
+};
+
+/**  A selected element attached to a message. */
+export type SelectionRef = {
+	file: string,
+	elementId: string,
+	/**  What the composer chip shows, e.g. `h1.title · index.html:14`. */
+	label: string,
+};
+
+export type SendRequest = SendRequest_Serialize | SendRequest_Deserialize;
+
+export type SendRequest_Deserialize = {
+	prompt: string,
+	/**  A role or model for this message; the chat's pin applies when None. */
+	pin?: Pin | null,
+	/**  Keep `pin` for the rest of the chat (None goes back to Auto). */
+	keepPin?: boolean,
+	/**
+	 *  Plan with the Design lead, apply with the Editor. None follows the
+	 *  project, then Settings.
+	 */
+	planApply?: boolean | null,
+	selection?: SelectionRef[],
+	images?: ImageInput[],
+	/**  The Editor run this message escalates to the Design lead. */
+	escalatedFrom?: string | null,
+};
+
+export type SendRequest_Serialize = {
+	prompt: string,
+	/**  A role or model for this message; the chat's pin applies when None. */
+	pin: Pin | null,
+	/**  Keep `pin` for the rest of the chat (None goes back to Auto). */
+	keepPin: boolean,
+	/**
+	 *  Plan with the Design lead, apply with the Editor. None follows the
+	 *  project, then Settings.
+	 */
+	planApply: boolean | null,
+	selection: SelectionRef[],
+	images: ImageInput[],
+	/**  The Editor run this message escalates to the Design lead. */
+	escalatedFrom: string | null,
 };
 
 /**  Normalised streaming events, the same for every provider. */

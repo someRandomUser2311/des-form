@@ -16,7 +16,7 @@ use tokio_util::sync::CancellationToken;
 use crate::artifact;
 use crate::fs::ProjectFs;
 use crate::model::ChatModel;
-use crate::tools::{self, DesignDoc, ToolOutput};
+use crate::tools::{self, DesignDoc, ToolOutput, ToolSet};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RunLimits {
@@ -34,6 +34,15 @@ impl Default for RunLimits {
     }
 }
 
+/// How far the Editor may go in one run before it stops and offers the
+/// Design lead (requirements MR-5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Scope {
+    pub max_files: u32,
+    /// Lines added plus removed, over the run.
+    pub max_lines: u32,
+}
+
 /// Everything a run needs besides the model, the files and the observer.
 #[derive(Debug, Clone)]
 pub struct RunInput {
@@ -48,6 +57,11 @@ pub struct RunInput {
     pub stream_usage: bool,
     /// Offer tools; otherwise files come back as `<artifact>` blocks.
     pub use_tools: bool,
+    /// Which tools this phase gets.
+    pub tool_set: ToolSet,
+    /// The Editor's scope: offers request_escalation and stops a write that
+    /// would go past it.
+    pub scope: Option<Scope>,
     pub limits: RunLimits,
 }
 
@@ -140,6 +154,8 @@ pub enum RunEndStatus {
     Error,
     Cancelled,
     Limit,
+    /// The Editor stopped: the change is bigger than its scope.
+    Escalated,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -155,6 +171,8 @@ pub struct RunOutcome {
     pub limit_reason: Option<String>,
     /// Text of the last assistant message.
     pub final_text: String,
+    /// Why the Editor stopped (status Escalated).
+    pub escalation: Option<String>,
 }
 
 static PARTIAL_PATH: LazyLock<Regex> =
@@ -213,10 +231,12 @@ pub async fn run<M: ChatModel>(
     obs: &mut dyn Observer,
 ) -> RunOutcome {
     let tool_defs = if input.use_tools {
-        tools::definitions(design.is_some())
+        tools::definitions_for(design.is_some(), input.tool_set, input.scope.is_some())
     } else {
         vec![]
     };
+    // Lines the Editor has changed so far (for the scope guard).
+    let mut scope_lines = 0u32;
     let mut messages = Vec::with_capacity(input.history.len() + 2);
     messages.push(Message::system(input.system));
     messages.extend(input.history);
@@ -231,6 +251,7 @@ pub async fn run<M: ChatModel>(
         error: None,
         limit_reason: None,
         final_text: String::new(),
+        escalation: None,
     };
     let note_write = |written: &mut Vec<String>, path: &str, obs: &mut dyn Observer| {
         if !written.iter().any(|p| p == path) {
@@ -379,7 +400,12 @@ pub async fn run<M: ChatModel>(
         out.final_text = c.text.clone();
 
         if calls.is_empty() {
-            for (i, a) in artifact::parse(&c.text).into_iter().enumerate() {
+            let artifacts = if input.tool_set == ToolSet::Full {
+                artifact::parse(&c.text)
+            } else {
+                vec![]
+            };
+            for (i, a) in artifacts.into_iter().enumerate() {
                 let call_id = format!("artifact_{step}_{i}");
                 obs.event(AgentEvent::ToolStarted {
                     call_id: call_id.clone(),
@@ -406,17 +432,65 @@ pub async fn run<M: ChatModel>(
         for tc in &calls {
             let name = tc.function.name.as_str();
             let args = tc.function.arguments.as_str();
-            if cancelled || cancel.is_cancelled() {
+            if out.escalation.is_none() && !cancelled && !cancel.is_cancelled() {
+                // The Editor asks for the Design lead, or is about to go past its scope.
+                let stop = if name == tools::REQUEST_ESCALATION {
+                    Some(tools::escalation_reason(args))
+                } else if let Some(scope) = input.scope {
+                    tools::preview_change(fs, name, args).and_then(|(path, add, del)| {
+                        let mut files: Vec<&str> = out.written.iter().map(String::as_str).collect();
+                        if !files.contains(&path.as_str()) {
+                            files.push(&path);
+                        }
+                        let lines = scope_lines + add + del;
+                        if files.len() as u32 > scope.max_files {
+                            Some(format!(
+                                "The change would touch {} files; the Editor's limit is {}.",
+                                files.len(),
+                                scope.max_files
+                            ))
+                        } else if lines > scope.max_lines {
+                            Some(format!(
+                                "The change would add or remove {lines} lines; the Editor's limit is {}.",
+                                scope.max_lines
+                            ))
+                        } else {
+                            scope_lines = lines;
+                            None
+                        }
+                    })
+                } else {
+                    None
+                };
+                if let Some(reason) = stop {
+                    out.escalation = Some(reason);
+                }
+            }
+            if out.escalation.is_some() || cancelled || cancel.is_cancelled() {
                 // Every tool call needs an answer, or the history is invalid.
-                cancelled = true;
-                messages.push(tool_message(
-                    &tc.id,
-                    "Cancelled by the user before this tool ran.",
-                ));
+                let (result, summary) = if let Some(reason) = &out.escalation {
+                    (
+                        format!(
+                            "Stopped: this is beyond the Editor's scope. {reason} The user can hand the request to the Design lead."
+                        ),
+                        "Stopped: beyond the Editor's scope".to_string(),
+                    )
+                } else {
+                    cancelled = true;
+                    (
+                        "Cancelled by the user before this tool ran.".to_string(),
+                        "Cancelled".to_string(),
+                    )
+                };
+                messages.push(tool_message(&tc.id, result.clone()));
                 let skipped = ToolOutput {
-                    ok: false,
-                    result: "Cancelled by the user before this tool ran.".into(),
-                    summary: "Cancelled".into(),
+                    ok: name == tools::REQUEST_ESCALATION,
+                    result,
+                    summary: if name == tools::REQUEST_ESCALATION {
+                        "Asked for the Design lead".into()
+                    } else {
+                        summary
+                    },
                     path: tools::path_of(args),
                     ..Default::default()
                 };
@@ -443,6 +517,10 @@ pub async fn run<M: ChatModel>(
         }
         if cancelled {
             out.status = RunEndStatus::Cancelled;
+            break;
+        }
+        if out.escalation.is_some() {
+            out.status = RunEndStatus::Escalated;
             break;
         }
     }

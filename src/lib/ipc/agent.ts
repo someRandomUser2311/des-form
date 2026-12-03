@@ -12,6 +12,7 @@ import {
 	type ModelRow_Serialize,
 	type RunRow_Serialize,
 	type RunStatus,
+	type SendRequest_Deserialize,
 	type ToolCallRow_Serialize,
 	type ToolStatus,
 	type Transcript_Serialize
@@ -46,12 +47,14 @@ async function call<T>(f: () => Promise<T>): Promise<T> {
 	}
 }
 
-export function agentSend(projectId: string, prompt: string, onEvent: (e: ChatEvent) => void): Promise<RunRow> {
+export type SendRequest = SendRequest_Deserialize;
+
+export function agentSend(projectId: string, request: SendRequest, onEvent: (e: ChatEvent) => void): Promise<RunRow> {
 	return call(() => {
 		// The channel carries what the backend serialised.
 		const ch = new Channel<ChatEvent_Deserialize>();
 		ch.onmessage = (e) => onEvent(e as unknown as ChatEvent);
-		return commands.agentSend(projectId, prompt, ch);
+		return commands.agentSend(projectId, request, ch);
 	});
 }
 
@@ -59,3 +62,5 @@ export const agentCancel = (projectId: string) => call(() => commands.agentCance
 export const chatTranscript = (projectId: string) => call(() => commands.chatTranscript(projectId));
 export const undoRun = (runId: string): Promise<HistoryChange> => call(() => commands.undoRun(runId));
 export const continuePrompt = () => call(() => commands.continuePrompt());
+
+export { call as ipcCall };

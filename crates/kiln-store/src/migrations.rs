@@ -3,7 +3,7 @@
 use rusqlite_migration::{M, Migrations};
 
 pub(crate) fn migrations() -> Migrations<'static> {
-    Migrations::new(vec![M::up(V1), M::up(V2), M::up(V3)])
+    Migrations::new(vec![M::up(V1), M::up(V2), M::up(V3), M::up(V4)])
 }
 
 /// v1 (M2): settings, providers, models, usage log.
@@ -192,4 +192,22 @@ CREATE TABLE tool_calls (
     created_at  INTEGER NOT NULL
 );
 CREATE INDEX tool_calls_run ON tool_calls (run_id, created_at);
+"#;
+
+/// v4 (M5): model roles. Which model each role uses (app-wide or per project),
+/// and the role that did each run and message.
+const V4: &str = r#"
+CREATE TABLE role_assignments (
+    scope    TEXT NOT NULL,                  -- 'app' or a project id
+    role     TEXT NOT NULL CHECK (role IN ('lead', 'editor', 'vision', 'motion', 'utility')),
+    model_id TEXT NOT NULL,
+    PRIMARY KEY (scope, role)
+) WITHOUT ROWID;
+
+ALTER TABLE runs ADD COLUMN role TEXT NOT NULL DEFAULT 'lead';
+ALTER TABLE runs ADD COLUMN route_reason TEXT;      -- why Auto picked the role, or "pinned"
+ALTER TABLE runs ADD COLUMN escalation TEXT;        -- why the Editor stopped and asked for the Design lead
+
+ALTER TABLE messages ADD COLUMN agent_role TEXT;    -- assistant messages: the role that wrote it
+ALTER TABLE messages ADD COLUMN attachments TEXT NOT NULL DEFAULT '[]'; -- user messages: images (JSON)
 "#;

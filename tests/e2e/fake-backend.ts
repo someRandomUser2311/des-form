@@ -24,6 +24,11 @@ export async function installFakeBackend(page: Page, opts: { onboarded?: boolean
 			/** Per project: revisions (full file maps), HEAD index and the current files. */
 			repos: {} as Record<string, { revs: { label: string; files: Record<string, string>; at: number }[]; head: number; files: Record<string, string> }>,
 			defaultDs: 'editorial',
+			/** Role models per scope ('app' or a project id), the routing settings and chat pins. */
+			roles: { app: {} } as Record<string, Record<string, string>>,
+			routing: { editorMaxTargets: 5, escalate: true, editorMaxFiles: 2, editorMaxLines: 120, planApply: false, visionPrepass: true },
+			pins: {} as Record<string, Row | null>,
+			planApply: {} as Record<string, boolean | null>,
 			/** Per project chat: messages, tool calls and runs, as the real store keeps them. */
 			chats: {} as Record<string, { title: string; messages: Row[]; toolCalls: Row[]; runs: Row[] }>,
 			seeded: false
@@ -113,14 +118,73 @@ export async function installFakeBackend(page: Page, opts: { onboarded?: boolean
 		if (agentModel && !state.providers.length) {
 			state.providers.push({ id: 'prov-agent', kind: 'openai', name: 'Fake', baseUrl: 'https://fake.test/v1', keyHint: '…mock', headers: [], azureApiVersion: null, azureV1Route: false, allowPrivateNetwork: false, lastTest: null, createdAt: now() });
 			const m = addModel('prov-agent', 'fake-agent', 'manual');
+			Object.assign(m, { toolsDetected: true, visionDetected: false, contextWindow: 200000 });
+			const mini = addModel('prov-agent', 'fake-mini', 'manual');
+			Object.assign(mini, { toolsDetected: true, visionDetected: false, contextWindow: 128000 });
+			const eyes = addModel('prov-agent', 'fake-eyes', 'manual');
+			Object.assign(eyes, { toolsDetected: true, visionDetected: true, contextWindow: 128000 });
 			state.settings.defaultModelId = m.id as string;
+			state.roles.app = { editor: mini.id as string, vision: eyes.id as string };
 		}
+
+		// ---- roles ----------------------------------------------------------
+		const ROLE_KEYS = ['lead', 'editor', 'vision', 'motion', 'utility'];
+		const modelById = (mid: unknown) => state.models.find((m) => m.id === mid) ?? null;
+		const resolveRole = (pid: string | null, role: string): { model: Row; source: string } | null => {
+			const pick = (id: string | undefined, source: string) => (id && modelById(id) ? { model: modelById(id)!, source } : null);
+			const r = (pid ? pick(state.roles[pid]?.[role], 'project') : null) ?? pick(state.roles.app[role], 'app');
+			if (r) return r;
+			if (role !== 'lead') {
+				const lead = resolveRole(pid, 'lead');
+				return lead ? { ...lead, source: 'sameAsLead' } : null;
+			}
+			return pick(state.settings.defaultModelId ?? undefined, 'defaultModel');
+		};
+		const roleInfos = (pid: string | null) =>
+			ROLE_KEYS.map((role) => {
+				const r = resolveRole(pid, role);
+				return {
+					role,
+					modelId: state.roles[pid ?? 'app']?.[role] ?? null,
+					effective: r ? structuredClone(r.model) : null,
+					providerName: r ? 'Fake' : null,
+					source: r?.source ?? null,
+					warnings: role === 'vision' && r && !r.model.visionDetected ? [`${r.model.name}: no image input. Images can't be read.`] : []
+				};
+			});
+		const routeOf = (pid: string, req: Row) => {
+			const chat = state.chats[pid];
+			const pin = (req.pin as Row | null) ?? state.pins[pid] ?? null;
+			const text = String(req.text ?? '');
+			let route: { role: string; reason: string; auto: boolean };
+			if (req.escalated) route = { role: 'lead', reason: 'escalated from the Editor', auto: false };
+			else if (pin?.kind === 'role') route = { role: pin.role as string, reason: 'pinned', auto: false };
+			else if (/animat|motion|stagger/i.test(text)) route = { role: 'motion', reason: 'motion request', auto: true };
+			else if (!chat?.messages.some((m) => m.role === 'user')) route = { role: 'lead', reason: 'new brief', auto: true };
+			else if (/redesign|restyle/i.test(text)) route = { role: 'lead', reason: 'page-wide change', auto: true };
+			else if (Number(req.selected) > 0) route = { role: 'editor', reason: `${req.selected} selected element${Number(req.selected) > 1 ? 's' : ''}`, auto: true };
+			else route = { role: 'lead', reason: 'open-ended request', auto: true };
+			let acting = resolveRole(pid, route.role);
+			if (pin?.kind === 'model' && modelById(pin.modelId)) {
+				acting = { model: modelById(pin.modelId)!, source: 'pinned' };
+				route = { ...route, reason: 'model chosen in the menu', auto: false };
+			}
+			const vision = Number(req.images) > 0 && acting && !acting.model.visionDetected ? resolveRole(pid, 'vision') : null;
+			return {
+				...route,
+				model: acting ? structuredClone(acting.model) : null,
+				providerName: acting ? 'Fake' : null,
+				source: acting?.source ?? null,
+				vision: vision && vision.model.visionDetected ? structuredClone(vision.model) : null,
+				visionMissing: false
+			};
+		};
 
 		// ---- agent ----------------------------------------------------------
 		const chatOf = (pid: string) => (state.chats[pid] ??= { title: 'Chat', messages: [], toolCalls: [], runs: [] });
 		const message = (pid: string, runId: string, role: string, text: string): Row => {
 			const c = chatOf(pid);
-			const m = { id: id(), chatId: `chat-${pid}`, runId, seq: c.messages.length + 1, role, text, reasoning: '', toolCallId: null, notice: null, model: role === 'assistant' ? 'fake-agent' : null, createdAt: now() };
+			const m = { id: id(), chatId: `chat-${pid}`, runId, seq: c.messages.length + 1, role, text, reasoning: '', toolCallId: null, notice: null as string | null, model: role === 'assistant' ? 'fake-agent' : null, agentRole: null as string | null, attachments: [] as Row[], createdAt: now() };
 			c.messages.push(m);
 			return m;
 		};
@@ -282,6 +346,25 @@ export async function installFakeBackend(page: Page, opts: { onboarded?: boolean
 					model: state.models.find((m) => m.id === state.settings.defaultModelId) ?? null
 				});
 			},
+			role_settings: () => ({ roles: roleInfos(null), routing: structuredClone(state.routing) }),
+			set_role_model: (a) => {
+				const scope = (a.projectId as string | null) ?? 'app';
+				state.roles[scope] ??= {};
+				if (a.modelId) state.roles[scope][a.role as string] = a.modelId as string;
+				else delete state.roles[scope][a.role as string];
+				return null;
+			},
+			set_routing: (a) => ((state.routing = a.routing as typeof state.routing), null),
+			reset_roles: () => ((state.roles.app = {}), null),
+			project_roles: (a) => ({
+				roles: roleInfos(a.projectId as string),
+				planApply: state.planApply[a.projectId as string] ?? null,
+				routing: structuredClone(state.routing),
+				pin: state.pins[a.projectId as string] ?? null
+			}),
+			set_project_plan_apply: (a) => ((state.planApply[a.projectId as string] = a.planApply as boolean | null), null),
+			set_chat_pin: (a) => ((state.pins[a.projectId as string] = (a.pin as Row) ?? null), null),
+			route_message: (a) => routeOf(proj(a.projectId).id as string, a.request as Row),
 			agent_cancel: (a) => (state.cancelled.add(`run:${a.projectId}`), true),
 			continue_prompt: () => 'Continue where you left off.',
 			undo_run: (a) => {
@@ -325,9 +408,38 @@ export async function installFakeBackend(page: Page, opts: { onboarded?: boolean
 				state.cancelled.delete(`run:${pid}`);
 				let n = 0;
 				const out = (m: unknown) => send(ch, m, n++);
-				const run: Row = { id: id(), projectId: pid, chatId: `chat-${pid}`, status: 'running', modelId: state.settings.defaultModelId, modelName: 'fake-agent', providerName: 'Fake', steps: 0, promptTokens: 0, completionTokens: 0, baseRevisionId: `${pid}-r${r.head}`, revisionId: null, error: null, limitReason: null, startedAt: now(), endedAt: null };
+				const req = a.request as Row;
+				const prompt = req.prompt as string;
+				const selection = (req.selection as Row[] | undefined) ?? [];
+				const imgs = (req.images as Row[] | undefined) ?? [];
+				if (req.keepPin) state.pins[pid] = (req.pin as Row) ?? null;
+				const routed = routeOf(pid, { text: prompt, selected: selection.length, images: imgs.length, pin: req.pin ?? null, escalated: !!req.escalatedFrom });
+				const role = routed.role;
+				const modelName = (routed.model?.name as string) ?? 'fake-agent';
+				const run: Row = { id: id(), projectId: pid, chatId: `chat-${pid}`, status: 'running', modelId: routed.model?.id ?? null, modelName, providerName: 'Fake', steps: 0, promptTokens: 0, completionTokens: 0, baseRevisionId: `${pid}-r${r.head}`, revisionId: null, error: null, limitReason: null, role, routeReason: routed.reason, escalation: null, startedAt: now(), endedAt: null };
 				c.runs.push(run);
-				out({ type: 'runStarted', run: structuredClone(run), message: message(pid, run.id as string, 'user', a.prompt as string) });
+				const user = message(pid, run.id as string, 'user', prompt);
+				const notes = [req.escalatedFrom ? 'Escalated from the Editor' : '', selection.length ? `Selected: ${selection.map((x) => x.label).join(' | ')}` : ''].filter(Boolean);
+				user.notice = notes.length ? notes.join('\n') : null;
+				user.attachments = imgs.map((x, i) => ({ name: x.name, mime: 'image/png', size: 100, file: `${user.id}-${i}.png` }));
+				out({ type: 'runStarted', run: structuredClone(run), message: structuredClone(user) });
+				const stamp = (m: Row, r: string, model: string) => Object.assign(m, { agentRole: r, model });
+				if (routed.vision) {
+					out({ type: 'phase', role: 'vision', model: routed.vision.name, provider: 'Fake', step: 'vision' });
+					await sleep(150);
+					out({ type: 'message', message: stamp(message(pid, run.id as string, 'assistant', 'A pricing table with **three** columns.'), 'vision', routed.vision.name as string) });
+				}
+				out({ type: 'phase', role, model: modelName, provider: 'Fake', step: 'act' });
+				if (role === 'editor' && prompt.includes('[escalate]')) {
+					const m = stamp(message(pid, run.id as string, 'assistant', ''), 'editor', modelName);
+					out({ type: 'message', message: m });
+					const t: Row = { id: id(), runId: run.id, messageId: m.id, callId: 'esc', name: 'request_escalation', args: '{}', status: 'ok', summary: 'Asked for the Design lead', path: null, added: 0, removed: 0, ms: 0, createdAt: now() };
+					c.toolCalls.push(t);
+					out({ type: 'tool', tool: structuredClone(t) });
+					Object.assign(run, { status: 'done', endedAt: now(), steps: 1, escalation: 'This needs a new section and layout changes across the page.' });
+					out({ type: 'runFinished', run: structuredClone(run), history: historyOf(pid) });
+					return structuredClone(run);
+				}
 				const stopped = () => state.cancelled.has(`run:${pid}`);
 				const finish = (status: string) => {
 					let changed = false;
@@ -355,7 +467,7 @@ export async function installFakeBackend(page: Page, opts: { onboarded?: boolean
 				out({ type: 'agent', event: { type: 'toolPending', index: 0, name: 'edit_file', path: 'styles.css' } });
 				await sleep(300);
 				if (stopped()) return finish('cancelled');
-				const m1 = message(pid, run.id as string, 'assistant', "I'll tighten the spacing in styles.css.");
+				const m1 = stamp(message(pid, run.id as string, 'assistant', "I'll tighten the spacing in styles.css."), role, modelName);
 				out({ type: 'message', message: m1 });
 				const tool: Row = { id: id(), runId: run.id, messageId: m1.id, callId: 'call_1', name: 'edit_file', args: '{}', status: 'running', summary: '', path: 'styles.css', added: 0, removed: 0, ms: 0, createdAt: now() };
 				c.toolCalls.push(tool);
@@ -367,7 +479,7 @@ export async function installFakeBackend(page: Page, opts: { onboarded?: boolean
 				run.steps = 2;
 				out({ type: 'agent', event: { type: 'stepStarted', step: 2 } });
 				if (!(await stream('Done. The hero now has **tighter** padding on small screens.'))) return finish('cancelled');
-				out({ type: 'message', message: message(pid, run.id as string, 'assistant', 'Done. The hero now has **tighter** padding on small screens.') });
+				out({ type: 'message', message: stamp(message(pid, run.id as string, 'assistant', 'Done. The hero now has **tighter** padding on small screens.'), role, modelName) });
 				out({ type: 'agent', event: { type: 'usage', promptTokens: 2400, completionTokens: 180 } });
 				const result = finish('done');
 				if (c.title === 'Chat') c.title = 'Tighter hero spacing';

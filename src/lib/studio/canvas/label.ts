@@ -19,3 +19,11 @@ export function fileFromPath(path: string, projectId: string): string | null {
 	const rel = decodeURIComponent(path.slice(prefix.length));
 	return rel === '' || rel.endsWith('/') ? `${rel}index.html` : rel;
 }
+
+/** An element selected in the preview, as the composer attaches it. */
+export interface SelectedElement {
+	id: string;
+	file: string;
+	/** `h1.title · index.html:14` */
+	label: string;
+}

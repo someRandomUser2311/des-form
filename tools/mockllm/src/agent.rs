@@ -6,6 +6,13 @@
 //! - "loop" in the prompt: list_files forever (for limit tests)
 //! - "[artifact]" in the prompt, or no tools offered with a brief: `<artifact>` blocks
 //! - no tools and a title/label request (Utility calls): a short phrase
+//! - no tools and an image in the last user message (Vision): a description
+//! - read-only tools (the Design lead's plan): read index.html, then a numbered plan
+//! - request_escalation offered (the Editor):
+//!   - "[escalate]": calls request_escalation
+//!   - "[overreach]": rewrites styles.css with 150 extra lines (trips the scope guard)
+//!   - "journal": as above
+//!   - otherwise: read index.html, then shorten the hero title with edit_file
 
 use serde_json::{Value, json};
 
@@ -38,6 +45,15 @@ fn last_tool_result(body: &Value) -> String {
         .find(|m| m["role"] == "tool")
         .and_then(|m| m["content"].as_str().map(str::to_string))
         .unwrap_or_default()
+}
+
+/// The last user message carries an image part.
+fn has_image(body: &Value) -> bool {
+    body["messages"]
+        .as_array()
+        .and_then(|m| m.iter().rev().find(|m| m["role"] == "user"))
+        .and_then(|m| m["content"].as_array())
+        .is_some_and(|parts| parts.iter().any(|p| p["type"] == "image_url"))
 }
 
 fn call(name: &str, args: Value) -> Script {
@@ -104,6 +120,13 @@ pub fn script(body: &Value, text: &str) -> Script {
     let tools = body["tools"].as_array().is_some_and(|t| !t.is_empty());
     let artifact = lower.contains("[artifact]");
 
+    if !tools && has_image(body) {
+        return Script::Text(
+            "The image shows a pricing table with three columns (Starter, Pro, Team) on a cream background, \
+             with the middle column highlighted in terracotta and a rounded \"Choose Pro\" button."
+                .into(),
+        );
+    }
     if !tools && !artifact {
         // Utility calls: chat titles and revision labels.
         if lower.contains("label") || lower.contains("summar") {
@@ -134,6 +157,59 @@ pub fn script(body: &Value, text: &str) -> Script {
     let n = step(body);
     if lower.contains("loop") {
         return call("list_files", json!({}));
+    }
+    // The Design lead planning for the Editor: read-only tools.
+    if !has_tool(body, "write_file") {
+        return match n {
+            0 => call("read_file", json!({ "path": "index.html" })),
+            _ => Script::Text(
+                "1. In `index.html`, add `<a href=\"#journal\">Journal</a>` as the last link in `nav.nav`.\n\
+                 2. No style changes: `.nav a` already covers it."
+                    .into(),
+            ),
+        };
+    }
+    if has_tool(body, "request_escalation") {
+        if lower.contains("[escalate]") {
+            return match n {
+                0 => call(
+                    "request_escalation",
+                    json!({ "reason": "This needs a new section and layout changes across the page." }),
+                ),
+                _ => Script::Text("Handing this to the Design lead.".into()),
+            };
+        }
+        if lower.contains("[overreach]") {
+            let mut css = STYLES_CSS.to_string();
+            for i in 0..150 {
+                css.push_str(&format!(".extra-{i} {{ margin: {i}px; }}\n"));
+            }
+            return match n {
+                0 => call(
+                    "write_file",
+                    json!({ "path": "styles.css", "content": css }),
+                ),
+                _ => Script::Text("I restyled the cards.".into()),
+            };
+        }
+        if !lower.contains("journal") {
+            return match n {
+                0 => call("read_file", json!({ "path": "index.html" })),
+                1 if last_tool_result(body)
+                    .contains("Small-batch coffee, roasted on Tuesdays.") =>
+                {
+                    call(
+                        "edit_file",
+                        json!({
+                            "path": "index.html",
+                            "old_string": "Small-batch coffee, roasted on Tuesdays.",
+                            "new_string": "Roasted on Tuesdays.",
+                        }),
+                    )
+                }
+                _ => Script::Text("I shortened the hero title to **Roasted on Tuesdays.**".into()),
+            };
+        }
     }
     if lower.contains("journal") {
         return match n {

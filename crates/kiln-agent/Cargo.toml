@@ -8,6 +8,7 @@ publish = false
 description = "The agent loop: tools over the project folder, limits, cancellation"
 
 [dependencies]
+kiln-core = { path = "../kiln-core" }
 kiln-providers = { path = "../kiln-providers" }
 kiln-projects = { path = "../kiln-projects" }
 serde.workspace = true
@@ -20,7 +21,7 @@ regex = "1.13"
 specta = { version = "=2.0.0-rc.28", features = ["derive"], optional = true }
 
 [features]
-specta = ["dep:specta", "kiln-providers/specta", "kiln-projects/specta"]
+specta = ["dep:specta", "kiln-core/specta", "kiln-providers/specta", "kiln-projects/specta"]
 
 [dev-dependencies]
 mockllm = { path = "../../tools/mockllm" }

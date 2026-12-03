@@ -3,6 +3,8 @@
 use rusqlite::{OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
 
+pub use kiln_core::llm::AgentRole;
+
 use crate::{ChatRow, Result, Store, StoreError, new_id, now_ms};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -56,6 +58,12 @@ pub struct RunRow {
     pub revision_id: Option<String>,
     pub error: Option<String>,
     pub limit_reason: Option<String>,
+    /// The role that did the work (the Editor in plan-then-apply).
+    pub role: AgentRole,
+    /// Why this role: "1 selected element", "pinned", …
+    pub route_reason: Option<String>,
+    /// Set when the Editor stopped because the change grew beyond its scope.
+    pub escalation: Option<String>,
     #[cfg_attr(feature = "specta", specta(type = specta_typescript::Number))]
     pub started_at: i64,
     #[cfg_attr(feature = "specta", specta(type = Option<specta_typescript::Number>))]
@@ -85,6 +93,9 @@ impl RunRow {
             revision_id: None,
             error: None,
             limit_reason: None,
+            role: AgentRole::Lead,
+            route_reason: None,
+            escalation: None,
             started_at: now_ms(),
             ended_at: None,
         }
@@ -101,6 +112,19 @@ pub struct RunEnd {
     pub revision_id: Option<String>,
     pub error: Option<String>,
     pub limit_reason: Option<String>,
+    pub escalation: Option<String>,
+}
+
+/// An image attached to a user message. The bytes live in app data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+pub struct Attachment {
+    pub name: String,
+    pub mime: String,
+    pub size: u32,
+    /// File name under the app data `attachments/` folder.
+    pub file: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -147,6 +171,10 @@ pub struct MessageRow {
     pub tool_call_id: Option<String>,
     pub notice: Option<String>,
     pub model: Option<String>,
+    /// Assistant messages: the role that wrote it.
+    pub agent_role: Option<AgentRole>,
+    /// User messages: attached images.
+    pub attachments: Vec<Attachment>,
     #[cfg_attr(feature = "specta", specta(type = specta_typescript::Number))]
     pub created_at: i64,
 }
@@ -165,6 +193,8 @@ impl MessageRow {
             tool_call_id: None,
             notice: None,
             model: None,
+            agent_role: None,
+            attachments: vec![],
             created_at: now_ms(),
         }
     }
@@ -218,8 +248,8 @@ pub struct ToolCallRow {
     pub created_at: i64,
 }
 
-const RUN_COLS: &str = "id, project_id, chat_id, status, model_id, model_name, provider_name, steps, prompt_tokens, completion_tokens, base_revision_id, revision_id, error, limit_reason, started_at, ended_at";
-const MSG_COLS: &str = "id, chat_id, run_id, seq, role, text, reasoning, tool_calls, tool_call_id, notice, model, created_at";
+const RUN_COLS: &str = "id, project_id, chat_id, status, model_id, model_name, provider_name, steps, prompt_tokens, completion_tokens, base_revision_id, revision_id, error, limit_reason, started_at, ended_at, role, route_reason, escalation";
+const MSG_COLS: &str = "id, chat_id, run_id, seq, role, text, reasoning, tool_calls, tool_call_id, notice, model, created_at, agent_role, attachments";
 const TOOL_COLS: &str = "id, run_id, message_id, call_id, name, args, status, summary, path, added, removed, ms, created_at";
 
 fn run_from_row(r: &Row<'_>) -> rusqlite::Result<RunRow> {
@@ -240,6 +270,9 @@ fn run_from_row(r: &Row<'_>) -> rusqlite::Result<RunRow> {
         limit_reason: r.get(13)?,
         started_at: r.get(14)?,
         ended_at: r.get(15)?,
+        role: AgentRole::parse(&r.get::<_, String>(16)?).unwrap_or_default(),
+        route_reason: r.get(17)?,
+        escalation: r.get(18)?,
     })
 }
 
@@ -257,6 +290,10 @@ fn msg_from_row(r: &Row<'_>) -> rusqlite::Result<MessageRow> {
         notice: r.get(9)?,
         model: r.get(10)?,
         created_at: r.get(11)?,
+        agent_role: r
+            .get::<_, Option<String>>(12)?
+            .and_then(|s| AgentRole::parse(&s)),
+        attachments: serde_json::from_str(&r.get::<_, String>(13)?).unwrap_or_default(),
     })
 }
 
@@ -312,7 +349,7 @@ impl Store {
 
     pub fn insert_run(&self, run: &RunRow) -> Result<()> {
         self.conn().execute(
-            &format!("INSERT INTO runs ({RUN_COLS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)"),
+            &format!("INSERT INTO runs ({RUN_COLS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)"),
             params![
                 run.id,
                 run.project_id,
@@ -329,7 +366,10 @@ impl Store {
                 run.error,
                 run.limit_reason,
                 run.started_at,
-                run.ended_at
+                run.ended_at,
+                run.role.as_str(),
+                run.route_reason,
+                run.escalation
             ],
         )?;
         Ok(())
@@ -369,7 +409,7 @@ impl Store {
     pub fn finish_run(&self, id: &str, end: &RunEnd) -> Result<RunRow> {
         self.conn().execute(
             "UPDATE runs SET status = ?2, steps = ?3, prompt_tokens = ?4, completion_tokens = ?5,
-               revision_id = ?6, error = ?7, limit_reason = ?8, ended_at = ?9 WHERE id = ?1",
+               revision_id = ?6, error = ?7, limit_reason = ?8, ended_at = ?9, escalation = ?10 WHERE id = ?1",
             params![
                 id,
                 end.status.unwrap_or(RunStatus::Done).as_str(),
@@ -379,10 +419,27 @@ impl Store {
                 end.revision_id,
                 end.error,
                 end.limit_reason,
-                now_ms()
+                now_ms(),
+                end.escalation
             ],
         )?;
         self.run(id)
+    }
+
+    /// The run's role and model, once routing (or plan-then-apply) settles them.
+    pub fn set_run_role(
+        &self,
+        id: &str,
+        role: AgentRole,
+        model_id: Option<&str>,
+        model_name: &str,
+        provider_name: &str,
+    ) -> Result<()> {
+        self.conn().execute(
+            "UPDATE runs SET role = ?2, model_id = ?3, model_name = ?4, provider_name = ?5 WHERE id = ?1",
+            params![id, role.as_str(), model_id, model_name, provider_name],
+        )?;
+        Ok(())
     }
 
     pub fn set_run_base(&self, id: &str, base_revision_id: Option<&str>) -> Result<()> {
@@ -412,7 +469,7 @@ impl Store {
             |r| r.get(0),
         )?;
         tx.execute(
-            &format!("INSERT INTO messages ({MSG_COLS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)"),
+            &format!("INSERT INTO messages ({MSG_COLS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)"),
             params![
                 m.id,
                 m.chat_id,
@@ -425,7 +482,9 @@ impl Store {
                 m.tool_call_id,
                 m.notice,
                 m.model,
-                m.created_at
+                m.created_at,
+                m.agent_role.map(AgentRole::as_str),
+                serde_json::to_string(&m.attachments)?
             ],
         )?;
         tx.execute(

@@ -324,3 +324,16 @@ input, textarea, [contenteditable], .code, .selectable { user-select: text; -web
 :root[data-theme="dark"] {
   --syn-keyword: #c792ea; --syn-tag: #f0a46c; --syn-attr: #82aaff; --syn-string: #a5d6a7; --syn-number: #f2c46d; --syn-fn: #8fa5ff;
 }
+
+/* ---------- model roles (from design/studio.html) ---------- */
+.role-chip { display: inline-flex; align-items: center; gap: 4px; height: 18px; padding: 0 6px; border-radius: 5px; font-size: 11px; font-weight: 650; background: var(--surface-2); color: var(--text-2); white-space: nowrap; flex: none; }
+.role-chip.lead { background: var(--accent-soft); color: var(--accent); }
+.role-chip.editor { background: var(--success-soft); color: var(--success); }
+.role-chip.vision { background: var(--warning-soft); color: var(--warning); }
+.role-chip.motion { background: color-mix(in srgb, #a855f7 16%, transparent); color: #9b4dea; }
+.role-chip.auto { background: var(--text); color: var(--surface); }
+.ctx-chip { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 7px; border-radius: 6px; font-size: 11.5px; background: var(--accent-soft); color: var(--accent); font-family: var(--font-mono); max-width: 100%; }
+.ctx-chip > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ctx-chip.img { background: var(--surface-2); color: var(--text-2); font-family: var(--font); }
+.ctx-chip button { border: 0; background: none; color: inherit; padding: 0; cursor: pointer; display: inline-flex; opacity: .7; }
+.ctx-chip button:hover { opacity: 1; }

@@ -5,20 +5,23 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use base64::Engine;
 use kiln_agent::{
     AgentEvent, CONTINUE_PROMPT, DesignDoc, FolderFs, Observer, ProjectFs, PromptInput,
-    RunEndStatus, RunInput, RunLimits, system_prompt,
+    RunEndStatus, RunInput, RunLimits, RunOutcome, Scope, ToolSet, system_prompt,
 };
 use kiln_core::KilnError;
 use kiln_projects::{
     HistoryState, Written, design_system, design_system_file, hash_bytes, write_atomic,
 };
-use kiln_providers::{CallOutcome, ChatRequest, Client, Content, Message, Role, ToolCall};
-use kiln_store::{
-    ChatRow, MessageRole, MessageRow, ModelRow, ProviderRow, RunEnd, RunRow, RunStatus,
-    ToolCallRow, ToolStatus,
+use kiln_providers::{
+    CallOutcome, ChatRequest, Client, Content, ImageUrl, Message, Part, Role, ToolCall,
 };
-use serde::Serialize;
+use kiln_store::{
+    AgentRole, Attachment, ChatRow, MessageRole, MessageRow, ModelRow, ProviderRow, RunEnd, RunRow,
+    RunStatus, ToolCallRow, ToolStatus,
+};
+use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::ipc::Channel;
 use tauri::{AppHandle, State};
@@ -26,7 +29,9 @@ use tauri_specta::Event;
 
 use super::projects::HistoryChange;
 use super::providers::provider_config;
-use super::settings::DEFAULT_MODEL;
+use super::roles::{
+    Pin, Resolved, RouteRequest, plan_route, resolve_role, routing, store_chat_pin,
+};
 use super::usage::{CallContext, log_call};
 use crate::projects_rt::{ProjectHistoryChanged, ProjectsRuntime};
 use crate::state::{AppState, db_err, project_err};
@@ -37,6 +42,15 @@ use crate::state::{AppState, db_err, project_err};
 pub enum ChatEvent {
     /// The user's message is saved and the run has begun.
     RunStarted { run: RunRow, message: MessageRow },
+    /// A phase of the run begins: Vision reading images, the Design lead's
+    /// plan, or the acting role doing the work.
+    Phase {
+        role: AgentRole,
+        model: String,
+        provider: String,
+        /// "vision", "plan" or "act".
+        step: String,
+    },
     /// Live progress: text deltas, tool calls streaming in, files changing.
     Agent { event: AgentEvent },
     /// A finished assistant message, as saved.
@@ -72,30 +86,129 @@ fn run_key(project_id: &str) -> String {
     format!("run:{project_id}")
 }
 
-/// The model a project's runs use: its own choice, else the app default.
-fn resolve_model(
-    state: &AppState,
-    project_model: Option<&str>,
-) -> Result<Option<(ModelRow, ProviderRow)>, KilnError> {
-    let store = state.store();
-    let default: Option<String> = store
-        .setting::<Option<String>>(DEFAULT_MODEL)
-        .map_err(db_err)?
-        .flatten();
-    for id in [project_model.map(str::to_string), default]
-        .into_iter()
-        .flatten()
-    {
-        if let Ok(m) = store.model(&id) {
-            let p = store.provider(&m.provider_id).map_err(db_err)?;
-            return Ok(Some((m, p)));
+/// A selected element attached to a message.
+#[derive(Debug, Clone, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SelectionRef {
+    pub file: String,
+    pub element_id: String,
+    /// What the composer chip shows, e.g. `h1.title · index.html:14`.
+    pub label: String,
+}
+
+/// An image pasted or dropped into the composer.
+#[derive(Debug, Clone, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ImageInput {
+    pub name: String,
+    /// `data:image/png;base64,…`
+    pub data_url: String,
+}
+
+#[derive(Debug, Clone, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SendRequest {
+    pub prompt: String,
+    /// A role or model for this message; the chat's pin applies when None.
+    #[serde(default)]
+    pub pin: Option<Pin>,
+    /// Keep `pin` for the rest of the chat (None goes back to Auto).
+    #[serde(default)]
+    pub keep_pin: bool,
+    /// Plan with the Design lead, apply with the Editor. None follows the
+    /// project, then Settings.
+    #[serde(default)]
+    pub plan_apply: Option<bool>,
+    #[serde(default)]
+    pub selection: Vec<SelectionRef>,
+    #[serde(default)]
+    pub images: Vec<ImageInput>,
+    /// The Editor run this message escalates to the Design lead.
+    #[serde(default)]
+    pub escalated_from: Option<String>,
+}
+
+const MAX_IMAGES: usize = 6;
+const MAX_IMAGE_BYTES: usize = 8 * 1024 * 1024;
+/// Longest element source sent for a selected element.
+const MAX_ELEMENT_SOURCE: usize = 6000;
+
+/// Decode a pasted image: (mime, bytes).
+fn decode_image(data_url: &str) -> Result<(String, Vec<u8>), KilnError> {
+    let rest = data_url
+        .strip_prefix("data:")
+        .ok_or_else(|| KilnError::Invalid("an attachment isn't an image".into()))?;
+    let (mime, b64) = rest
+        .split_once(";base64,")
+        .ok_or_else(|| KilnError::Invalid("an attachment isn't an image".into()))?;
+    if !matches!(
+        mime,
+        "image/png" | "image/jpeg" | "image/webp" | "image/gif"
+    ) {
+        return Err(KilnError::Invalid(format!(
+            "{mime} images aren't supported; use PNG, JPEG, WebP or GIF"
+        )));
+    }
+    if b64.len() > MAX_IMAGE_BYTES * 4 / 3 + 8 {
+        return Err(KilnError::Invalid(format!(
+            "an image is larger than {} MB",
+            MAX_IMAGE_BYTES / 1024 / 1024
+        )));
+    }
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(b64.trim())
+        .map_err(|_| KilnError::Invalid("an image couldn't be decoded".into()))?;
+    Ok((mime.to_string(), bytes))
+}
+
+fn image_ext(mime: &str) -> &'static str {
+    match mime {
+        "image/jpeg" => "jpg",
+        "image/webp" => "webp",
+        "image/gif" => "gif",
+        _ => "png",
+    }
+}
+
+/// The user's text plus a section with each selected element's source.
+fn with_selection(prompt: &str, root: &Path, selection: &[SelectionRef]) -> String {
+    if selection.is_empty() {
+        return prompt.to_string();
+    }
+    let mut s = format!(
+        "{prompt}\n\n## Selected elements\nThe request is about {} selected in the preview. Change these, not the rest of the page.\n",
+        if selection.len() == 1 {
+            "this element".to_string()
+        } else {
+            format!("these {} elements", selection.len())
+        }
+    );
+    for sel in selection {
+        match kiln_preview::element_source(root, &sel.file, &sel.element_id, MAX_ELEMENT_SOURCE) {
+            Ok((line, html)) => {
+                s.push_str(&format!(
+                    "\n`{}` in {}, line {line}:\n```html\n{html}\n```\n",
+                    sel.label.split(" · ").next().unwrap_or(&sel.label),
+                    sel.file
+                ));
+            }
+            Err(_) => s.push_str(&format!(
+                "\n`{}` (its source couldn't be found)\n",
+                sel.label
+            )),
         }
     }
-    Ok(None)
+    s
 }
+
+const VISION_SYSTEM: &str = "You describe images for a web designer who can't see them. \
+Cover layout, colours (with hex values when you can tell), typography, content and copy, and notable details. \
+If the user's request says what to look for, focus on that. Be concise and concrete; use short bullet points.";
 
 /// Rebuild the conversation for the model from saved messages. Tool calls
 /// without results (an interrupted run) are dropped so the history stays valid.
+/// A Vision description is folded into the user message it describes; earlier
+/// images aren't sent again.
 fn history(messages: &[MessageRow]) -> Vec<Message> {
     let answered: std::collections::HashSet<&str> = messages
         .iter()
@@ -103,9 +216,29 @@ fn history(messages: &[MessageRow]) -> Vec<Message> {
         .collect();
     let mut out: Vec<Message> = Vec::with_capacity(messages.len());
     let mut open: std::collections::HashSet<String> = Default::default();
+    let mut last_user: Option<usize> = None;
     for m in messages {
         match m.role {
-            MessageRole::User => out.push(Message::user(m.text.clone())),
+            MessageRole::User => {
+                let mut text = m.text.clone();
+                if !m.attachments.is_empty() {
+                    let n = m.attachments.len();
+                    text.push_str(&format!(
+                        "\n\n[{n} image{} attached]",
+                        if n == 1 { "" } else { "s" }
+                    ));
+                }
+                last_user = Some(out.len());
+                out.push(Message::user(text));
+            }
+            MessageRole::Assistant if m.agent_role == Some(AgentRole::Vision) => {
+                if let Some(i) = last_user
+                    && let Some(Content::Text(t)) = &mut out[i].content
+                {
+                    t.push_str("\n\nWhat the images show (from the Vision model):\n");
+                    t.push_str(&m.text);
+                }
+            }
             MessageRole::Assistant => {
                 let calls: Vec<ToolCall> =
                     serde_json::from_str::<Vec<ToolCall>>(&m.tool_calls_json)
@@ -163,6 +296,7 @@ struct Persist<'a> {
     project_id: String,
     chat_id: String,
     run_id: String,
+    role: AgentRole,
     model: ModelRow,
     provider: ProviderRow,
     last_message: Option<String>,
@@ -204,6 +338,7 @@ impl Observer for Persist<'_> {
                 m.tool_calls_json =
                     serde_json::to_string(&tool_calls).unwrap_or_else(|_| "[]".into());
                 m.model = Some(self.model.name.clone());
+                m.agent_role = Some(self.role);
                 if let Some(m) = self.save_message(m) {
                     self.last_message = Some(m.id.clone());
                     self.send(ChatEvent::Message { message: m });
@@ -302,7 +437,7 @@ impl Observer for Persist<'_> {
                 chat_id: Some(self.chat_id.clone()),
                 project_id: Some(self.project_id.clone()),
                 run_id: Some(self.run_id.clone()),
-                role: Some("lead".into()),
+                role: Some(self.role.as_str().into()),
             }),
         ) {
             tracing::warn!(error = %e, "couldn't log usage");
@@ -393,8 +528,61 @@ fn agent_fs(root: &Path, lock: Arc<std::sync::Mutex<()>>, rt: Arc<ProjectsRuntim
     })
 }
 
+/// A request for one phase of a run.
+#[allow(clippy::too_many_arguments)]
+fn run_input(
+    system: String,
+    history: Vec<Message>,
+    prompt: Message,
+    model: &ModelRow,
+    use_tools: bool,
+    tool_set: ToolSet,
+    scope: Option<Scope>,
+    limits: RunLimits,
+) -> RunInput {
+    RunInput {
+        system,
+        history,
+        prompt,
+        model: model.name.clone(),
+        token_param: model.token_param,
+        max_output: model.max_output,
+        temperature: None,
+        stream_usage: model.stream_usage != Some(false),
+        use_tools,
+        tool_set,
+        scope,
+        limits,
+    }
+}
+
+/// Totals over the phases of a run.
+fn merge(total: &mut RunOutcome, phase: RunOutcome) {
+    total.steps += phase.steps;
+    total.prompt_tokens += phase.prompt_tokens;
+    total.completion_tokens += phase.completion_tokens;
+    for w in phase.written {
+        if !total.written.contains(&w) {
+            total.written.push(w);
+        }
+    }
+    total.status = phase.status;
+    total.error = phase.error;
+    total.limit_reason = phase.limit_reason;
+    total.escalation = phase.escalation;
+    if !phase.final_text.is_empty() {
+        total.final_text = phase.final_text;
+    }
+}
+
+fn client_for(state: &AppState, r: &Resolved) -> Result<Client, KilnError> {
+    Client::new(provider_config(state, &r.provider)?).map_err(|e| KilnError::Invalid(e.to_string()))
+}
+
 /// Send a message to the project's agent and stream the run on `on_event`.
-/// Returns the finished run.
+/// Routing picks the role (or the composer pinned one); images go through the
+/// Vision model when the acting model can't read them; with plan-then-apply the
+/// Design lead plans and the Editor applies. Returns the finished run.
 #[tauri::command]
 #[specta::specta]
 pub async fn agent_send(
@@ -402,16 +590,26 @@ pub async fn agent_send(
     state: State<'_, AppState>,
     rt: State<'_, Arc<ProjectsRuntime>>,
     project_id: String,
-    prompt: String,
+    request: SendRequest,
     on_event: Channel<ChatEvent>,
 ) -> Result<RunRow, KilnError> {
-    let prompt = prompt.trim().to_string();
+    let prompt = request.prompt.trim().to_string();
     if prompt.is_empty() {
         return Err(KilnError::Invalid("write a message first".into()));
     }
     if prompt.len() > 100_000 {
         return Err(KilnError::Invalid("the message is too long".into()));
     }
+    if request.images.len() > MAX_IMAGES {
+        return Err(KilnError::Invalid(format!(
+            "attach at most {MAX_IMAGES} images"
+        )));
+    }
+    let images: Vec<(String, String, Vec<u8>)> = request
+        .images
+        .iter()
+        .map(|i| decode_image(&i.data_url).map(|(mime, bytes)| (i.name.clone(), mime, bytes)))
+        .collect::<Result<_, _>>()?;
     let project = state.store().project(&project_id).map_err(db_err)?;
     let root = PathBuf::from(&project.root);
     if !root.is_dir() {
@@ -427,19 +625,54 @@ pub async fn agent_send(
             "the agent is already working on this project".into(),
         ));
     }
-    let Some((model, provider)) = resolve_model(&state, project.model_id.as_deref())? else {
+
+    // Routing: which role, which model, and the sub-steps.
+    let (plan, routing, project_plan, chat, prior) = {
+        let store = state.store();
+        let chat = store.ensure_chat(&project_id).map_err(db_err)?;
+        if request.keep_pin {
+            store_chat_pin(&store, &chat.id, request.pin.as_ref())?;
+        }
+        let plan = plan_route(
+            &store,
+            &project_id,
+            &RouteRequest {
+                text: prompt.clone(),
+                selected: request.selection.len() as u32,
+                comments: 0,
+                images: images.len() as u32,
+                pin: request.pin.clone(),
+                escalated: request.escalated_from.is_some(),
+            },
+        )?;
+        let prior = store.list_messages(&chat.id).map_err(db_err)?;
+        (
+            plan,
+            routing(&store)?,
+            super::roles::project_plan_apply(&store, &project_id)?,
+            chat,
+            prior,
+        )
+    };
+    let Some(acting) = plan.acting else {
         return Err(KilnError::Invalid(
             "choose a default model in Settings → Models first".into(),
         ));
     };
-    let client = Client::new(provider_config(&state, &provider)?)
-        .map_err(|e| KilnError::Invalid(e.to_string()))?;
-
-    let (chat, prior) = {
+    let route = plan.routed.route.clone();
+    let plan_apply = route.role == AgentRole::Lead
+        && acting.source != super::roles::RoleSource::Pinned
+        && request.escalated_from.is_none()
+        && request
+            .plan_apply
+            .or(project_plan)
+            .unwrap_or(routing.plan_apply);
+    // The Editor that applies the plan (only when it's a different model).
+    let applier = if plan_apply {
         let store = state.store();
-        let chat = store.ensure_chat(&project_id).map_err(db_err)?;
-        let prior = store.list_messages(&chat.id).map_err(db_err)?;
-        (chat, prior)
+        resolve_role(&store, Some(&project_id), AgentRole::Editor)?
+    } else {
+        None
     };
     let first_message = !prior.iter().any(|m| m.role == MessageRole::User);
 
@@ -464,12 +697,53 @@ pub async fn agent_send(
     let mut run = RunRow::new(
         &project_id,
         &chat.id,
-        Some(model.id.clone()),
-        &model.name,
-        &provider.name,
+        Some(acting.model.id.clone()),
+        &acting.model.name,
+        &acting.provider.name,
     );
     run.base_revision_id = base.clone();
+    run.role = route.role;
+    run.route_reason = Some(if plan_apply {
+        format!(
+            "{} · plan with Design lead, apply with Editor",
+            route.reason
+        )
+    } else {
+        route.reason.clone()
+    });
     let mut user = MessageRow::new(&chat.id, Some(&run.id), MessageRole::User, &prompt);
+    let mut notes = vec![];
+    if request.escalated_from.is_some() {
+        notes.push("Escalated from the Editor".to_string());
+    }
+    if !request.selection.is_empty() {
+        notes.push(format!(
+            "Selected: {}",
+            request
+                .selection
+                .iter()
+                .map(|s| s.label.as_str())
+                .collect::<Vec<_>>()
+                .join(" | ")
+        ));
+    }
+    user.notice = (!notes.is_empty()).then(|| notes.join("\n"));
+    // Save attached images in app data.
+    if !images.is_empty() {
+        let dir = state.data_dir.join("attachments");
+        std::fs::create_dir_all(&dir).map_err(|e| KilnError::Internal(e.to_string()))?;
+        for (i, (name, mime, bytes)) in images.iter().enumerate() {
+            let file = format!("{}-{i}.{}", user.id, image_ext(mime));
+            std::fs::write(dir.join(&file), bytes)
+                .map_err(|e| KilnError::Internal(e.to_string()))?;
+            user.attachments.push(Attachment {
+                name: name.chars().take(120).collect(),
+                mime: mime.clone(),
+                size: bytes.len() as u32,
+                file,
+            });
+        }
+    }
     {
         let store = state.store();
         store.insert_run(&run).map_err(db_err)?;
@@ -479,34 +753,46 @@ pub async fn agent_send(
         run: run.clone(),
         message: user,
     });
-    tracing::info!(run = %run.id, project = %project_id, model = %model.name, "agent run started");
+    tracing::info!(
+        run = %run.id, project = %project_id, role = route.role.as_str(), reason = %route.reason,
+        model = %acting.model.name, plan_apply, images = images.len(), selected = request.selection.len(),
+        "agent run started"
+    );
 
     let fs = agent_fs(
         &root,
         state.workspace.project_lock(&project_id),
         rt.inner().clone(),
     );
-    let files = fs.list().unwrap_or_default();
     let design = design_doc(project.design_system_id.as_deref());
-    let use_tools = model.tools() != Some(false);
-    let system = system_prompt(&PromptInput {
-        project_name: &project.name,
-        kind: project.kind.label(),
-        design_system: design.as_ref().map(|d| d.name.as_str()),
-        files: &files,
-        use_tools,
-    });
-    let input = RunInput {
-        system,
-        history: history(&prior),
-        prompt: Message::user(prompt.clone()),
-        model: model.name.clone(),
-        token_param: model.token_param,
-        max_output: model.max_output,
-        temperature: None,
-        stream_usage: model.stream_usage != Some(false),
-        use_tools,
-        limits: RunLimits::default(),
+    let limits = RunLimits::default();
+    let mut text_for_model = with_selection(&prompt, &root, &request.selection);
+    if let Some(from) = &request.escalated_from {
+        let reason = state
+            .store()
+            .run(from)
+            .ok()
+            .and_then(|r| r.escalation)
+            .unwrap_or_default();
+        text_for_model = format!(
+            "The Editor stopped on this request because it needs more than a small edit. {reason}\nTake it over with the full scope it needs.\n\n{text_for_model}"
+        );
+    }
+    let data_urls: Vec<String> = request.images.iter().map(|i| i.data_url.clone()).collect();
+    let with_images = |text: String| -> Message {
+        let mut parts = vec![Part::Text { text }];
+        parts.extend(data_urls.iter().map(|u| Part::ImageUrl {
+            image_url: ImageUrl {
+                url: u.clone(),
+                detail: None,
+            },
+        }));
+        Message {
+            role: Role::User,
+            content: Some(Content::Parts(parts)),
+            tool_calls: vec![],
+            tool_call_id: None,
+        }
     };
 
     let cancel = state.begin(&run_key(&project_id));
@@ -516,13 +802,197 @@ pub async fn agent_send(
         project_id: project_id.clone(),
         chat_id: chat.id.clone(),
         run_id: run.id.clone(),
-        model: model.clone(),
-        provider: provider.clone(),
+        role: route.role,
+        model: acting.model.clone(),
+        provider: acting.provider.clone(),
         last_message: None,
         tools: HashMap::new(),
     };
-    let out = kiln_agent::run(&client, &fs, design.as_ref(), input, &cancel, &mut persist).await;
+    let mut total = RunOutcome {
+        status: RunEndStatus::Done,
+        steps: 0,
+        prompt_tokens: 0,
+        completion_tokens: 0,
+        written: vec![],
+        error: None,
+        limit_reason: None,
+        final_text: String::new(),
+        escalation: None,
+    };
+    let history_msgs = history(&prior);
+    let phase_event = |r: &Resolved, role: AgentRole, step: &str| {
+        let _ = on_event.send(ChatEvent::Phase {
+            role,
+            model: r.model.name.clone(),
+            provider: r.provider.name.clone(),
+            step: step.into(),
+        });
+    };
+
+    'phases: {
+        // 1. Vision reads the images when the acting model can't.
+        let mut acting_text = text_for_model.clone();
+        let mut send_images = !images.is_empty();
+        if let Some(v) = &plan.vision {
+            phase_event(v, AgentRole::Vision, "vision");
+            persist.role = AgentRole::Vision;
+            persist.model = v.model.clone();
+            persist.provider = v.provider.clone();
+            let client = match client_for(&state, v) {
+                Ok(c) => c,
+                Err(e) => {
+                    total.status = RunEndStatus::Error;
+                    total.error = Some(format!("Vision: {e}"));
+                    break 'phases;
+                }
+            };
+            let input = run_input(
+                VISION_SYSTEM.into(),
+                vec![],
+                with_images(format!("The user's request: {prompt}")),
+                &v.model,
+                false,
+                ToolSet::None,
+                None,
+                limits,
+            );
+            let out = kiln_agent::run(&client, &fs, None, input, &cancel, &mut persist).await;
+            let description = out.final_text.clone();
+            let ok = out.status == RunEndStatus::Done;
+            merge(&mut total, out);
+            if !ok {
+                break 'phases;
+            }
+            acting_text
+                .push_str("\n\nWhat the attached images show (described by the Vision model):\n");
+            acting_text.push_str(&description);
+            send_images = false;
+        } else if plan.routed.vision_missing {
+            let n = images.len();
+            acting_text.push_str(&format!(
+                "\n\n[{n} image{} attached, but no available model can read images.]",
+                if n == 1 { "" } else { "s" }
+            ));
+            send_images = false;
+        }
+
+        // 2. Plan with the Design lead.
+        let mut actor = acting.clone();
+        let mut actor_role = route.role;
+        let mut scope = (route.role == AgentRole::Editor && routing.escalate).then_some(Scope {
+            max_files: routing.editor_max_files,
+            max_lines: routing.editor_max_lines,
+        });
+        if plan_apply {
+            phase_event(&acting, AgentRole::Lead, "plan");
+            persist.role = AgentRole::Lead;
+            persist.model = acting.model.clone();
+            persist.provider = acting.provider.clone();
+            let client = match client_for(&state, &acting) {
+                Ok(c) => c,
+                Err(e) => {
+                    total.status = RunEndStatus::Error;
+                    total.error = Some(e.to_string());
+                    break 'phases;
+                }
+            };
+            let files = fs.list().unwrap_or_default();
+            let system = system_prompt(&PromptInput {
+                project_name: &project.name,
+                kind: project.kind.label(),
+                design_system: design.as_ref().map(|d| d.name.as_str()),
+                files: &files,
+                use_tools: acting.model.tools() != Some(false),
+                role: AgentRole::Lead,
+                plan_only: true,
+            });
+            let msg = if send_images && acting.model.vision() == Some(true) {
+                with_images(acting_text.clone())
+            } else {
+                Message::user(acting_text.clone())
+            };
+            let input = run_input(
+                system,
+                history_msgs.clone(),
+                msg,
+                &acting.model,
+                acting.model.tools() != Some(false),
+                ToolSet::ReadOnly,
+                None,
+                limits,
+            );
+            let out =
+                kiln_agent::run(&client, &fs, design.as_ref(), input, &cancel, &mut persist).await;
+            let plan_text = out.final_text.trim().to_string();
+            let ok = out.status == RunEndStatus::Done && !plan_text.is_empty();
+            merge(&mut total, out);
+            if !ok {
+                break 'phases;
+            }
+            acting_text = format!(
+                "{acting_text}\n\n## Plan from the Design lead\n{plan_text}\n\nCarry out this plan step by step."
+            );
+            if let Some(ed) = &applier {
+                actor = ed.clone();
+            }
+            actor_role = AgentRole::Editor;
+            scope = None;
+            let _ = state.store().set_run_role(
+                &run.id,
+                AgentRole::Editor,
+                Some(&actor.model.id),
+                &actor.model.name,
+                &actor.provider.name,
+            );
+        }
+
+        // 3. The acting role does the work.
+        phase_event(&actor, actor_role, "act");
+        persist.role = actor_role;
+        persist.model = actor.model.clone();
+        persist.provider = actor.provider.clone();
+        let client = match client_for(&state, &actor) {
+            Ok(c) => c,
+            Err(e) => {
+                total.status = RunEndStatus::Error;
+                total.error = Some(e.to_string());
+                break 'phases;
+            }
+        };
+        let use_tools = actor.model.tools() != Some(false);
+        let files = fs.list().unwrap_or_default();
+        let system = system_prompt(&PromptInput {
+            project_name: &project.name,
+            kind: project.kind.label(),
+            design_system: design.as_ref().map(|d| d.name.as_str()),
+            files: &files,
+            use_tools,
+            role: actor_role,
+            plan_only: false,
+        });
+        let msg = if send_images && actor.model.vision() != Some(false) {
+            with_images(acting_text)
+        } else {
+            Message::user(acting_text)
+        };
+        // The plan phase's own messages aren't replayed: the Editor gets the
+        // plan in its prompt.
+        let input = run_input(
+            system,
+            history_msgs,
+            msg,
+            &actor.model,
+            use_tools,
+            ToolSet::Full,
+            scope.filter(|_| use_tools),
+            limits,
+        );
+        let out =
+            kiln_agent::run(&client, &fs, design.as_ref(), input, &cancel, &mut persist).await;
+        merge(&mut total, out);
+    }
     state.end(&run_key(&project_id));
+    let out = total;
 
     // Record the files as one revision, named for now by the prompt.
     let fallback = fallback_label(&prompt);
@@ -531,7 +1001,7 @@ pub async fn agent_send(
         .snapshot_run(state.db(), &project_id, &fallback, &run.id)
         .map_err(project_err)?;
     let status = match out.status {
-        RunEndStatus::Done => RunStatus::Done,
+        RunEndStatus::Done | RunEndStatus::Escalated => RunStatus::Done,
         RunEndStatus::Error => RunStatus::Error,
         RunEndStatus::Cancelled => RunStatus::Cancelled,
         RunEndStatus::Limit => RunStatus::Limit,
@@ -548,6 +1018,7 @@ pub async fn agent_send(
                 revision_id: revision.as_ref().map(|r| r.id.clone()),
                 error: out.error.clone(),
                 limit_reason: out.limit_reason.clone(),
+                escalation: out.escalation.clone(),
             },
         )
         .map_err(db_err)?;
@@ -560,8 +1031,9 @@ pub async fn agent_send(
         .emit(&app);
     }
     tracing::info!(
-        run = %run.id, status = ?run.status, steps = run.steps, files = out.written.len(),
-        prompt_tokens = run.prompt_tokens, completion_tokens = run.completion_tokens, "agent run finished"
+        run = %run.id, status = ?run.status, role = run.role.as_str(), steps = run.steps, files = out.written.len(),
+        escalation = ?run.escalation, prompt_tokens = run.prompt_tokens, completion_tokens = run.completion_tokens,
+        "agent run finished"
     );
     let _ = on_event.send(ChatEvent::RunFinished {
         run: run.clone(),
@@ -569,8 +1041,13 @@ pub async fn agent_send(
     });
 
     // Utility: name the chat after its first message, and the revision after the run.
-    let (umodel, uprovider) =
-        resolve_model(&state, None)?.unwrap_or((model.clone(), provider.clone()));
+    let utility_model = {
+        let store = state.store();
+        resolve_role(&store, Some(&project_id), AgentRole::Utility)?
+    };
+    let (umodel, uprovider) = utility_model
+        .map(|r| (r.model, r.provider))
+        .unwrap_or((acting.model.clone(), acting.provider.clone()));
     let ctx = || CallContext {
         chat_id: Some(chat.id.clone()),
         project_id: Some(project_id.clone()),
@@ -640,9 +1117,9 @@ pub fn chat_transcript(
     state: State<'_, AppState>,
     project_id: String,
 ) -> Result<Transcript, KilnError> {
-    let project = state.store().project(&project_id).map_err(db_err)?;
-    let model = resolve_model(&state, project.model_id.as_deref())?.map(|(m, _)| m);
     let store = state.store();
+    store.project(&project_id).map_err(db_err)?;
+    let model = resolve_role(&store, Some(&project_id), AgentRole::Lead)?.map(|r| r.model);
     let chat = store.ensure_chat(&project_id).map_err(db_err)?;
     let messages = store
         .list_messages(&chat.id)

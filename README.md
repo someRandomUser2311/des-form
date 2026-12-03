@@ -63,13 +63,25 @@ The Studio's chat runs the design agent on the project's model (the project's ow
 - **Utility calls:** after a run, the default model names the chat (first message) and the revision ("Added Journal link"). Every call, including these, is in the usage log with its project, chat and run.
 - Runs, messages and tool calls are stored in `kiln.db`; runs still marked running when Kiln quit are closed as interrupted at the next start.
 
-`tools/mockllm` has a scripted `mock-agent` model for this: it builds a two-file page from a brief, adds a Journal link with `edit_file` when asked, slows down with `[slow]` in the message, answers with artifact blocks for `[artifact]`, and loops on "loop". The agent self-test drives the real Studio against it (build from a brief, an `edit_file` change, Stop mid-run, Undo, the Utility names, usage rows):
+`tools/mockllm` has a scripted `mock-agent` model for this: it builds a two-file page from a brief, adds a Journal link with `edit_file` when asked, slows down with `[slow]` in the message, answers with artifact blocks for `[artifact]`, and loops on "loop". The agent self-test drives the real Studio against it (build from a brief, an `edit_file` change, Stop mid-run, Undo, the Utility names, usage rows, and the model roles below):
 
 ```bash
 cargo run -p mockllm   # in another terminal
 KILN_DATA_DIR=/tmp/kiln-data KILN_PROJECTS_DIR=/tmp/kiln-projects KILN_DEV_SECRETS=memory \
   KILN_DEV_SELFTEST=agent:http://127.0.0.1:4320 npm run tauri dev   # logs "SELFTEST PASS"
 ```
+
+### Model roles (M5)
+
+Five roles decide which model does what: **Design lead** (new briefs, page-wide changes), **Editor** (small scoped edits), **Vision** (reads images), **Motion** (animation) and **Utility** (chat and revision names). Settings → Model roles sets each role's model app-wide, with warnings when a model lacks tool calling or image input, or has a small context window for the lead. The Studio's model menu → **Model roles for this project…** overrides any role per project. A role without a model uses the Design lead's, and the lead falls back to the default model.
+
+- **Auto routing:** in order, a pin, motion words → Motion, a chat's first message → Design lead, page-wide words ("redesign", "restyle", "from scratch"…) → Design lead, up to 5 selected elements or comments → Editor, otherwise Design lead. The composer shows where the message will go and why ("Auto → Editor · 1 selected element").
+- **The model menu next to Send:** Auto, a role, or a specific model, for this message or (with "keep") for the rest of the chat; and **Plan with Design lead, apply with Editor**, where the lead writes a read-only numbered plan and the Editor carries it out.
+- **Images:** paste, drop or attach screenshots (PNG/JPEG/WebP/GIF, up to 6, 8 MB each). If the acting model can't read images, the Vision model describes them first and that description is passed on; the chat shows it as a Vision sub-step.
+- **Escalation:** the Editor can call `request_escalation`, and Kiln stops it before a write that goes past its scope (default 2 files or 120 changed lines, checked with a dry run). The reply then offers **Escalate to Design lead**, which re-sends the request to the lead.
+- Every reply and sub-step carries a role chip and its model; runs, messages and usage rows record the role.
+
+mockllm adds `mock-agent-mini` (an Editor that shortens the hero title, or overreaches with `[overreach]`, or escalates with `[escalate]`) and `mock-agent-vision`. The agent self-test also covers the M5 exit criteria: one selected element goes to the Editor, "redesign" to the Design lead, an image to a non-vision lead gets a Vision sub-step, an overreaching Editor is stopped with styles.css untouched and escalates, and plan-then-apply.
 
 Debug-build-only environment variables (release builds ignore them):
 

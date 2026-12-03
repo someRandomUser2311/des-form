@@ -18,6 +18,8 @@ pub struct AppState {
     store: Mutex<Store>,
     pub secrets: Box<dyn SecretStore>,
     pub workspace: Workspace,
+    /// App data folder (database, blobs, attachments).
+    pub data_dir: PathBuf,
     running: Mutex<HashMap<String, CancellationToken>>,
 }
 
@@ -90,6 +92,7 @@ impl AppState {
             store: Mutex::new(store),
             secrets: secret_store(),
             workspace,
+            data_dir: dir,
             running: Mutex::new(HashMap::new()),
         })
     }

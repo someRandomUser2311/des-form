@@ -2269,6 +2269,7 @@ dependencies = [
 name = "kiln-agent"
 version = "0.0.1"
 dependencies = [
+ "kiln-core",
  "kiln-projects",
  "kiln-providers",
  "mockllm",
@@ -2288,6 +2289,7 @@ dependencies = [
 name = "kiln-app"
 version = "0.0.1"
 dependencies = [
+ "base64 0.23.1",
  "kiln-agent",
  "kiln-core",
  "kiln-export",

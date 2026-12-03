@@ -4,13 +4,15 @@ pub mod artifact;
 mod fs;
 mod model;
 mod prompt;
+pub mod route;
 mod run;
 pub mod tools;
 
 pub use fs::{FileInfo, FolderFs, ProjectFs, writable};
 pub use model::ChatModel;
 pub use prompt::{CONTINUE_PROMPT, PromptInput, system_prompt};
+pub use route::{Route, RouteInput, Routing, route};
 pub use run::{
-    AgentEvent, Observer, RunEndStatus, RunInput, RunLimits, RunOutcome, ToolResult, run,
+    AgentEvent, Observer, RunEndStatus, RunInput, RunLimits, RunOutcome, Scope, ToolResult, run,
 };
-pub use tools::DesignDoc;
+pub use tools::{DesignDoc, ToolSet};

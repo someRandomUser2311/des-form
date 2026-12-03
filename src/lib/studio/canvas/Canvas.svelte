@@ -8,7 +8,7 @@
 		type ToBridge
 	} from '#lib/bridge/protocol.ts';
 	import type { ElementInfo, FileMap, PreviewApi } from '#lib/ipc/preview.ts';
-	import { elementLabel, fileFromPath } from './label.ts';
+	import { elementLabel, fileFromPath, type SelectedElement } from './label.ts';
 
 	interface Props {
 		api: PreviewApi;
@@ -30,7 +30,10 @@
 		onFile?: (file: string) => void;
 		/** An inline edit was written to this file. */
 		onEdited?: (file: string) => void;
+		/** The selected elements changed. */
+		onSelection?: (els: SelectedElement[]) => void;
 	}
+
 
 	let {
 		api,
@@ -44,7 +47,8 @@
 		onEvent,
 		onScale,
 		onFile,
-		onEdited
+		onEdited,
+		onSelection
 	}: Props = $props();
 
 	let host: HTMLDivElement | undefined = $state();
@@ -267,6 +271,20 @@
 			post({ type: 'select', ids: [] });
 		}
 	}
+
+	/** Take one element out of the selection (from the composer's chip). */
+	export function deselect(id: string) {
+		selected = selected.filter((s) => s !== id);
+		post({ type: 'select', ids: $state.snapshot(selected) });
+	}
+
+	$effect(() => {
+		const els = selected
+			.map((id) => byId.get(id))
+			.filter((e): e is ElementInfo => !!e)
+			.map((e) => ({ id: e.id, file, label: elementLabel(e, null, file) }));
+		onSelection?.(els);
+	});
 
 	const hoverEl = $derived(hover ? byId.get(hover.id) : undefined);
 	const selectedEls = $derived(

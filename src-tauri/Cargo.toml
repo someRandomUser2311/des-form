@@ -35,6 +35,7 @@ notify-debouncer-mini = "0.8.0"
 tauri-plugin-opener = "2"
 kiln-projects = { version = "0.0.1", path = "../crates/kiln-projects", features = ["specta"] }
 kiln-export = { version = "0.0.1", path = "../crates/kiln-export" }
+base64 = "0.23.1"
 
 [lints]
 workspace = true

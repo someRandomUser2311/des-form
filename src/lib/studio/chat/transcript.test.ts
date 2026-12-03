@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { MessageRow, RunRow, ToolCallRow } from '#lib/ipc/agent.ts';
-import { applyEvent, buildTurns, displayText, formatTokens, toolVerb } from './transcript.ts';
+import { applyEvent, buildTurns, displayText, formatTokens, groupSteps, toolVerb } from './transcript.ts';
 
 const msg = (id: string, seq: number, role: MessageRow['role'], text: string, runId = 'r1'): MessageRow => ({
 	id,
@@ -13,6 +13,8 @@ const msg = (id: string, seq: number, role: MessageRow['role'], text: string, ru
 	toolCallId: null,
 	notice: null,
 	model: null,
+	agentRole: role === 'assistant' ? 'lead' : null,
+	attachments: [],
 	createdAt: 0
 });
 
@@ -31,6 +33,9 @@ const run = (status: RunRow['status'] = 'done'): RunRow => ({
 	revisionId: 'b',
 	error: null,
 	limitReason: null,
+	role: 'lead',
+	routeReason: 'open-ended request',
+	escalation: null,
 	startedAt: 0,
 	endedAt: 1
 });
@@ -99,5 +104,30 @@ describe('transcript', () => {
 		expect(formatTokens(950)).toBe('950');
 		expect(formatTokens(28_600)).toBe('28.6k');
 		expect(formatTokens(412_000)).toBe('412k');
+	});
+
+	it('tracks phases and groups steps by role', () => {
+		const turns = buildTurns({
+			chat: { id: 'c', projectId: 'p', title: 'Chat', createdAt: 0, updatedAt: 0 },
+			messages: [],
+			toolCalls: [],
+			runs: [],
+			model: null
+		});
+		applyEvent(turns, { type: 'runStarted', run: run('running'), message: msg('u', 1, 'user', 'like this') });
+		applyEvent(turns, { type: 'phase', role: 'vision', model: 'eyes', provider: 'P', step: 'vision' });
+		expect(turns[0].live?.phase?.role).toBe('vision');
+		applyEvent(turns, { type: 'phase', role: 'editor', model: 'mini', provider: 'P', step: 'act' });
+		expect(turns[0].run?.role).toBe('editor');
+		expect(turns[0].run?.modelName).toBe('mini');
+
+		const v = { ...msg('v', 2, 'assistant', 'A table'), agentRole: 'vision' as const, model: 'eyes' };
+		const e1 = { ...msg('e1', 3, 'assistant', ''), agentRole: 'editor' as const, model: 'mini' };
+		const e2 = { ...msg('e2', 4, 'assistant', 'Done'), agentRole: 'editor' as const, model: 'mini' };
+		const groups = groupSteps([v, e1, e2].map((message) => ({ message, tools: [] })));
+		expect(groups.map((g) => [g.role, g.steps.length])).toEqual([
+			['vision', 1],
+			['editor', 2]
+		]);
 	});
 });
