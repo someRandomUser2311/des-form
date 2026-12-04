@@ -9,6 +9,8 @@
 //! - no tools and "the conversation to summarize" (compaction): a structured summary
 //! - no tools and an image in the last user message (Vision): a description
 //! - read-only tools (the Design lead's plan): read index.html, then a numbered plan
+//! - write_motion offered and "stagger" in the prompt (the Motion role): read_motion,
+//!   then write_motion staggering the bean cards in on scroll, then a summary
 //! - report_comments offered (comments were sent): shorten the hero title with
 //!   edit_file, then report each "### Comment N" resolved (not resolved when its
 //!   text says "[cannot]"), then a summary
@@ -119,6 +121,29 @@ body { margin: 0; font: 17px/1.6 system-ui, sans-serif; color: var(--ink); backg
 .site-footer { padding: 32px clamp(20px, 5vw, 64px); border-top: 1px solid #e6ddd0; }
 "#;
 
+/// motion.json for "stagger the cards in on scroll" on [`INDEX_HTML`].
+pub fn stagger_spec() -> Value {
+    json!({
+        "version": 1,
+        "scenes": [{
+            "id": "beans-reveal",
+            "name": "Scroll: .features",
+            "trigger": { "type": "scroll", "target": ".features", "threshold": 0.2 },
+            "tracks": [{
+                "id": "bean-cards",
+                "selector": ".features",
+                "stagger": { "children": ".card", "step": 0.08 },
+                "duration": 0.5,
+                "easing": "smooth",
+                "keyframes": [
+                    { "offset": 0, "opacity": 0, "y": 24 },
+                    { "offset": 1, "opacity": 1, "y": 0 }
+                ]
+            }]
+        }]
+    })
+}
+
 pub fn script(body: &Value, text: &str) -> Script {
     let lower = text.to_ascii_lowercase();
     let tools = body["tools"].as_array().is_some_and(|t| !t.is_empty());
@@ -184,6 +209,15 @@ pub fn script(body: &Value, text: &str) -> Script {
                 "1. In `index.html`, add `<a href=\"#journal\">Journal</a>` as the last link in `nav.nav`.\n\
                  2. No style changes: `.nav a` already covers it."
                     .into(),
+            ),
+        };
+    }
+    if has_tool(body, "write_motion") && lower.contains("stagger") {
+        return match n {
+            0 => call("read_motion", json!({})),
+            1 => call("write_motion", json!({ "spec": stagger_spec() })),
+            _ => Script::Text(
+                "The bean cards now fade up one after another as they scroll into view: 0.08 s apart, 0.5 s each. With reduced motion on they just fade in.".into(),
             ),
         };
     }

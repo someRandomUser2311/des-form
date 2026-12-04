@@ -580,3 +580,55 @@ async fn reports_on_the_comments_it_was_sent() {
             .any(|t| t["function"]["name"] == "report_comments")
     );
 }
+
+#[tokio::test]
+async fn motion_request_writes_the_spec_and_generated_code() {
+    let server = MockServer::start(0).await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    seed(dir.path());
+    let fs = FolderFs::new(dir.path());
+    let mut log = Log::default();
+    let out = run(
+        &client(&server),
+        &fs,
+        None,
+        input("Stagger the feature cards in on scroll", true, vec![]),
+        &CancellationToken::new(),
+        &mut log,
+    )
+    .await;
+    assert_eq!(out.status, RunEndStatus::Done, "{out:?}");
+    assert_eq!(
+        out.written,
+        ["motion.json", "motion.css", "motion.js", "index.html"]
+    );
+    let names: Vec<(String, String)> = log
+        .finished()
+        .iter()
+        .map(|r| (r.name.clone(), r.summary.clone()))
+        .collect();
+    assert_eq!(
+        names,
+        [
+            (
+                "read_motion".into(),
+                "Read motion.json · no animations yet".into()
+            ),
+            ("write_motion".into(), "Wrote motion.json · 1 track".into())
+        ]
+    );
+    let read = |f: &str| std::fs::read_to_string(dir.path().join(f)).unwrap();
+    assert!(
+        read("motion.css").contains(".features.km-in > .card { animation: km-bean-cards 500ms")
+    );
+    assert!(read("motion.js").contains("kmInView(\".features\", 0.2, true);"));
+    assert!(read("index.html").contains("<script src=\"motion.js\" defer></script>"));
+    // write_file can't touch the generated code.
+    let refused = kiln_agent::tools::run_tool(
+        &fs,
+        None,
+        "write_file",
+        r#"{"path":"motion.css","content":"/* mine */"}"#,
+    );
+    assert!(!refused.ok && refused.result.contains("write_motion"));
+}

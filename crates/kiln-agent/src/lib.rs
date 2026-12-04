@@ -3,6 +3,7 @@
 pub mod artifact;
 mod fs;
 mod model;
+pub mod motion;
 mod prompt;
 pub mod route;
 mod run;

@@ -10,6 +10,8 @@ description = "Serves the Kiln preview over HTTP on 127.0.0.1 for browser devtoo
 [dependencies]
 kiln-preview = { path = "../../crates/kiln-preview" }
 kiln-sourcemap = { path = "../../crates/kiln-sourcemap" }
+kiln-agent = { path = "../../crates/kiln-agent" }
+kiln-export = { path = "../../crates/kiln-export" }
 axum = "0.8"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net"] }
 serde.workspace = true

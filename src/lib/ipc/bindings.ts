@@ -137,7 +137,7 @@ export const commands = {
 	 *  change made elsewhere since the file was read (error kind `conflict`).
 	 *  Saves in a burst become one revision.
 	 */
-	writeProjectFile: (id: string, path: string, text: string, baseHash: string | null, options?: InvokeOptions) => __TAURI_INVOKE<SavedFile>("write_project_file", { id, path, text, baseHash }, options),
+	writeProjectFile: (id: string, path: string, text: string, baseHash: string | null, options?: InvokeOptions) => __TAURI_INVOKE<SavedFile_Serialize>("write_project_file", { id, path, text, baseHash }, options),
 	projectHistory: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<HistoryState_Serialize>("project_history", { id }, options),
 	undoProject: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<HistoryChange_Serialize>("undo_project", { id }, options),
 	redoProject: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<HistoryChange_Serialize>("redo_project", { id }, options),
@@ -1729,10 +1729,26 @@ export type RuntimeNode_Serialize = {
 	anchorId: string | null,
 };
 
-export type SavedFile = {
+export type SavedFile = SavedFile_Serialize | SavedFile_Deserialize;
+
+export type SavedFile_Deserialize = {
 	path: string,
 	/**  New content hash; the base for the next save. */
 	hash: string,
+	/**  Other files the save changed (saving motion.json regenerates motion.css and motion.js). */
+	also: string[],
+	/**  Something to tell the user about the save (e.g. errors in motion.json). */
+	notice?: string | null,
+};
+
+export type SavedFile_Serialize = {
+	path: string,
+	/**  New content hash; the base for the next save. */
+	hash: string,
+	/**  Other files the save changed (saving motion.json regenerates motion.css and motion.js). */
+	also: string[],
+	/**  Something to tell the user about the save (e.g. errors in motion.json). */
+	notice: string | null,
 };
 
 /**  A selected element attached to a message. */

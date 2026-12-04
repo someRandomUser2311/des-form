@@ -26,7 +26,9 @@
 		RotateCw,
 		Square,
 		Check,
-		TriangleAlert
+		TriangleAlert,
+		Clapperboard,
+		Film
 	} from '@lucide/svelte';
 	import { tick, type Component } from 'svelte';
 	import {
@@ -519,7 +521,9 @@
 		edit_file: Pencil,
 		read_file: FileSearch,
 		list_files: FolderTree,
-		read_design_system: BookOpen
+		read_design_system: BookOpen,
+		read_motion: Film,
+		write_motion: Clapperboard
 	};
 
 	function toolIcon(t: ToolCallRow): Component {

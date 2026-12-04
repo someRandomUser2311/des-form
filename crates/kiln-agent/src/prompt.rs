@@ -42,7 +42,8 @@ pub fn system_prompt(p: &PromptInput<'_>) -> String {
          - Link files with relative paths (styles.css, js/app.js, assets/hero.svg).\n\
          - Write well-formed HTML: close every non-void element and quote attributes, so the editor can map elements back to the source.\n\
          - Make it responsive (it must work from 360px to 1440px wide) and accessible: semantic landmarks, headings in order, alt text, labels, visible focus, enough contrast.\n\
-         - Prefer a small number of clear files: index.html, styles.css, and script.js only if needed. Put shared styles in the stylesheet rather than inline.\n\n",
+         - Prefer a small number of clear files: index.html, styles.css, and script.js only if needed. Put shared styles in the stylesheet rather than inline.\n\
+         - Animations (entrances, scroll reveals, staggers, press and state effects) live in motion.json, which Kiln compiles into motion.css and motion.js. Simple hover colour transitions can stay in the stylesheet.\n\n",
     );
 
     if let Some(ds) = p.design_system {
@@ -74,12 +75,25 @@ pub fn system_prompt(p: &PromptInput<'_>) -> String {
              If the request turns out to need more (several sections, a new layout, a restyle, a new page), call request_escalation with the reason instead of continuing; \
              the user can then hand it to the Design lead.\n\n",
         ),
-        (AgentRole::Motion, false) => s.push_str(
-            "## Your role: Motion\n\
-             You design UI animations with plain CSS (transitions, @keyframes) and the Web Animations API; no animation libraries. \
-             Keep motion purposeful and short (150–600 ms for UI, staggered reveals under a second), animate transform and opacity, \
-             and wrap everything in a prefers-reduced-motion check so it can be turned off.\n\n",
-        ),
+        (AgentRole::Motion, false) => {
+            s.push_str(
+                "## Your role: Motion\n\
+                 You design UI animations. Keep motion purposeful and short (150–600 ms for UI, staggered reveals under a second) and animate transform and opacity.\n\
+                 Every animation lives in motion.json. Kiln compiles it into motion.css and motion.js (plain CSS and the Web Animations API, with a reduced-motion fallback) \
+                 and links them from every page, so don't write animation CSS or JS yourself, and don't edit motion.css or motion.js.\n",
+            );
+            if p.use_tools {
+                s.push_str(
+                    "Call read_motion first (it explains the format), read the page to find selectors, then call write_motion with the complete spec, keeping the scenes you don't change.\n\n",
+                );
+            } else {
+                let _ = write!(
+                    s,
+                    "Write the complete motion.json in an artifact block, keeping the scenes you don't change.\n\n{}\n\n",
+                    kiln_motion::GUIDE
+                );
+            }
+        }
         _ => {}
     }
 
@@ -167,5 +181,19 @@ mod tests {
             ..base
         });
         assert!(plan.contains("numbered plan") && plan.contains("Don't change any files"));
+        let motion = system_prompt(&PromptInput {
+            role: AgentRole::Motion,
+            ..base
+        });
+        assert!(motion.contains("write_motion") && !motion.contains("\"scenes\": ["));
+        let motion_artifacts = system_prompt(&PromptInput {
+            role: AgentRole::Motion,
+            use_tools: false,
+            ..base
+        });
+        assert!(
+            motion_artifacts.contains("\"scenes\": [")
+                && motion_artifacts.contains("artifact block")
+        );
     }
 }

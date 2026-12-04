@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use similar::{ChangeTag, TextDiff};
 
 use crate::fs::{ProjectFs, writable};
+use crate::motion;
 
 /// Longest file the agent may write.
 pub const MAX_WRITE: usize = 512 * 1024;
@@ -37,10 +38,16 @@ pub struct ToolOutput {
     pub removed: u32,
     /// The call wrote a file.
     pub wrote: bool,
+    /// Other files the call wrote (write_motion regenerates motion.css, motion.js and links pages).
+    pub also: Vec<String>,
 }
 
 impl ToolOutput {
-    fn err(summary: impl Into<String>, result: impl Into<String>, path: Option<String>) -> Self {
+    pub(crate) fn err(
+        summary: impl Into<String>,
+        result: impl Into<String>,
+        path: Option<String>,
+    ) -> Self {
         Self {
             ok: false,
             result: format!("Error: {}", result.into()),
@@ -118,7 +125,9 @@ pub fn definitions_for(
         ToolSet::Full => definitions(has_design_system),
         ToolSet::ReadOnly => definitions(has_design_system)
             .into_iter()
-            .filter(|d| d.function.name != WRITE_FILE && d.function.name != EDIT_FILE)
+            .filter(|d| {
+                ![WRITE_FILE, EDIT_FILE, motion::WRITE_MOTION].contains(&d.function.name.as_str())
+            })
             .collect(),
     };
     if escalation && set == ToolSet::Full {
@@ -257,6 +266,7 @@ pub fn definitions(has_design_system: bool) -> Vec<ToolDef> {
             }),
         ),
     ];
+    defs.extend(motion::definitions(true));
     if has_design_system {
         defs.push(ToolDef::function(
             READ_DESIGN_SYSTEM,
@@ -324,6 +334,12 @@ pub fn write(fs: &dyn ProjectFs, raw_path: &str, text: &str) -> ToolOutput {
             Some(path),
         );
     }
+    if path == kiln_motion::SPEC_FILE {
+        return motion::write_spec_text(fs, text);
+    }
+    if let Some(why) = motion::refuse(fs, &path) {
+        return ToolOutput::err(format!("Can't write {path}"), why, Some(path));
+    }
     if text.len() > MAX_WRITE {
         return ToolOutput::err(
             format!("Can't write {path}"),
@@ -365,6 +381,7 @@ pub fn write(fs: &dyn ProjectFs, raw_path: &str, text: &str) -> ToolOutput {
         added,
         removed,
         wrote: true,
+        ..Default::default()
     }
 }
 
@@ -384,6 +401,9 @@ fn edit(fs: &dyn ProjectFs, a: EditArgs) -> ToolOutput {
         }
         Err(e) => return fail(e.to_string()),
     };
+    if let Some(why) = motion::refuse(fs, &path) {
+        return fail(why);
+    }
     if a.old_string.is_empty() {
         return fail("old_string is empty. Give the exact text to replace.".into());
     }
@@ -410,6 +430,9 @@ fn edit(fs: &dyn ProjectFs, a: EditArgs) -> ToolOutput {
     if new.len() > MAX_WRITE {
         return fail(format!("the result would exceed {} KB", MAX_WRITE / 1024));
     }
+    if path == kiln_motion::SPEC_FILE {
+        return motion::write_spec_text(fs, &new);
+    }
     if let Err(e) = fs.write(&path, &new) {
         return fail(e.to_string());
     }
@@ -426,6 +449,7 @@ fn edit(fs: &dyn ProjectFs, a: EditArgs) -> ToolOutput {
         added,
         removed,
         wrote: true,
+        ..Default::default()
     }
 }
 
@@ -563,6 +587,8 @@ pub fn run_tool(
                 None,
             ),
         },
+        motion::READ_MOTION => motion::read(fs),
+        motion::WRITE_MOTION => motion::write(fs, value),
         other => ToolOutput::err(
             format!("Unknown tool {other}"),
             format!(

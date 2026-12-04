@@ -2,12 +2,14 @@
 	Code view: CodeMirror over the project's text files. Edits autosave 150 ms
 	after typing stops, guarded by the hash of the version they were made
 	against; a mismatch (someone else changed the file) shows a conflict banner.
+	Motion files (motion.json and the motion.css / motion.js generated from it)
+	open read-only until "Edit anyway".
 -->
 <script lang="ts">
 	import { indentWithTab } from '@codemirror/commands';
 	import { Annotation, Compartment, EditorState, RangeSetBuilder, StateEffect, StateField, type Transaction } from '@codemirror/state';
 	import { Decoration, EditorView, keymap, type DecorationSet } from '@codemirror/view';
-	import { FileCode, FileJson, FileText, Palette, RefreshCw, TriangleAlert } from '@lucide/svelte';
+	import { Clapperboard, FileCode, FileJson, FileText, Palette, RefreshCw, TriangleAlert } from '@lucide/svelte';
 	import { basicSetup } from 'codemirror';
 	import { onDestroy } from 'svelte';
 	import type { Component } from 'svelte';
@@ -62,6 +64,14 @@
 	});
 
 	const SAVE_DELAY = 150;
+	/** The animation spec and the code Kiln generates from it. */
+	const MOTION = ['motion.json', 'motion.css', 'motion.js'];
+	/** Motion files the user chose to edit by hand (this session). */
+	let unlocked = $state<string[]>([]);
+	/** What the last save of motion.json did (regenerated, or its errors). */
+	let motionNote = $state<string | null>(null);
+	const lockMode = new Compartment();
+	const lockedFor = (p: string) => EditorState.readOnly.of(MOTION.includes(p) && !unlocked.includes(p));
 	/** Marks changes that came from disk, so they aren't saved back. */
 	const fromDisk = Annotation.define<boolean>();
 
@@ -92,9 +102,10 @@
 
 	const ICONS: Partial<Record<FileKind, Component>> = { html: FileCode, css: Palette, js: FileCode, json: FileJson };
 
-	function extensions(kind: FileKind) {
+	function extensions(kind: FileKind, p: string) {
 		return [
 			basicSetup,
+			lockMode.of(lockedFor(p)),
 			keymap.of([
 				indentWithTab,
 				{
@@ -153,6 +164,9 @@
 			d.hash = out.hash;
 			d.conflict = false;
 			if (conflictFor === p) conflictFor = null;
+			if (p === 'motion.json') motionNote = out.notice ?? null;
+			// Saving motion.json regenerates motion.css and motion.js.
+			if (out.also?.length) void diskChanged(out.also);
 			onSaved?.(p, d.kind, startedAt);
 		} catch (e) {
 			d.dirty = true;
@@ -180,7 +194,7 @@
 			try {
 				const ft = await readFile(projectId, p);
 				const kind = kindOf(p);
-				d = { state: EditorState.create({ doc: ft.text, extensions: extensions(kind) }), hash: ft.hash, dirty: false, conflict: false, kind };
+				d = { state: EditorState.create({ doc: ft.text, extensions: extensions(kind, p) }), hash: ft.hash, dirty: false, conflict: false, kind };
 				docs.set(p, d);
 			} catch (e) {
 				onError?.(`Couldn't open ${p}: ${(e as Error).message}`);
@@ -270,6 +284,15 @@
 		}
 	}
 
+	/** Let the user edit a motion file by hand. */
+	function unlock(p: string) {
+		unlocked = [...unlocked, p];
+		const effects = lockMode.reconfigure(lockedFor(p));
+		const d = docs.get(p);
+		if (p === shown && view) view.dispatch({ effects });
+		else if (d) d.state = d.state.update({ effects }).state;
+	}
+
 	/** Save pending edits now (before undo, export, leaving). */
 	export async function settle(): Promise<void> {
 		flush();
@@ -314,6 +337,27 @@
 			<span class="grow small"><b>{conflictFor}</b> changed on disk while you were editing it.</span>
 			<button class="btn sm" onclick={useDisk} data-tip="Drop your unsaved edits and load the file as it is on disk"><RefreshCw />Load disk version</button>
 			<button class="btn sm" onclick={keepMine} data-tip="Save your version over the file on disk">Overwrite with mine</button>
+		</div>
+	{/if}
+	{#if shown && MOTION.includes(shown)}
+		{@const spec = shown === 'motion.json'}
+		<div class="motion-note" role="note" data-testid="motion-banner">
+			<span class="icon-sm"><Clapperboard /></span>
+			<span class="grow small">
+				{#if spec}
+					The animation spec. Saving it regenerates motion.css and motion.js; the Motion agent edits it too.
+				{:else}
+					Generated from motion.json. A block you edit by hand is kept as custom code, and the spec no longer changes that animation.
+				{/if}
+				{#if spec && motionNote}<b class="mnote">{motionNote}</b>{/if}
+			</span>
+			{#if !unlocked.includes(shown)}
+				<button
+					class="btn sm"
+					onclick={() => unlock(shown!)}
+					data-tip={spec ? 'Edit the spec by hand; invalid JSON is not applied' : 'Edit the generated code by hand; edited blocks become custom code'}>Edit anyway</button
+				>
+			{/if}
 		</div>
 	{/if}
 	{#if !editable.length}
@@ -384,6 +428,24 @@
 	}
 	.conflict > .icon-sm {
 		color: var(--warning);
+	}
+	.motion-note {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		padding: 7px 12px;
+		background: var(--surface-2);
+		border-bottom: 1px solid var(--border);
+		color: var(--text-2);
+		flex: none;
+	}
+	.motion-note > .icon-sm {
+		color: var(--accent);
+	}
+	.mnote {
+		display: block;
+		color: var(--text);
+		font-weight: 500;
 	}
 	.cm {
 		flex: 1;

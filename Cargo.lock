@@ -2313,6 +2313,7 @@ name = "kiln-agent"
 version = "0.1.0"
 dependencies = [
  "kiln-core",
+ "kiln-motion",
  "kiln-projects",
  "kiln-providers",
  "mockllm",
@@ -2337,6 +2338,7 @@ dependencies = [
  "kiln-agent",
  "kiln-core",
  "kiln-export",
+ "kiln-motion",
  "kiln-preview",
  "kiln-projects",
  "kiln-providers",
@@ -2392,6 +2394,13 @@ dependencies = [
 [[package]]
 name = "kiln-motion"
 version = "0.1.0"
+dependencies = [
+ "insta",
+ "regex",
+ "serde",
+ "serde_json",
+ "specta",
+]
 
 [[package]]
 name = "kiln-preview"
@@ -3430,6 +3439,8 @@ name = "preview-devserver"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "kiln-agent",
+ "kiln-export",
  "kiln-preview",
  "kiln-sourcemap",
  "serde",

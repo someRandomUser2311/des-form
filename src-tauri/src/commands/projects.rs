@@ -46,6 +46,10 @@ pub struct SavedFile {
     pub path: String,
     /// New content hash; the base for the next save.
     pub hash: String,
+    /// Other files the save changed (saving motion.json regenerates motion.css and motion.js).
+    pub also: Vec<String>,
+    /// Something to tell the user about the save (e.g. errors in motion.json).
+    pub notice: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Type)]
@@ -297,6 +301,11 @@ pub fn write_project_file(
     };
     rt.note_written(std::slice::from_ref(&written));
     let rel = kiln_projects::safe_rel(&path).unwrap_or(path);
+    let (also, notice) = if rel == kiln_motion::SPEC_FILE {
+        rt.recompile_motion(&id, &root)
+    } else {
+        (vec![], None)
+    };
     rt.schedule(
         &id,
         RevisionSource::Code,
@@ -306,6 +315,8 @@ pub fn write_project_file(
     Ok(SavedFile {
         path: rel,
         hash: written.hash.unwrap_or_default(),
+        also,
+        notice,
     })
 }
 

@@ -2,7 +2,7 @@
  * Debug-only agent self-test: `KILN_DEV_SELFTEST=agent:http://127.0.0.1:4320 npm run tauri dev`
  * with mockllm running. Drives the real Studio chat against the scripted
  * `mock-agent` model: build from a brief, an edit_file change, cancel mid-run,
- * undo a run, and the Utility title/label. Logs to the app log (`SELFTEST …`).
+ * undo a run, the Utility title/label, roles, compaction and a Motion run. Logs to the app log (`SELFTEST …`).
  */
 import { goto } from '$app/navigation';
 import { agentSend, chatTranscript, type ChatEvent, type SendRequest } from '#lib/ipc/agent.ts';
@@ -259,6 +259,17 @@ export async function runAgentSelftest(base: string, log: (ok: boolean, text: st
 		const roleSum = cu.totals.byRole.reduce((n, r) => n + r.tokens, 0);
 		expect(roleSum === cu.totals.promptTokens + cu.totals.completionTokens && cu.totals.byRole.some((r) => r.role === 'utility'), `by role: ${cu.totals.byRole.map((r) => `${r.role} ${r.tokens}`).join(', ')}`);
 		expect(log100.filter((u) => u.purpose === 'compaction').length === 2 && cu.compactions === 0, 'two compaction calls logged; both undone');
+
+		// 9. Motion (M10): a stagger request goes to the Motion role, which writes
+		// motion.json; Kiln generates motion.css / motion.js and links them.
+		const mo = await sendDirect({ prompt: 'Stagger the feature cards in on scroll', selection: [] });
+		const moTools = mo.events.flatMap((e) => (e.type === 'tool' && e.tool.status !== 'running' ? [`${e.tool.name}:${e.tool.status}`] : []));
+		expect(mo.run.role === 'motion' && mo.run.status === 'done', `stagger request → ${mo.run.role} (${mo.run.routeReason}) · ${mo.run.status}`);
+		expect(moTools.join(' ') === 'read_motion:ok write_motion:ok', `motion tools: ${moTools.join(' ')}`);
+		expect((await readFile(id, 'motion.css')).text.includes('.features.km-in > .card { animation: km-bean-cards 500ms'), 'motion.css has the generated stagger');
+		expect((await readFile(id, 'index.html')).text.includes('<script src="motion.js" defer></script>'), 'index.html links motion.js');
+		const motionRev = await projectHistory(id);
+		expect(!!motionRev.undoLabel, `the motion run is a revision (“${motionRev.undoLabel}”)`);
 
 		log(true, `left open for manual checks: ${info.folder}`);
 		return true;

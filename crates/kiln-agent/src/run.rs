@@ -503,11 +503,12 @@ pub async fn run<M: ChatModel>(
                 let w = tools::write(fs, &a.path, &a.content);
                 let ms = t0.elapsed().as_millis() as u32;
                 let wrote = w.wrote.then(|| w.path.clone()).flatten();
+                let also = w.also.clone();
                 let args = serde_json::json!({ "path": a.path, "content": a.content }).to_string();
                 obs.event(AgentEvent::ToolFinished {
                     result: result_of(call_id, tools::WRITE_FILE, &args, w, ms),
                 });
-                if let Some(p) = wrote {
+                for p in wrote.into_iter().chain(also) {
                     note_write(&mut out.written, &p, obs);
                 }
             }
@@ -665,10 +666,11 @@ pub async fn run<M: ChatModel>(
             let res = tools::run_tool(fs, design, name, args);
             let ms = t0.elapsed().as_millis() as u32;
             let wrote = res.wrote.then(|| res.path.clone()).flatten();
+            let also = res.also.clone();
             let result = result_of(tc.id.clone(), name, args, res, ms);
             messages.push(tool_message(&tc.id, result.content.clone()));
             obs.event(AgentEvent::ToolFinished { result });
-            if let Some(p) = wrote {
+            for p in wrote.into_iter().chain(also) {
                 note_write(&mut out.written, &p, obs);
             }
         }

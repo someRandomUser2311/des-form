@@ -109,6 +109,58 @@ impl ProjectsRuntime {
         self.app.state::<AppState>()
     }
 
+    // -------------------------------------------------------------- motion
+
+    /// motion.json changed (saved in the code view or edited outside Kiln):
+    /// regenerate motion.css and motion.js and link them from the pages.
+    /// Returns the files that changed and a note for the user (errors in the
+    /// spec, or what was regenerated).
+    pub fn recompile_motion(&self, id: &str, root: &Path) -> (Vec<String>, Option<String>) {
+        let lock = self.state().workspace.project_lock(id);
+        let written: Arc<Mutex<Vec<Written>>> = Arc::default();
+        let sink = written.clone();
+        let fs = kiln_agent::FolderFs::with_writer(root.to_path_buf(), move |abs, text| {
+            let _guard = lock.lock().unwrap_or_else(|p| p.into_inner());
+            kiln_projects::write_atomic(abs, text.as_bytes())?;
+            sink.lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .push(Written {
+                    path: abs.to_path_buf(),
+                    hash: Some(hash_bytes(text.as_bytes())),
+                });
+            Ok(())
+        });
+        let result = kiln_agent::motion::recompile(&fs);
+        self.note_written(&written.lock().unwrap_or_else(|p| p.into_inner()));
+        match result {
+            Ok(Ok(applied)) => {
+                let paths: Vec<String> = applied.changed.into_iter().map(|c| c.path).collect();
+                let note = if !applied.custom.is_empty() {
+                    Some(format!(
+                        "Kept hand-edited code for {}",
+                        applied.custom.join(", ")
+                    ))
+                } else if paths.is_empty() {
+                    None
+                } else {
+                    Some("Regenerated motion.css and motion.js".to_string())
+                };
+                (paths, note)
+            }
+            Ok(Err(errors)) => (
+                vec![],
+                Some(format!(
+                    "motion.json isn't valid, so the animations weren't regenerated: {}",
+                    errors.first().cloned().unwrap_or_default()
+                )),
+            ),
+            Err(e) => (
+                vec![],
+                Some(format!("Couldn't regenerate the animations: {e}")),
+            ),
+        }
+    }
+
     // ----------------------------------------------------------- watching
 
     /// Start watching a project folder (replacing any previous watcher for it).
@@ -216,6 +268,17 @@ impl ProjectsRuntime {
         }
         if changed.is_empty() {
             return;
+        }
+        if changed.iter().any(|p| p == kiln_motion::SPEC_FILE) {
+            let (also, note) = self.recompile_motion(id, root);
+            if let Some(n) = note {
+                tracing::info!(%id, "{n}");
+            }
+            for p in also {
+                if !changed.contains(&p) {
+                    changed.push(p);
+                }
+            }
         }
         tracing::info!(%id, paths = ?changed, "files changed outside Kiln");
         let _ = ProjectChanged {

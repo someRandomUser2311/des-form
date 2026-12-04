@@ -83,6 +83,8 @@ async fn main() {
         )
         .route("/api/anchor", post(api_anchor).options(preflight))
         .route("/api/locate", post(api_locate).options(preflight))
+        .route("/api/motion", post(api_motion).options(preflight))
+        .route("/api/export-html", post(api_export_html).options(preflight))
         .route("/api/asset-mode", post(api_asset_mode).options(preflight))
         .fallback(get(serve))
         .with_state(state);
@@ -403,6 +405,61 @@ async fn api_anchor(
             )
             .into_response(),
             Err(e) => api_error(StatusCode::from_u16(e.status()).unwrap(), e),
+        },
+        None => api_error(StatusCode::NOT_FOUND, "project not found"),
+    };
+    cors(&headers, res)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MotionReq {
+    project_id: String,
+    spec: serde_json::Value,
+}
+
+/// Apply a motion.json spec the way the agent's write_motion does (motion.json,
+/// motion.css, motion.js, page links).
+async fn api_motion(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Json(r): Json<MotionReq>,
+) -> Response {
+    let res = match root(&state, &r.project_id) {
+        Some(root) => {
+            let fs = kiln_agent::FolderFs::new(root);
+            let out = kiln_agent::motion::write(&fs, json!({ "spec": r.spec }));
+            Json(json!({ "ok": out.ok, "result": out.result, "summary": out.summary, "also": out.also }))
+                .into_response()
+        }
+        None => api_error(StatusCode::NOT_FOUND, "project not found"),
+    };
+    cors(&headers, res)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ExportReq {
+    project_id: String,
+    #[serde(default = "index_html")]
+    entry: String,
+}
+
+fn index_html() -> String {
+    "index.html".into()
+}
+
+/// The single-file HTML export of a page.
+async fn api_export_html(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Json(r): Json<ExportReq>,
+) -> Response {
+    let res = match root(&state, &r.project_id) {
+        Some(root) => match kiln_export::inline_html(&root, &r.entry) {
+            Ok(i) => Json(json!({ "html": i.html, "files": i.files, "warnings": i.warnings }))
+                .into_response(),
+            Err(e) => api_error(StatusCode::BAD_REQUEST, e),
         },
         None => api_error(StatusCode::NOT_FOUND, "project not found"),
     };

@@ -5,8 +5,19 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 publish = false
+description = "motion.json: validation, springs, and compilation to plain CSS + Web Animations API code"
 
 [dependencies]
+serde.workspace = true
+serde_json.workspace = true
+regex = "1.13"
+specta = { version = "=2.0.0-rc.28", features = ["derive"], optional = true }
+
+[features]
+specta = ["dep:specta"]
+
+[dev-dependencies]
+insta = "1.49"
 
 [lints]
 workspace = true

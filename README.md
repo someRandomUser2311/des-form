@@ -148,6 +148,20 @@ Notes you leave on the page for the agent. Comments live in the app database wit
 
 `tests/e2e/comments.spec.ts` covers pins, quotes, sending three comments, following an element through a duplicate, and orphaning on delete. It runs the real anchoring Rust code through preview-devserver (`/api/anchor`, `/api/locate`).
 
+### Motion engine (M10)
+
+Animations live in `motion.json` (format v1, `crates/kiln-motion`). Kiln compiles it into plain `motion.css` and `motion.js`, which use CSS animations and transitions, IntersectionObserver and the Web Animations API, with no library. It also links both files from every page.
+
+- **Scenes and triggers:** load, scroll into view, hover, press, focus, state (a class on a target) and loop. Each scene holds tracks: a selector, an optional stagger of its children (first, last, center or random order), delay, duration, iterations, direction, fill, easing and keyframes. Keyframe values are opacity, x/y, scale, rotate, blur, clip, shadow, colours, and width/height (flagged as layout-heavy).
+- **Easing:** presets, `cubicBezier`, or a `spring`. A spring is simulated and sampled into CSS `linear()`, with a cubic-bezier fallback for browsers that lack it.
+- **Reduced motion:** every track gets a `prefers-reduced-motion` version. By default that is a short opacity fade; it can also be no animation, or the full animation kept.
+- **Generated blocks:** each track's code sits in a `/* kiln:begin track:<id> <hash> */` block. If you edit a block by hand, it no longer matches its hash, so Kiln keeps it as **custom code** and stops regenerating it. Code outside the blocks is kept as well.
+- **Agent:** "Stagger the feature cards in on scroll" goes to the Motion role, which calls `read_motion` and then `write_motion` with the whole spec. Kiln validates it, and invalid specs come back with exact errors. `write_file` on `motion.json` goes through the same path. The generated files are refused to `write_file` and `edit_file`. Models without tools get the format in their prompt and write `motion.json` as an artifact.
+- **Code view:** the three motion files open read-only until you choose **Edit anyway**. Saving `motion.json` regenerates the code; so does editing it outside Kiln. Motion changes are revisions like any other edit.
+- **Playback plan and performance:** `playback_plan()` and `perf()` expose what the Animate timeline (M11) will scrub. Each track is rated compositor-only, paint or layout, with warnings for heavy page-load motion.
+
+`tests/e2e/motion.spec.ts` covers the M10 exit criterion. It applies the Motion agent's stagger spec through preview-devserver (`/api/motion`, `/api/export-html`) and exports the page as one HTML file. It then checks in WebKit and Chromium that the cards wait below the fold and start 80 ms apart, and that they fade only when reduced motion is on.
+
 ### Tooltips and tours
 
 Every button and control has a short tooltip on hover or keyboard focus. Add one to a new control with `data-tip="What it does"`; text after two spaces is shown as a shortcut (`data-tip="Undo  ⌘Z"`), and `data-tip-side` picks a side. One layer (`src/lib/ui/Tooltip.svelte`) draws them all and flips them to stay on screen.

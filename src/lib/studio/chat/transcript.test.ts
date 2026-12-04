@@ -103,6 +103,8 @@ describe('transcript', () => {
 	it('formats', () => {
 		expect(toolVerb({ name: 'write_file', status: 'ok', summary: 'Created a' })).toBe('Created');
 		expect(toolVerb({ name: 'edit_file', status: 'ok', summary: '' }, true)).toBe('Editing');
+		expect(toolVerb({ name: 'write_motion', status: 'ok', summary: 'Wrote motion.json · 1 track' })).toBe('Wrote animations');
+		expect(toolVerb({ name: 'read_motion', status: 'ok', summary: '' }, true)).toBe('Reading animations');
 		expect(toolVerb({ name: 'edit_file', status: 'error', summary: 'Couldn’t edit a' })).toBe('Couldn’t edit a');
 		expect(formatTokens(950)).toBe('950');
 		expect(formatTokens(28_600)).toBe('28.6k');

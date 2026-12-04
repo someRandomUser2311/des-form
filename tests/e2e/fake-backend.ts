@@ -425,7 +425,7 @@ export async function installFakeBackend(
 				// The real backend records the revision after a pause and announces it.
 				clearTimeout(historyTimers[pid]);
 				historyTimers[pid] = setTimeout(() => emit('project-history-changed', { projectId: pid, history: historyOf(pid) }), 300);
-				return { path: a.path, hash: hash(a.text as string) };
+				return { path: a.path, hash: hash(a.text as string), also: [], notice: null };
 			},
 			project_history: (a) => historyOf(proj(a.id).id as string),
 			chat_transcript: (a) => {

@@ -205,6 +205,10 @@ export function toolVerb(t: Pick<ToolCallRow, 'name' | 'status' | 'summary'>, ru
 			return running ? 'Listing files' : 'Listed files';
 		case 'read_design_system':
 			return running ? 'Reading design system' : 'Read design system';
+		case 'read_motion':
+			return running ? 'Reading animations' : 'Read animations';
+		case 'write_motion':
+			return running ? 'Writing animations' : t.summary.includes('no change') ? 'Animations unchanged' : 'Wrote animations';
 		default:
 			return t.name;
 	}
