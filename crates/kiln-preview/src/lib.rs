@@ -15,7 +15,10 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 pub use csp::content_security_policy;
-pub use edit::{ElementInfo, FileMap, TextEditOutcome, edit_text, element_map, element_source};
+pub use edit::{
+    ElementHtml, ElementInfo, FileMap, TextEditOutcome, edit_text, element_html, element_map,
+    element_source,
+};
 pub use inject::{element_attr_value, inject_html, parse_element_attr};
 pub use mime::content_type;
 pub use paths::{PreviewRoute, parse_route, resolve_file};

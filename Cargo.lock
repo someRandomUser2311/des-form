@@ -2352,6 +2352,7 @@ dependencies = [
  "tauri-plugin-dialog",
  "tauri-plugin-opener",
  "tauri-specta",
+ "tempfile",
  "tokio-util",
  "tracing",
  "tracing-subscriber",

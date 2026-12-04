@@ -15,6 +15,7 @@
 		MessageSquarePlus,
 		Monitor,
 		MousePointer2,
+		PanelRight,
 		Pencil,
 		Redo2,
 		RotateCw,
@@ -45,7 +46,9 @@
 	import RenameModal from '#lib/projects/RenameModal.svelte';
 	import { projects } from '#lib/projects/store.svelte.ts';
 	import Canvas from '#lib/studio/canvas/Canvas.svelte';
-	import type { SelectedElement } from '#lib/studio/canvas/label.ts';
+	import InspectorPanel from '#lib/studio/inspect/InspectorPanel.svelte';
+	import { Inspection } from '#lib/studio/inspect/inspection.svelte.ts';
+	import { elementAtLine } from '#lib/studio/inspect/tree.ts';
 	import ChatPanel from '#lib/studio/chat/ChatPanel.svelte';
 	import CodeView from '#lib/studio/code/CodeView.svelte';
 	import {
@@ -80,7 +83,10 @@
 	let codePath = $state('index.html');
 	let canvasWidth = $state(0);
 	let canvas: Canvas | undefined = $state();
-	let selection = $state<SelectedElement[]>([]);
+	let chat: ChatPanel | undefined = $state();
+	/** What's selected in the preview, shared by the canvas, Inspector, code view and composer. */
+	const insp = new Inspection();
+	const selection = $derived(insp.attachments());
 	let codeView: CodeView | undefined = $state();
 	let busy = $state(false);
 	let renaming = $state<ProjectInfo | null>(null);
@@ -100,6 +106,45 @@
 	const ds = $derived(opened?.designSystem ?? null);
 	const showCanvas = $derived(layout.view !== 'code');
 	const showCode = $derived(layout.view !== 'preview');
+	const showInspector = $derived(showCanvas && layout.inspector);
+
+	/** The first selected element's lines, marked in the code view. */
+	const codeHighlight = $derived.by(() => {
+		const first = insp.selected.map((s) => insp.get(s)).find((p) => p?.kind === 'source');
+		if (first?.kind !== 'source') return null;
+		return { path: insp.file, from: first.el.line, to: first.el.endLine };
+	});
+
+	/** Clicking a line in the page's HTML selects the element written there. */
+	function onLineClick(path: string, line: number) {
+		if (!showCanvas || path !== insp.file) return;
+		const el = elementAtLine(insp.tree, line);
+		if (el) insp.select([el.id], { reveal: true });
+	}
+
+	function openCode(file: string) {
+		codePath = file;
+		if (layout.view === 'preview') setLayout({ view: 'split' });
+	}
+
+	/** Selection keys, from the app or forwarded by the preview. */
+	function selectionKey(key: string, shift: boolean): boolean {
+		if (!showCanvas || mode !== 'select') return false;
+		if (key === 'Escape' && insp.selected.length) insp.clear();
+		else if (key === 'Enter' && insp.selected.length) insp.move(shift ? 'parent' : 'child');
+		else if (key === 'Tab' && insp.selected.length) insp.move(shift ? 'prev' : 'next');
+		else return false;
+		return true;
+	}
+
+	function previewKey(k: { key: string; shift: boolean; meta: boolean }) {
+		if (k.meta && k.key.toLowerCase() === 'z') {
+			if (k.shift) void redo();
+			else void undo();
+			return;
+		}
+		selectionKey(k.key, k.shift);
+	}
 
 	function saveLayout() {
 		try {
@@ -257,7 +302,18 @@
 			}
 			return;
 		}
+		// Selection keys act on the preview unless a control has focus.
+		const onControl = (e.target as HTMLElement | null)?.closest?.('button, a, [role="tab"], [role="treeitem"]');
+		if (!onControl && (e.key === 'Enter' || e.key === 'Tab' || e.key === 'Escape') && selectionKey(e.key, e.shiftKey)) {
+			e.preventDefault();
+			return;
+		}
+		if (e.key === 'Escape' && insp.selected.length && showCanvas) {
+			insp.clear();
+			return;
+		}
 		if (e.key === 'v' || e.key === 'V') mode = 'select';
+		else if ((e.key === 'i' || e.key === 'I') && showCanvas) setLayout({ inspector: !layout.inspector });
 		else if (e.key === 'h' || e.key === 'H') mode = 'interact';
 	}
 
@@ -338,6 +394,17 @@
 			<button class="btn ghost icon sm" data-tip={history?.canUndo ? `Undo ${history.undoLabel ?? ''}  ⌘Z` : 'Nothing to undo'} aria-label="Undo" disabled={!history?.canUndo || busy} onclick={undo}><Undo2 /></button>
 			<button class="btn ghost icon sm" data-tip={history?.canRedo ? `Redo ${history.redoLabel ?? ''}  ⇧⌘Z` : 'Nothing to redo'} aria-label="Redo" disabled={!history?.canRedo || busy} onclick={redo}><Redo2 /></button>
 		</div>
+		{#if showCanvas}
+			<button
+				class="btn ghost icon sm"
+				class:active={layout.inspector}
+				aria-label="Inspector"
+				aria-pressed={layout.inspector}
+				data-tip="{layout.inspector ? 'Hide' : 'Show'} the Inspector and Layers  I"
+				data-tour="studio.inspector-toggle"
+				onclick={() => setLayout({ inspector: !layout.inspector })}><PanelRight /></button
+			>
+		{/if}
 		<button class="btn ghost sm" disabled data-tip="Revision history view comes later · {history?.revisions ?? 0} revisions"><span class="icon-sm"><History /></span>History</button>
 		<button class="btn sm" onclick={openExport} disabled={!info} data-tour="studio.export" data-tip="Save as one HTML file or a ZIP"><span class="icon-sm"><Download /></span>Export</button>
 		<button class="btn ghost icon sm" data-tour="studio.help" data-tip="Take the Studio tour" aria-label="Studio tour" onclick={() => help.start('studio')}><CircleHelp /></button>
@@ -356,8 +423,9 @@
 		<div class="center subtle"><span class="spin"><LoaderCircle /></span>Opening…</div>
 	{:else}
 		{@const p = opened.info.project}
-		<div class="body" class:split={layout.view === 'split'} class:code-only={layout.view === 'code'}>
+		<div class="body" class:split={layout.view === 'split'} class:code-only={layout.view === 'code'} class:with-insp={showInspector}>
 			<ChatPanel
+				bind:this={chat}
 				projectId={p.id}
 				brief={p.brief}
 				folder={opened.info.folder}
@@ -372,7 +440,7 @@
 				}}
 				onOpenFile={openFile}
 				selection={showCanvas ? selection : []}
-				onDeselect={(id) => canvas?.deselect(id)}
+				onDeselect={(id) => insp.select(insp.selected.filter((s) => s !== id))}
 			/>
 
 			{#if showCanvas}
@@ -398,7 +466,8 @@
 							onScale={(s) => (scale = s)}
 							onFile={(f) => (shownFile = f)}
 							onEdited={(f) => codeView?.diskChanged([f], false)}
-							onSelection={(els) => (selection = els)}
+							inspection={insp}
+							onKey={previewKey}
 							onEvent={(line, level) => {
 								if (level === 'error') toasts.show(line, 'error');
 								api.log(line);
@@ -426,6 +495,17 @@
 				</section>
 			{/if}
 
+			{#if showInspector}
+				<InspectorPanel
+					{insp}
+					{api}
+					projectId={p.id}
+					onOpenCode={openCode}
+					onAsk={() => chat?.focusComposer()}
+					onClose={() => setLayout({ inspector: false })}
+				/>
+			{/if}
+
 			{#if showCode}
 				<section class="code-col">
 					<CodeView
@@ -436,9 +516,12 @@
 						onPath={(path) => (codePath = path)}
 						{onSaved}
 						onError={(m) => toasts.show(m, 'error')}
+						highlight={showCanvas ? codeHighlight : null}
+						{onLineClick}
 					/>
 				</section>
 			{/if}
+
 		</div>
 	{/if}
 </div>
@@ -538,6 +621,12 @@
 	}
 	.body.split {
 		grid-template-columns: 340px minmax(0, 1fr) minmax(0, 1fr);
+	}
+	.body.with-insp {
+		grid-template-columns: 340px minmax(0, 1fr) 280px;
+	}
+	.body.split.with-insp {
+		grid-template-columns: 340px minmax(0, 1fr) 280px minmax(0, 1fr);
 	}
 	.canvas-col {
 		position: relative;

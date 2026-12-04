@@ -26,9 +26,10 @@ describe('studio viewport', () => {
 	});
 
 	it('validates stored layouts', () => {
-		expect(parseLayout(null)).toEqual({ view: 'preview', viewport: 1280, zoom: 'fit' });
-		expect(parseLayout('{"view":"split","viewport":768,"zoom":0.5}')).toEqual({ view: 'split', viewport: 768, zoom: 0.5 });
-		expect(parseLayout('{"view":"x","viewport":-4,"zoom":9}')).toEqual({ view: 'preview', viewport: 1280, zoom: 'fit' });
+		expect(parseLayout(null)).toEqual({ view: 'preview', viewport: 1280, zoom: 'fit', inspector: true });
+		expect(parseLayout('{"view":"split","viewport":768,"zoom":0.5}')).toEqual({ view: 'split', viewport: 768, zoom: 0.5, inspector: true });
+		expect(parseLayout('{"inspector":false}').inspector).toBe(false);
+		expect(parseLayout('{"view":"x","viewport":-4,"zoom":9}')).toEqual({ view: 'preview', viewport: 1280, zoom: 'fit', inspector: true });
 	});
 
 	it('hot-swaps only pure CSS change sets', () => {

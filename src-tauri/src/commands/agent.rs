@@ -104,6 +104,22 @@ pub struct SelectionRef {
     pub element_id: String,
     /// What the composer chip shows, e.g. `h1.title · index.html:14`.
     pub label: String,
+    /// Set for an element the page's own script created: it has no source
+    /// line, so the agent gets a selector and a snapshot instead (SM-2).
+    #[serde(default)]
+    pub runtime: Option<RuntimeNode>,
+}
+
+/// An element created at runtime, as the preview saw it.
+#[derive(Debug, Clone, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct RuntimeNode {
+    /// A CSS selector that finds it in the live page.
+    pub selector: String,
+    /// Its outer HTML in the live page (cut by the preview).
+    pub html: String,
+    /// The nearest ancestor that does have source (`e12`), if any.
+    pub anchor_id: Option<String>,
 }
 
 /// An image pasted or dropped into the composer.
@@ -194,6 +210,10 @@ pub(crate) fn with_selection(prompt: &str, root: &Path, selection: &[SelectionRe
         }
     );
     for sel in selection {
+        if let Some(rt) = &sel.runtime {
+            s.push_str(&runtime_section(root, sel, rt));
+            continue;
+        }
         match kiln_preview::element_source(root, &sel.file, &sel.element_id, MAX_ELEMENT_SOURCE) {
             Ok((line, html)) => {
                 s.push_str(&format!(
@@ -209,6 +229,32 @@ pub(crate) fn with_selection(prompt: &str, root: &Path, selection: &[SelectionRe
         }
     }
     s
+}
+
+/// Longest runtime snapshot passed on (the preview already cuts it).
+const MAX_RUNTIME_HTML: usize = 4_000;
+
+fn runtime_section(root: &Path, sel: &SelectionRef, rt: &RuntimeNode) -> String {
+    let name = sel.label.split(" · ").next().unwrap_or(&sel.label);
+    let mut html: String = rt.html.chars().take(MAX_RUNTIME_HTML).collect();
+    if html.len() < rt.html.len() {
+        html.push_str("\n…");
+    }
+    let anchor = rt
+        .anchor_id
+        .as_deref()
+        .and_then(|a| kiln_preview::element_source(root, &sel.file, a, 600).ok())
+        .map(|(line, src)| {
+            let first = src.lines().next().unwrap_or_default().to_string();
+            format!(" It sits inside `{first}` ({}, line {line}).", sel.file)
+        })
+        .unwrap_or_default();
+    format!(
+        "\n`{name}` on {} was created at runtime by the page's own JavaScript, so it has no line in the HTML.{anchor} \
+CSS selector in the live page: `{}`. Its current HTML:\n```html\n{html}\n```\n\
+To change it, change the script or template that creates it (or style it from the stylesheet).\n",
+        sel.file, rt.selector
+    )
 }
 
 const VISION_SYSTEM: &str = "You describe images for a web designer who can't see them. \
@@ -1297,6 +1343,43 @@ pub fn continue_prompt() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn selection_with_source_and_runtime_nodes() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("index.html"),
+            "<!doctype html><html><body>\n<ul class=\"list\">\n</ul>\n<h1>Hi</h1>\n</body></html>",
+        )
+        .unwrap();
+        let map = kiln_preview::element_map(dir.path(), "index.html").unwrap();
+        let id = |t: &str| map.elements.iter().find(|e| e.tag == t).unwrap().id.clone();
+        let sel = vec![
+            SelectionRef {
+                file: "index.html".into(),
+                element_id: id("h1"),
+                label: "h1 · index.html:4".into(),
+                runtime: None,
+            },
+            SelectionRef {
+                file: "index.html".into(),
+                element_id: "r1".into(),
+                label: "li.item · runtime".into(),
+                runtime: Some(RuntimeNode {
+                    selector: "ul.list > li:nth-child(2)".into(),
+                    html: "<li class=\"item\">Two</li>".into(),
+                    anchor_id: Some(id("ul")),
+                }),
+            },
+        ];
+        let out = with_selection("Make them bigger", dir.path(), &sel);
+        assert!(out.contains("these 2 elements"));
+        assert!(out.contains("`h1` in index.html, line 4:\n```html\n<h1>Hi</h1>"));
+        assert!(out.contains("`li.item` on index.html was created at runtime"));
+        assert!(out.contains("It sits inside `<ul class=\"list\">` (index.html, line 2)."));
+        assert!(out.contains("`ul.list > li:nth-child(2)`"));
+        assert!(out.contains("<li class=\"item\">Two</li>"));
+    }
 
     #[test]
     fn phrases_and_labels() {

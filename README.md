@@ -94,6 +94,18 @@ The chat header shows how much of the acting model's context window the next req
 
 The agent self-test also covers the M6 exit criteria. It auto-compacts at a lowered threshold, undoes the compaction, compacts by hand, checks that the meter changes with the model, and checks that the chat's usage totals match the usage log.
 
+### Inspect and select (M7)
+
+In Select mode (V), click an element in the preview to select it. ⇧-click adds or removes elements. Selected elements go to the composer as chips, and the agent gets their ids for `edit_element`. The **Inspector** on the right (toggle with **I** or the panel button in the top bar) shows the selection:
+
+- **Inspect:** the element's path (click a step to select it), `file:line–line` (click to open the code view at it), its text, its HTML as written in the file, and the computed styles that matter (layout, typography, fill and border, with colour swatches). **Ask the agent** puts the cursor in the composer.
+- **Layers:** the page's element tree with source lines. Hover a row to outline the element, click to select it (⇧-click to add), and the tree opens to the selection.
+- **Keys** (from the app or with focus in the preview): ↵ first child, ⇧↵ parent, ⇥ / ⇧⇥ next / previous sibling, Esc clears.
+- **Code ↔ element:** the selected element's lines are marked in the code view, and clicking a line of the shown page selects the innermost element written there.
+- **Runtime elements:** an element the page's own script created has no source line. It is marked "runtime" (dashed outline, amber chip), and the agent gets its CSS selector, a snapshot of its HTML and the nearest element with source, with a hint to change the script that creates it.
+
+`tests/e2e/inspect.spec.ts` drives all of this on the spike site through preview-devserver, with a script-created toast as the runtime element.
+
 ### Tooltips and tours
 
 Every button and control has a short tooltip on hover or keyboard focus. Add one to a new control with `data-tip="What it does"`; text after two spaces is shown as a shortcut (`data-tip="Undo  ⌘Z"`), and `data-tip-side` picks a side. One layer (`src/lib/ui/Tooltip.svelte`) draws them all and flips them to stay on screen.
@@ -123,7 +135,7 @@ cargo run -p preview-devserver -- tests/fixtures/spike-site   # then open http:/
 npm run e2e                                                    # Playwright, WebKit + Chromium
 ```
 
-First run of the e2e suite needs `npx playwright install webkit chromium`. The provider, onboarding, chat, projects, roles, context and help suites run against a fake in-page Tauri backend (`tests/e2e/fake-backend.ts`); set `KILN_SHOTS=<dir>` to save WebKit screenshots.
+First run of the e2e suite needs `npx playwright install webkit chromium`. The provider, onboarding, chat, projects, roles, context, help and inspect suites run against a fake in-page Tauri backend (`tests/e2e/fake-backend.ts`). The inspect suite registers a real folder with preview-devserver and the fake forwards element-map requests to it; set `KILN_SHOTS=<dir>` to save WebKit screenshots.
 
 ## Layout
 

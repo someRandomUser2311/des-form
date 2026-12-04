@@ -70,6 +70,7 @@ async fn main() {
         .route("/api/open", post(api_open).options(preflight))
         .route("/api/projects", get(api_projects).options(preflight))
         .route("/api/elements", get(api_elements).options(preflight))
+        .route("/api/element", get(api_element).options(preflight))
         .route("/api/edit-text", post(api_edit_text).options(preflight))
         .route("/api/asset-mode", post(api_asset_mode).options(preflight))
         .fallback(get(serve))
@@ -226,6 +227,29 @@ async fn api_elements(
     let res = match root(&state, &q.project_id) {
         Some(root) => match kiln_preview::element_map(&root, &q.file) {
             Ok(map) => Json(map).into_response(),
+            Err(e) => api_error(StatusCode::from_u16(e.status()).unwrap(), e),
+        },
+        None => api_error(StatusCode::NOT_FOUND, "project not found"),
+    };
+    cors(&headers, res)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ElementReq {
+    project_id: String,
+    file: String,
+    element_id: String,
+}
+
+async fn api_element(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Query(q): Query<ElementReq>,
+) -> Response {
+    let res = match root(&state, &q.project_id) {
+        Some(root) => match kiln_preview::element_html(&root, &q.file, &q.element_id, 24_000) {
+            Ok(e) => Json(e).into_response(),
             Err(e) => api_error(StatusCode::from_u16(e.status()).unwrap(), e),
         },
         None => api_error(StatusCode::NOT_FOUND, "project not found"),

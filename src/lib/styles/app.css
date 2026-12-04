@@ -365,6 +365,8 @@ input, textarea, [contenteditable], .code, .selectable { user-select: text; -web
 .ctx-chip.img { background: var(--surface-2); color: var(--text-2); font-family: var(--font); }
 .ctx-chip button { border: 0; background: none; color: inherit; padding: 0; cursor: pointer; display: inline-flex; opacity: .7; }
 .ctx-chip button:hover { opacity: 1; }
+.ctx-chip.rt { background: var(--warning-soft); color: var(--warning); }
+.ctx-chip .rt-tag { font-family: var(--font); font-size: 10px; opacity: .8; }
 
 /* ---------- context meter, compaction, chat usage (from design/studio.html) ---------- */
 .ctx-meter { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 8px; border-radius: 7px; border: 1px solid var(--border); background: var(--surface); color: var(--text-2); font: 600 11.5px var(--font-mono); cursor: pointer; flex: none; }

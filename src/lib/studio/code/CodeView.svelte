@@ -5,8 +5,8 @@
 -->
 <script lang="ts">
 	import { indentWithTab } from '@codemirror/commands';
-	import { Annotation, Compartment, EditorState, type Transaction } from '@codemirror/state';
-	import { EditorView, keymap } from '@codemirror/view';
+	import { Annotation, Compartment, EditorState, RangeSetBuilder, StateEffect, StateField, type Transaction } from '@codemirror/state';
+	import { Decoration, EditorView, keymap, type DecorationSet } from '@codemirror/view';
 	import { FileCode, FileJson, FileText, Palette, RefreshCw, TriangleAlert } from '@lucide/svelte';
 	import { basicSetup } from 'codemirror';
 	import { onDestroy } from 'svelte';
@@ -23,9 +23,43 @@
 		/** A save reached the disk. `startedAt` is performance.now() when it began. */
 		onSaved?: (path: string, kind: FileKind, startedAt: number) => void;
 		onError?: (message: string) => void;
+		/** Lines of the element selected in the preview, shown highlighted. */
+		highlight?: { path: string; from: number; to: number } | null;
+		/** A click on a line of the open file (selects its element in the preview). */
+		onLineClick?: (path: string, line: number) => void;
 	}
 
-	let { projectId, files, path, onPath, onSaved, onError }: Props = $props();
+	let { projectId, files, path, onPath, onSaved, onError, highlight = null, onLineClick }: Props = $props();
+
+	/** Highlighted line range (1-based, inclusive), or null. */
+	const setLines = StateEffect.define<{ from: number; to: number } | null>();
+	const selLine = Decoration.line({ class: 'cm-kiln-sel' });
+	const linesField = StateField.define<DecorationSet>({
+		create: () => Decoration.none,
+		update(deco, tr) {
+			let next = deco.map(tr.changes);
+			for (const e of tr.effects) {
+				if (!e.is(setLines)) continue;
+				if (!e.value) {
+					next = Decoration.none;
+					continue;
+				}
+				const b = new RangeSetBuilder<Decoration>();
+				const doc = tr.state.doc;
+				const from = Math.max(1, Math.min(e.value.from, doc.lines));
+				const to = Math.max(from, Math.min(e.value.to, doc.lines, from + 2000));
+				for (let n = from; n <= to; n++) b.add(doc.line(n).from, doc.line(n).from, selLine);
+				next = b.finish();
+			}
+			return next;
+		},
+		provide: (f) => EditorView.decorations.from(f)
+	});
+	// The click handler lives in each buffer's extensions; it calls the current prop.
+	let lineClick: typeof onLineClick;
+	$effect(() => {
+		lineClick = onLineClick;
+	});
 
 	const SAVE_DELAY = 150;
 	/** Marks changes that came from disk, so they aren't saved back. */
@@ -73,6 +107,15 @@
 				}
 			]),
 			language.of(languageFor(kind)),
+			linesField,
+			EditorView.domEventHandlers({
+				click: (e, v) => {
+					const pos = v.posAtCoords({ x: e.clientX, y: e.clientY });
+					if (pos === null || !shown || !v.state.selection.main.empty) return false;
+					lineClick?.(shown, v.state.doc.lineAt(pos).number);
+					return false;
+				}
+			}),
 			kilnTheme,
 			kilnHighlight,
 			EditorView.updateListener.of((u) => {
@@ -151,11 +194,28 @@
 		conflictFor = d.conflict ? p : null;
 		if (!view) view = new EditorView({ state: d.state, parent: host });
 		else view.setState(d.state);
+		shownLines = '';
 	}
 
 	$effect(() => {
 		const p = path;
 		if (host && p && p !== shown) void load(p);
+	});
+
+	// Show the selected element's lines in the open file, scrolled into view.
+	let shownLines = '';
+	$effect(() => {
+		const h = highlight && highlight.path === shown ? { from: highlight.from, to: highlight.to } : null;
+		const key = h ? `${shown}:${h.from}-${h.to}` : '';
+		if (!view || key === shownLines) return;
+		shownLines = key;
+		const effects: StateEffect<unknown>[] = [setLines.of(h)];
+		if (h) {
+			const doc = view.state.doc;
+			const line = doc.line(Math.max(1, Math.min(h.from, doc.lines)));
+			effects.push(EditorView.scrollIntoView(line.from, { y: 'nearest', yMargin: 48 }));
+		}
+		view.dispatch({ effects });
 	});
 
 	// Keep `path` valid when files come and go (undo can remove a file).
@@ -263,6 +323,10 @@
 </div>
 
 <style>
+	.code :global(.cm-kiln-sel) {
+		background: color-mix(in srgb, var(--accent) 12%, transparent);
+		box-shadow: inset 2px 0 0 var(--accent);
+	}
 	.code {
 		display: flex;
 		flex-direction: column;

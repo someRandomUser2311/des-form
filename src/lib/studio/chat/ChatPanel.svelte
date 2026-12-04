@@ -44,7 +44,7 @@
 	import { projectRoles, roleClass, roleName, routeMessage, type Pin, type ProjectRoles, type Routed } from '#lib/ipc/roles.ts';
 	import ProjectRolesDialog from '#lib/roles/ProjectRolesDialog.svelte';
 	import RoleMenu from '#lib/roles/RoleMenu.svelte';
-	import type { SelectedElement } from '#lib/studio/canvas/label.ts';
+	import { selectionRef, type SelectedElement } from '#lib/studio/canvas/label.ts';
 	import type { HistoryChange, HistoryState } from '#lib/ipc/projects.ts';
 	import { toasts } from '#lib/ui/toast.svelte.ts';
 	import { chatContext, compactChat, undoCompaction, type CompactionRow, type ContextInfo } from '#lib/ipc/context.ts';
@@ -83,6 +83,13 @@
 	}
 
 	let { projectId, brief, folder, onReveal, onFiles, onHistory, onUndone, onOpenFile, selection = [], onDeselect }: Props = $props();
+
+	let composerEl: HTMLTextAreaElement | undefined = $state();
+
+	/** Put the cursor in the composer (from the Inspector's "Ask the agent"). */
+	export function focusComposer() {
+		composerEl?.focus();
+	}
 
 	/** Briefs already sent this session (the Studio may be reopened before the run is saved). */
 	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- bookkeeping, never rendered
@@ -180,7 +187,7 @@
 	$effect(() => {
 		const req = {
 			text: draft,
-			selection: selection.map((s) => ({ file: s.file, elementId: s.id, label: s.label })),
+			selection: selection.map(selectionRef),
 			images: images.length,
 			pin: $state.snapshot(pin),
 			escalated: false
@@ -331,7 +338,7 @@
 					pin: $state.snapshot(pin),
 					keepPin,
 					planApply: planPick,
-					selection: selection.map((s) => ({ file: s.file, elementId: s.id, label: s.label })),
+					selection: selection.map(selectionRef),
 					images: $state.snapshot(images)
 				};
 		if (fromComposer) {
@@ -719,8 +726,8 @@
 			{#if selection.length || images.length}
 				<div class="composer-ctx">
 					{#each selection as sel (sel.id)}
-						<span class="ctx-chip" title={sel.label}>
-							<MousePointer2 size={11} /><span>{sel.label.split(' · ')[0]}</span>
+						<span class="ctx-chip" class:rt={!!sel.runtime} title={sel.runtime ? `${sel.label} — created by the page's script; the agent gets its selector and HTML` : sel.label}>
+							<MousePointer2 size={11} /><span>{sel.label.split(' · ')[0]}</span>{#if sel.runtime}<span class="rt-tag">runtime</span>{/if}
 							{#if onDeselect}<button aria-label="Remove {sel.label}" data-tip="Don't send this element" onclick={() => onDeselect(sel.id)}><X size={11} /></button>{/if}
 						</span>
 					{/each}
@@ -734,6 +741,7 @@
 			{/if}
 			<textarea
 				rows="2"
+				bind:this={composerEl}
 				bind:value={draft}
 				onpaste={onPaste}
 				onkeydown={onKeydown}

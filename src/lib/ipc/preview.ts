@@ -2,13 +2,14 @@ import { isTauri } from '@tauri-apps/api/core';
 import {
 	commands,
 	type AssetMode,
+	type ElementHtml,
 	type ElementInfo_Serialize,
 	type FileMap_Serialize,
 	type OpenedFolder_Serialize,
 	type TextEditOutcome_Serialize
 } from './bindings';
 
-export type { AssetMode };
+export type { AssetMode, ElementHtml };
 export type ElementInfo = ElementInfo_Serialize;
 export type FileMap = FileMap_Serialize;
 export type OpenedFolder = OpenedFolder_Serialize;
@@ -26,6 +27,8 @@ export interface PreviewApi {
 	initialFolder(): Promise<OpenedFolder | null>;
 	openFolder(path: string): Promise<OpenedFolder>;
 	elementMap(projectId: string, file: string): Promise<FileMap>;
+	/** One element's source as written in the file. */
+	elementHtml(projectId: string, file: string, elementId: string): Promise<ElementHtml>;
 	editText(projectId: string, file: string, elementId: string, text: string, baseHash: string): Promise<TextEditOutcome>;
 	setAssetMode(mode: AssetMode): Promise<void>;
 	log(message: string): void;
@@ -47,6 +50,8 @@ const tauriApi: PreviewApi = {
 	},
 	openFolder: (path) => commands.debugOpenFolder(path).catch((e) => Promise.reject(toError(e))),
 	elementMap: (projectId, file) => commands.previewElementMap(projectId, file).catch((e) => Promise.reject(toError(e))),
+	elementHtml: (projectId, file, elementId) =>
+		commands.previewElementHtml(projectId, file, elementId).catch((e) => Promise.reject(toError(e))),
 	editText: (projectId, file, elementId, text, baseHash) =>
 		commands.previewEditText(projectId, file, elementId, text, baseHash).catch((e) => Promise.reject(toError(e))),
 	setAssetMode: (mode) =>
@@ -78,6 +83,10 @@ const devserverApi: PreviewApi = {
 	openFolder: (path) => http('/api/open', { method: 'POST', body: JSON.stringify({ path }) }),
 	elementMap: (projectId, file) =>
 		http(`/api/elements?projectId=${encodeURIComponent(projectId)}&file=${encodeURIComponent(file)}`),
+	elementHtml: (projectId, file, elementId) =>
+		http(
+			`/api/element?projectId=${encodeURIComponent(projectId)}&file=${encodeURIComponent(file)}&elementId=${encodeURIComponent(elementId)}`
+		),
 	editText: (projectId, file, elementId, text, baseHash) =>
 		http('/api/edit-text', { method: 'POST', body: JSON.stringify({ projectId, file, elementId, text, baseHash }) }),
 	setAssetMode: (mode) => http('/api/asset-mode', { method: 'POST', body: JSON.stringify({ mode }) }),

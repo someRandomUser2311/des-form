@@ -1,4 +1,4 @@
-import type { Rect } from '#lib/bridge/protocol.ts';
+import type { Rect, RuntimeInfo } from '#lib/bridge/protocol.ts';
 import type { ElementInfo } from '#lib/ipc/preview.ts';
 
 /** `h1.title 320×48 · index.html:14` — what the hover label shows. */
@@ -26,4 +26,16 @@ export interface SelectedElement {
 	file: string;
 	/** `h1.title · index.html:14` */
 	label: string;
+	/** Set when the page's script created it (no source line). */
+	runtime?: RuntimeInfo;
+}
+
+/** What a message carries for a selected element. */
+export function selectionRef(s: SelectedElement) {
+	return {
+		file: s.file,
+		elementId: s.id,
+		label: s.label,
+		runtime: s.runtime ? { selector: s.runtime.selector, html: s.runtime.html, anchorId: s.runtime.anchorId } : null
+	};
 }

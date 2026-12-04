@@ -7,7 +7,8 @@
 		type Rect,
 		type ToBridge
 	} from '#lib/bridge/protocol.ts';
-	import type { ElementInfo, FileMap, PreviewApi } from '#lib/ipc/preview.ts';
+	import type { PreviewApi } from '#lib/ipc/preview.ts';
+	import { Inspection } from '#lib/studio/inspect/inspection.svelte.ts';
 	import { elementLabel, fileFromPath, type SelectedElement } from './label.ts';
 
 	interface Props {
@@ -32,6 +33,10 @@
 		onEdited?: (file: string) => void;
 		/** The selected elements changed. */
 		onSelection?: (els: SelectedElement[]) => void;
+		/** Shared selection; the canvas keeps its own when none is given. */
+		inspection?: Inspection;
+		/** A navigation key pressed while the preview had focus. */
+		onKey?: (key: { key: string; shift: boolean; meta: boolean }) => void;
 	}
 
 
@@ -48,8 +53,13 @@
 		onScale,
 		onFile,
 		onEdited,
-		onSelection
+		onSelection,
+		inspection,
+		onKey: onForwardedKey
 	}: Props = $props();
+
+	const own = new Inspection();
+	const insp = $derived(inspection ?? own);
 
 	let host: HTMLDivElement | undefined = $state();
 	let avail = $state({ w: 0, h: 0 });
@@ -123,9 +133,7 @@
 	let file = $derived(entry);
 	/** Page the iframe's src points at; follows `file` only when we reload. */
 	let srcFile = $derived(entry);
-	let map = $state<FileMap | null>(null);
 	let hover = $state<{ id: string; rect: Rect } | null>(null);
-	let selected = $state<string[]>([]);
 	let rects = $state<Record<string, Rect>>({});
 	/** Element the user asked to edit; only its textCommitted is accepted. */
 	let editingId: string | null = null;
@@ -133,7 +141,6 @@
 	const scrollByFile: Record<string, { x: number; y: number }> = {};
 
 	const src = $derived(`${origin}/p/${projectId}/${encodeURI(srcFile)}?r=${reloadToken}.${localReload}`);
-	const byId = $derived(new Map((map?.elements ?? []).map((e) => [e.id, e])));
 
 	function post(msg: ToBridge) {
 		port?.postMessage(msg);
@@ -144,12 +151,27 @@
 		if (mode === 'interact') hover = null;
 	});
 
+	// Keep the bridge in step with the shared selection, highlight and reveal requests.
+	$effect(() => {
+		const ids = $state.snapshot(insp.selected);
+		post({ type: 'select', ids });
+		if (ids.length === 1) post({ type: 'inspect', id: ids[0] });
+		else insp.details = null;
+	});
+	$effect(() => post({ type: 'highlight', id: insp.highlight }));
+	$effect(() => {
+		if (insp.revealSeq && insp.selected[0]) post({ type: 'reveal', id: insp.selected[0] });
+	});
+
+	/** Ask again for the selected element's computed styles (after a style change). */
+	export function refreshInspect() {
+		if (insp.selected.length === 1) post({ type: 'inspect', id: insp.selected[0] });
+	}
+
 	function connect() {
 		port?.close();
 		port = null;
-		map = null;
 		hover = null;
-		selected = [];
 		rects = {};
 		editingId = null;
 		const win = iframe?.contentWindow;
@@ -167,12 +189,17 @@
 
 	async function loadMap(f: string) {
 		try {
-			map = await api.elementMap(projectId, f);
-			onEvent?.(`Bridge connected · ${f} · ${map.elements.length} elements`);
+			const m = await api.elementMap(projectId, f);
+			insp.setMap(f, m);
+			onEvent?.(`Bridge connected · ${f} · ${m.elements.length} elements`);
 		} catch (e) {
-			map = null;
+			insp.setMap(f, null);
 			onEvent?.(`No element map for ${f}: ${(e as Error).message}`, 'warn');
 		}
+		// Re-select what's still there after a reload.
+		const ids = $state.snapshot(insp.selected);
+		post({ type: 'select', ids });
+		if (ids.length === 1) post({ type: 'inspect', id: ids[0] });
 	}
 
 	async function handle(msg: FromBridge) {
@@ -189,35 +216,41 @@
 				break;
 			}
 			case 'hover':
-				hover = msg.id && msg.rect && byId.has(msg.id) ? { id: msg.id, rect: msg.rect } : null;
+				if (msg.id && msg.runtime) insp.addRuntime(msg.id, msg.runtime);
+				hover = msg.id && msg.rect && insp.get(msg.id) ? { id: msg.id, rect: msg.rect } : null;
 				break;
 			case 'click':
-				if (!msg.id || !byId.has(msg.id)) {
-					selected = [];
-				} else if (msg.shift) {
-					selected = selected.includes(msg.id) ? selected.filter((s) => s !== msg.id) : [...selected, msg.id];
-				} else {
-					selected = [msg.id];
-				}
+				if (msg.id && msg.runtime) insp.addRuntime(msg.id, msg.runtime);
 				if (msg.id && msg.rect) rects = { ...rects, [msg.id]: msg.rect };
-				post({ type: 'select', ids: $state.snapshot(selected) });
+				if (!msg.id || !insp.get(msg.id)) insp.clear();
+				else if (msg.shift) insp.toggle(msg.id);
+				else insp.select([msg.id]);
 				break;
 			case 'dblclick': {
-				const el = byId.get(msg.id);
-				if (!el) return;
-				if (!el.textEditable) {
-					onEvent?.(`<${el.tag}> contains markup or comments, so its text can't be edited inline`, 'warn');
+				const p = insp.get(msg.id);
+				if (p?.kind !== 'source') return;
+				if (!p.el.textEditable) {
+					onEvent?.(`<${p.el.tag}> contains markup or comments, so its text can't be edited inline`, 'warn');
 					return;
 				}
 				editingId = msg.id;
-				selected = [msg.id];
-				post({ type: 'select', ids: [msg.id] });
+				insp.select([msg.id]);
 				post({ type: 'beginEdit', id: msg.id });
 				break;
 			}
+			case 'inspected':
+				if (insp.selected.length === 1 && insp.selected[0] === msg.id) {
+					insp.details = { id: msg.id, rect: msg.rect, styles: msg.styles, text: msg.text, childCount: msg.childCount };
+				}
+				break;
+			case 'key':
+				if (onForwardedKey) onForwardedKey({ key: msg.key, shift: msg.shift, meta: msg.meta });
+				else if (msg.key === 'Escape') insp.clear();
+				break;
 			case 'rects':
 				rects = msg.rects;
 				if (hover && msg.rects[hover.id]) hover = { id: hover.id, rect: msg.rects[hover.id] };
+				else if (insp.highlight && msg.rects[insp.highlight]) hover = { id: insp.highlight, rect: msg.rects[insp.highlight] };
 				break;
 			case 'scroll':
 				scrollByFile[file] = { x: msg.x, y: msg.y };
@@ -235,12 +268,14 @@
 				const waiters = styleWaiters;
 				styleWaiters = [];
 				for (const w of waiters) w(msg.matched, msg.ms);
+				refreshInspect();
 				break;
 			}
 		}
 	}
 
 	async function commitText(id: string, text: string) {
+		const map = insp.map;
 		if (id !== editingId || !map) {
 			onEvent?.(`Ignored an edit the user didn't start (${id})`, 'warn');
 			return;
@@ -254,7 +289,7 @@
 					? `Saved text of ${id} · replaced bytes ${out.replaced?.[0]}–${out.replaced?.[1]} of ${file}`
 					: `No change to ${id}`
 			);
-			map = { ...map, hash: out.hash };
+			insp.map = { ...map, hash: out.hash };
 			if (out.changed) onEdited?.(file);
 		} catch (e) {
 			onEvent?.(`Edit failed: ${(e as Error).message}. Reloading the page.`, 'error');
@@ -265,30 +300,30 @@
 		}
 	}
 
+	// Standalone (the debug page): Escape clears. The Studio handles its own keys.
 	function onKey(e: KeyboardEvent) {
-		if (e.key === 'Escape' && selected.length) {
-			selected = [];
-			post({ type: 'select', ids: [] });
-		}
+		if (!inspection && e.key === 'Escape' && insp.selected.length) insp.clear();
 	}
 
 	/** Take one element out of the selection (from the composer's chip). */
 	export function deselect(id: string) {
-		selected = selected.filter((s) => s !== id);
-		post({ type: 'select', ids: $state.snapshot(selected) });
+		insp.select(insp.selected.filter((s) => s !== id));
 	}
 
 	$effect(() => {
-		const els = selected
-			.map((id) => byId.get(id))
-			.filter((e): e is ElementInfo => !!e)
-			.map((e) => ({ id: e.id, file, label: elementLabel(e, null, file) }));
-		onSelection?.(els);
+		onSelection?.(insp.attachments());
 	});
 
-	const hoverEl = $derived(hover ? byId.get(hover.id) : undefined);
+	/** `h1.title 320×48 · index.html:14`, or `div.toast 200×40 · runtime`. */
+	function tagLabel(id: string, rect: Rect): string {
+		const p = insp.get(id);
+		if (!p) return id;
+		if (p.kind === 'source') return elementLabel(p.el, rect, file);
+		return `${insp.name(id)} ${Math.round(rect.w)}×${Math.round(rect.h)} · runtime`;
+	}
+
 	const selectedEls = $derived(
-		selected.map((id) => ({ id, el: byId.get(id), rect: rects[id] })).filter((s): s is { id: string; el: ElementInfo; rect: Rect } => !!s.el && !!s.rect)
+		insp.selected.filter((id) => insp.get(id) && rects[id]).map((id) => ({ id, rect: rects[id], runtime: id.startsWith('r') }))
 	);
 </script>
 
@@ -300,13 +335,13 @@
 		<iframe bind:this={iframe} title="Design preview" sandbox="allow-scripts" {src} onload={connect}></iframe>
 		<div class="overlay" aria-hidden="true">
 			{#each selectedEls as s (s.id)}
-				<div class="box sel" style:left="{s.rect.x}px" style:top="{s.rect.y}px" style:width="{s.rect.w}px" style:height="{s.rect.h}px">
-					<span class="tag sel-tag">{elementLabel(s.el, s.rect, file)}</span>
+				<div class="box sel" class:rt={s.runtime} data-sel={s.id} style:left="{s.rect.x}px" style:top="{s.rect.y}px" style:width="{s.rect.w}px" style:height="{s.rect.h}px">
+					<span class="tag sel-tag" class:below={s.rect.y < 24}>{tagLabel(s.id, s.rect)}</span>
 				</div>
 			{/each}
-			{#if hover && hoverEl && !selected.includes(hover.id)}
-				<div class="box hov" style:left="{hover.rect.x}px" style:top="{hover.rect.y}px" style:width="{hover.rect.w}px" style:height="{hover.rect.h}px">
-					<span class="tag" class:below={hover.rect.y < 24}>{elementLabel(hoverEl, hover.rect, file)}</span>
+			{#if hover && insp.get(hover.id) && !insp.selected.includes(hover.id)}
+				<div class="box hov" class:rt={hover.id.startsWith('r')} style:left="{hover.rect.x}px" style:top="{hover.rect.y}px" style:width="{hover.rect.w}px" style:height="{hover.rect.h}px">
+					<span class="tag" class:below={hover.rect.y < 24}>{tagLabel(hover.id, hover.rect)}</span>
 				</div>
 			{/if}
 		</div>
@@ -379,6 +414,9 @@
 	.tag.below {
 		bottom: auto;
 		top: calc(100% + 4px);
+	}
+	.box.rt {
+		outline-style: dashed;
 	}
 	.sel-tag {
 		background: var(--text);

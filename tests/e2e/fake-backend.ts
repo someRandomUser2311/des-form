@@ -6,18 +6,31 @@ import type { Page } from '@playwright/test';
  * like the real IPC does. The real commands are covered by Rust tests and the
  * native self-test (`/dev/selftest`).
  */
-export async function installFakeBackend(page: Page, opts: { onboarded?: boolean; seedProjects?: boolean; agentModel?: boolean; tours?: boolean } = {}) {
+/** A real folder registered with preview-devserver, shown as a project (its files copied in). */
+export interface LinkedProject {
+	id: string;
+	name: string;
+	files: Record<string, string>;
+}
+
+export async function installFakeBackend(
+	page: Page,
+	opts: { onboarded?: boolean; seedProjects?: boolean; agentModel?: boolean; tours?: boolean; linked?: LinkedProject } = {}
+) {
 	// Guided tours would cover the screens other suites drive: mark them seen
 	// once per test unless the test is about them.
 	if (!opts.tours) {
 		await page.addInitScript(() => {
+			// Not inside the (sandboxed) preview frame.
+			if (window.top !== window) return;
 			if (!sessionStorage.getItem('fake.tours')) {
 				sessionStorage.setItem('fake.tours', '1');
 				localStorage.setItem('kiln.tours.v1', JSON.stringify({ seen: ['app', 'studio'] }));
 			}
 		});
 	}
-	await page.addInitScript(({ onboarded, seedProjects, agentModel }: { onboarded: boolean; seedProjects: boolean; agentModel: boolean }) => {
+	await page.addInitScript(({ onboarded, seedProjects, agentModel, linked }: { onboarded: boolean; seedProjects: boolean; agentModel: boolean; linked: LinkedProject | null }) => {
+		if (window.top !== window) return;
 		type Row = Record<string, unknown>;
 		const callbacks = new Map<number, (m: unknown) => void>();
 		let nextCb = 1;
@@ -120,6 +133,14 @@ export async function installFakeBackend(page: Page, opts: { onboarded?: boolean
 			newProject({ name: 'Fieldnote landing', kind: 'landing', designSystemId: 'editorial' }, now() - 2 * day);
 			newProject({ name: 'Ops dashboard', kind: 'dashboard', designSystemId: 'mono' }, now() - day);
 			newProject({ name: 'Board deck', kind: 'deck', designSystemId: 'paper' }, now() - 3 * day);
+		}
+		if (linked && !state.projects.some((p) => p.id === linked.id)) {
+			const at = now();
+			state.projects.unshift({
+				id: linked.id, name: linked.name, kind: 'landing', designSystemId: state.defaultDs, modelId: null, root: '/linked', entry: 'index.html',
+				brief: null, headRevisionId: null, createdAt: at, updatedAt: at, openedAt: null, trashedAt: null
+			});
+			state.repos[linked.id] = { revs: [{ label: 'Opened', files: { ...linked.files }, at }], head: 0, files: { ...linked.files } };
 		}
 		const restore = (pid: string, to: number) => {
 			const r = state.repos[pid];
@@ -510,7 +531,16 @@ export async function installFakeBackend(page: Page, opts: { onboarded?: boolean
 			}
 		};
 
+		/** The preview's element map and sources come from preview-devserver, which runs the real Rust code. */
+		const devserver = async (path: string, q: Record<string, unknown>) => {
+			const r = await fetch(`http://127.0.0.1:4310${path}?${new URLSearchParams(q as Record<string, string>)}`);
+			const body = await r.json();
+			if (!r.ok) throw { kind: body.kind ?? 'preview', message: body.message ?? r.statusText };
+			return body;
+		};
 		const asyncHandlers: Record<string, (a: Row) => Promise<unknown>> = {
+			preview_element_map: (a) => devserver('/api/elements', { projectId: a.projectId, file: a.file }),
+			preview_element_html: (a) => devserver('/api/element', { projectId: a.projectId, file: a.file, elementId: a.elementId }),
 			async compact_chat(a) {
 				await sleep(250);
 				return compactNow(proj(a.projectId).id as string, false);
@@ -687,5 +717,5 @@ export async function installFakeBackend(page: Page, opts: { onboarded?: boolean
 				throw { kind: 'internal', message: `fake backend: no command ${cmd}` };
 			}
 		};
-	}, { onboarded: opts.onboarded ?? false, seedProjects: opts.seedProjects ?? false, agentModel: opts.agentModel ?? false });
+	}, { onboarded: opts.onboarded ?? false, seedProjects: opts.seedProjects ?? false, agentModel: opts.agentModel ?? false, linked: opts.linked ?? null });
 }

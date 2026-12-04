@@ -41,9 +41,11 @@ export interface StudioLayout {
 	view: StudioView;
 	viewport: Viewport;
 	zoom: Zoom;
+	/** Inspector panel beside the canvas. */
+	inspector: boolean;
 }
 
-export const DEFAULT_LAYOUT: StudioLayout = { view: 'preview', viewport: 1280, zoom: 'fit' };
+export const DEFAULT_LAYOUT: StudioLayout = { view: 'preview', viewport: 1280, zoom: 'fit', inspector: true };
 
 /** Validate a layout read back from storage. */
 export function parseLayout(raw: string | null): StudioLayout {
@@ -52,7 +54,7 @@ export function parseLayout(raw: string | null): StudioLayout {
 		const view = o.view === 'split' || o.view === 'code' ? o.view : 'preview';
 		const viewport = o.viewport === 'fill' || (typeof o.viewport === 'number' && o.viewport >= MIN_WIDTH && o.viewport <= MAX_WIDTH) ? o.viewport : 1280;
 		const zoom = o.zoom === 'fit' || (typeof o.zoom === 'number' && o.zoom >= 0.25 && o.zoom <= 2) ? o.zoom : 'fit';
-		return { view, viewport, zoom };
+		return { view, viewport, zoom, inspector: o.inspector !== false };
 	} catch {
 		return { ...DEFAULT_LAYOUT };
 	}

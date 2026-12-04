@@ -153,6 +153,12 @@ export const TOURS: Record<TourId, Tour> = {
 				side: 'top'
 			},
 			{
+				target: 'studio.inspector',
+				title: 'Inspector and Layers',
+				body: 'The selected element’s path, source line, HTML and styles. ⇧-click picks several; ↵ and ⇧↵ move to a child or the parent, ⇥ to a sibling. Layers shows the whole page as a tree. Hide it with I.',
+				side: 'left'
+			},
+			{
 				target: 'studio.viewport',
 				title: 'Device widths',
 				body: 'Preview at desktop, tablet and phone widths.',

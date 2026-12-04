@@ -22,6 +22,8 @@ pub struct ElementInfo {
     pub classes: Vec<String>,
     pub line: u32,
     pub col: u32,
+    /// Line of the element's last byte (its end tag, or the start tag when it has none).
+    pub end_line: u32,
     pub parent: Option<String>,
     pub text_editable: bool,
     pub confident: bool,
@@ -63,6 +65,9 @@ pub fn element_map(root: &Path, rel: &str) -> Result<FileMap, PreviewError> {
             classes: el.classes().into_iter().map(str::to_string).collect(),
             line: el.line,
             col: el.col,
+            end_line: doc
+                .line_col(el.outer().end.saturating_sub(1).max(el.outer().start))
+                .0,
             parent: el
                 .parent
                 .filter(|&p| doc.get(p).is_some_and(|p| doc.is_selectable(p)))
@@ -78,13 +83,26 @@ pub fn element_map(root: &Path, rel: &str) -> Result<FileMap, PreviewError> {
     })
 }
 
-/// An element's source, for the agent: its line and outer HTML (cut at `max` bytes).
-pub fn element_source(
+/// One element's source as written in the file.
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct ElementHtml {
+    pub id: String,
+    pub line: u32,
+    pub end_line: u32,
+    /// Outer HTML, cut at the requested size.
+    pub html: String,
+    pub truncated: bool,
+}
+
+/// An element's outer HTML from the file (cut at `max` bytes), with its lines.
+pub fn element_html(
     root: &Path,
     rel: &str,
     element_id: &str,
     max: usize,
-) -> Result<(u32, String), PreviewError> {
+) -> Result<ElementHtml, PreviewError> {
     let id = parse_element_attr(element_id).ok_or(PreviewError::NotFound)?;
     let (path, _) = resolve_file(root, rel)?;
     let src = std::fs::read_to_string(&path)?;
@@ -95,11 +113,28 @@ pub fn element_source(
     while !src.is_char_boundary(end) {
         end -= 1;
     }
-    let mut html = src[range.start..end].to_string();
-    if end < range.end {
+    Ok(ElementHtml {
+        id: element_id.to_string(),
+        line: el.line,
+        end_line: doc.line_col(range.end.saturating_sub(1).max(range.start)).0,
+        html: src[range.start..end].to_string(),
+        truncated: end < range.end,
+    })
+}
+
+/// An element's source, for the agent: its line and outer HTML (cut at `max` bytes).
+pub fn element_source(
+    root: &Path,
+    rel: &str,
+    element_id: &str,
+    max: usize,
+) -> Result<(u32, String), PreviewError> {
+    let e = element_html(root, rel, element_id, max)?;
+    let mut html = e.html;
+    if e.truncated {
         html.push_str("\n…");
     }
-    Ok((el.line, html))
+    Ok((e.line, html))
 }
 
 /// Replace one element's text in an HTML file, if the file still matches `base_hash`.
@@ -170,6 +205,24 @@ mod tests {
         );
         let (_, cut) = element_source(dir.path(), "index.html", &h1.id, 8).unwrap();
         assert_eq!(cut, "<h1 clas\n…");
+        assert_eq!((h1.line, h1.end_line), (2, 2));
+    }
+
+    #[test]
+    fn end_lines_span_the_element() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("index.html"),
+            "<!doctype html><html><body>\n<section>\n  <h2>A</h2>\n  <img src=\"x.png\">\n</section>\n</body></html>",
+        )
+        .unwrap();
+        let map = element_map(dir.path(), "index.html").unwrap();
+        let get = |t: &str| map.elements.iter().find(|e| e.tag == t).unwrap();
+        assert_eq!((get("section").line, get("section").end_line), (2, 5));
+        assert_eq!((get("img").line, get("img").end_line), (4, 4));
+        let e = element_html(dir.path(), "index.html", &get("section").id, 10_000).unwrap();
+        assert_eq!((e.line, e.end_line, e.truncated), (2, 5, false));
+        assert!(e.html.starts_with("<section>") && e.html.ends_with("</section>"));
     }
 
     const PAGE: &str = "<!doctype html>\n<html>\n<head><title>T</title></head>\n<body>\n  <h1 class=\"title\">Hello</h1>\n  <p>Intro <b>x</b></p>\n</body>\n</html>\n";

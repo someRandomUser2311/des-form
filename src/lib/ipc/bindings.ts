@@ -13,6 +13,8 @@ export const commands = {
 	/**  Origin of the preview scheme on this platform (e.g. `kiln-preview://localhost`). */
 	previewOrigin: (options?: InvokeOptions) => __TAURI_INVOKE<string>("preview_origin", undefined, options),
 	previewElementMap: (projectId: string, file: string, options?: InvokeOptions) => __TAURI_INVOKE<FileMap_Serialize>("preview_element_map", { projectId, file }, options),
+	/**  One element's source for the Inspector. */
+	previewElementHtml: (projectId: string, file: string, elementId: string, options?: InvokeOptions) => __TAURI_INVOKE<ElementHtml>("preview_element_html", { projectId, file, elementId }, options),
 	/**  Write an inline text edit back to the source file and record it as a revision. */
 	previewEditText: (projectId: string, file: string, elementId: string, text: string, baseHash: string, options?: InvokeOptions) => __TAURI_INVOKE<TextEditOutcome_Serialize>("preview_edit_text", { projectId, file, elementId, text, baseHash }, options),
 	previewAssetMode: (options?: InvokeOptions) => __TAURI_INVOKE<AssetMode>("preview_asset_mode", undefined, options),
@@ -545,7 +547,7 @@ export type ContextRequest = ContextRequest_Serialize | ContextRequest_Deseriali
 /**  What the composer holds: the meter measures the request it would send. */
 export type ContextRequest_Deserialize = {
 	text?: string,
-	selection?: SelectionRef[],
+	selection?: SelectionRef_Deserialize[],
 	images?: number,
 	pin?: Pin | null,
 	escalated?: boolean,
@@ -554,7 +556,7 @@ export type ContextRequest_Deserialize = {
 /**  What the composer holds: the meter measures the request it would send. */
 export type ContextRequest_Serialize = {
 	text: string,
-	selection: SelectionRef[],
+	selection: SelectionRef_Serialize[],
 	images: number,
 	pin: Pin | null,
 	escalated: boolean,
@@ -619,6 +621,16 @@ export type DevStartup_Serialize = {
 	selftest: string | null,
 };
 
+/**  One element's source as written in the file. */
+export type ElementHtml = {
+	id: string,
+	line: number,
+	endLine: number,
+	/**  Outer HTML, cut at the requested size. */
+	html: string,
+	truncated: boolean,
+};
+
 export type ElementInfo = ElementInfo_Serialize | ElementInfo_Deserialize;
 
 export type ElementInfo_Deserialize = {
@@ -630,6 +642,8 @@ export type ElementInfo_Deserialize = {
 	classes: string[],
 	line: number,
 	col: number,
+	/**  Line of the element's last byte (its end tag, or the start tag when it has none). */
+	endLine: number,
 	parent?: string | null,
 	textEditable: boolean,
 	confident: boolean,
@@ -644,6 +658,8 @@ export type ElementInfo_Serialize = {
 	classes: string[],
 	line: number,
 	col: number,
+	/**  Line of the element's last byte (its end tag, or the start tag when it has none). */
+	endLine: number,
 	parent: string | null,
 	textEditable: boolean,
 	confident: boolean,
@@ -1481,6 +1497,29 @@ export type RunStatus = "running" | "done" | "error" | "cancelled" |
 /**  Stopped at the step or token limit; the user can continue. */
 "limit";
 
+/**  An element created at runtime, as the preview saw it. */
+export type RuntimeNode = RuntimeNode_Serialize | RuntimeNode_Deserialize;
+
+/**  An element created at runtime, as the preview saw it. */
+export type RuntimeNode_Deserialize = {
+	/**  A CSS selector that finds it in the live page. */
+	selector: string,
+	/**  Its outer HTML in the live page (cut by the preview). */
+	html: string,
+	/**  The nearest ancestor that does have source (`e12`), if any. */
+	anchorId?: string | null,
+};
+
+/**  An element created at runtime, as the preview saw it. */
+export type RuntimeNode_Serialize = {
+	/**  A CSS selector that finds it in the live page. */
+	selector: string,
+	/**  Its outer HTML in the live page (cut by the preview). */
+	html: string,
+	/**  The nearest ancestor that does have source (`e12`), if any. */
+	anchorId: string | null,
+};
+
 export type SavedFile = {
 	path: string,
 	/**  New content hash; the base for the next save. */
@@ -1488,11 +1527,32 @@ export type SavedFile = {
 };
 
 /**  A selected element attached to a message. */
-export type SelectionRef = {
+export type SelectionRef = SelectionRef_Serialize | SelectionRef_Deserialize;
+
+/**  A selected element attached to a message. */
+export type SelectionRef_Deserialize = {
 	file: string,
 	elementId: string,
 	/**  What the composer chip shows, e.g. `h1.title · index.html:14`. */
 	label: string,
+	/**
+	 *  Set for an element the page's own script created: it has no source
+	 *  line, so the agent gets a selector and a snapshot instead (SM-2).
+	 */
+	runtime?: RuntimeNode_Deserialize | null,
+};
+
+/**  A selected element attached to a message. */
+export type SelectionRef_Serialize = {
+	file: string,
+	elementId: string,
+	/**  What the composer chip shows, e.g. `h1.title · index.html:14`. */
+	label: string,
+	/**
+	 *  Set for an element the page's own script created: it has no source
+	 *  line, so the agent gets a selector and a snapshot instead (SM-2).
+	 */
+	runtime: RuntimeNode_Serialize | null,
 };
 
 export type SendRequest = SendRequest_Serialize | SendRequest_Deserialize;
@@ -1508,7 +1568,7 @@ export type SendRequest_Deserialize = {
 	 *  project, then Settings.
 	 */
 	planApply?: boolean | null,
-	selection?: SelectionRef[],
+	selection?: SelectionRef_Deserialize[],
 	images?: ImageInput[],
 	/**  The Editor run this message escalates to the Design lead. */
 	escalatedFrom?: string | null,
@@ -1525,7 +1585,7 @@ export type SendRequest_Serialize = {
 	 *  project, then Settings.
 	 */
 	planApply: boolean | null,
-	selection: SelectionRef[],
+	selection: SelectionRef_Serialize[],
 	images: ImageInput[],
 	/**  The Editor run this message escalates to the Design lead. */
 	escalatedFrom: string | null,

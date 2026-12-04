@@ -97,6 +97,27 @@ pub fn preview_element_map(
     kiln_preview::element_map(&root_of(&state, &project_id)?, &file).map_err(to_err)
 }
 
+/// One element's source for the Inspector.
+#[tauri::command]
+#[specta::specta]
+pub fn preview_element_html(
+    state: State<'_, PreviewState>,
+    project_id: String,
+    file: String,
+    element_id: String,
+) -> Result<kiln_preview::ElementHtml, KilnError> {
+    kiln_preview::element_html(
+        &root_of(&state, &project_id)?,
+        &file,
+        &element_id,
+        ELEMENT_HTML_MAX,
+    )
+    .map_err(to_err)
+}
+
+/// Enough for a section; the Inspector says when it's cut.
+const ELEMENT_HTML_MAX: usize = 24_000;
+
 /// Write an inline text edit back to the source file and record it as a revision.
 #[tauri::command]
 #[specta::specta]

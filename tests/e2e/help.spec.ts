@@ -130,8 +130,8 @@ test('tour: the Studio tour on the first visit, every step on target', async ({ 
 	await page.locator('.pcard', { hasText: 'Fieldnote landing' }).click();
 
 	await expect(card(page)).toContainText('The Studio');
-	await expect(card(page)).toContainText('1 of 13');
-	const titles = ['The chat', 'Describe a change', 'Who handles it', 'Context meter', 'Usage for this chat', 'Live preview', 'Tools and zoom', 'Device widths', 'Preview, Split, Code', 'Undo and redo', 'Export', 'Replay any time'];
+	await expect(card(page)).toContainText('1 of 14');
+	const titles = ['The chat', 'Describe a change', 'Who handles it', 'Context meter', 'Usage for this chat', 'Live preview', 'Tools and zoom', 'Inspector and Layers', 'Device widths', 'Preview, Split, Code', 'Undo and redo', 'Export', 'Replay any time'];
 	for (const title of titles) {
 		await next(page).click();
 		await expect(card(page).locator('h3')).toHaveText(title);

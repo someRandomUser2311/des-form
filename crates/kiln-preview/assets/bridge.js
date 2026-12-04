@@ -3,14 +3,24 @@
  * Kiln preview bridge. Injected as the first script of every previewed page.
  *
  * It waits for one handshake from the parent window carrying a MessagePort, then
- * reports hover, clicks, rects and scroll over that port, and runs inline text
- * edits. It adds nothing to the DOM: overlays are drawn by the parent.
+ * reports hover, clicks, rects and scroll over that port, answers inspect
+ * requests, forwards navigation keys and runs inline text edits. It adds
+ * nothing to the DOM: overlays are drawn by the parent. Elements the page's own
+ * script created (no data-od-id) get session ids `r1`, `r2`… kept only here.
  * Message shapes: src/lib/bridge/protocol.ts.
  */
 (() => {
 	/** @typedef {import('../../../src/lib/bridge/protocol').ToBridge} ToBridge */
 	/** @typedef {import('../../../src/lib/bridge/protocol').FromBridge} FromBridge */
 	/** @typedef {import('../../../src/lib/bridge/protocol').Rect} Rect */
+	/** @typedef {import('../../../src/lib/bridge/protocol').RuntimeInfo} RuntimeInfo */
+
+	const INSPECT_PROPS = [
+		'display', 'position', 'box-sizing', 'width', 'height', 'margin', 'padding', 'gap', 'flex-direction',
+		'justify-content', 'align-items', 'grid-template-columns', 'font-family', 'font-size', 'font-weight',
+		'line-height', 'letter-spacing', 'text-align', 'color', 'background-color', 'background-image', 'border',
+		'border-radius', 'box-shadow', 'opacity', 'overflow', 'z-index'
+	];
 
 	const ID_ATTR = 'data-od-id';
 	/** @type {MessagePort | null} */
@@ -31,8 +41,75 @@
 	/** @param {FromBridge} msg */
 	const send = (msg) => port?.postMessage(msg);
 
+	/** Runtime elements by session id, and back. */
+	/** @type {Map<string, WeakRef<Element>>} */
+	const runtimeEls = new Map();
+	/** @type {WeakMap<Element, string>} */
+	const runtimeIds = new WeakMap();
+	let runtimeNext = 1;
+
 	/** @param {string} id */
-	const byId = (id) => /** @type {HTMLElement | null} */ (document.querySelector(`[${ID_ATTR}="${CSS.escape(id)}"]`));
+	const byId = (id) => {
+		if (id.startsWith('r')) {
+			const el = runtimeEls.get(id)?.deref();
+			return /** @type {HTMLElement | null} */ (el?.isConnected ? el : null);
+		}
+		return /** @type {HTMLElement | null} */ (document.querySelector(`[${ID_ATTR}="${CSS.escape(id)}"]`));
+	};
+
+	/** In the page's body but not from the source: the page's script made it. */
+	/** @param {Element} el */
+	const isRuntime = (el) =>
+		!el.hasAttribute(ID_ATTR) && !!document.body && el !== document.body && document.body.contains(el);
+
+	/** @param {Element} el */
+	const runtimeId = (el) => {
+		let id = runtimeIds.get(el);
+		if (!id) {
+			id = `r${runtimeNext++}`;
+			runtimeIds.set(el, id);
+			runtimeEls.set(id, new WeakRef(el));
+		}
+		return id;
+	};
+
+	/** @param {Element} el */
+	const tagOf = (el) => el.localName.toLowerCase().replace(/[^a-z0-9-]/g, '') || 'element';
+
+	/**
+	 * A selector for the live page: ids where there are any, otherwise tag,
+	 * up to two classes and :nth-of-type, at most eight steps up.
+	 * @param {Element} el
+	 */
+	const cssPath = (el) => {
+		/** @type {string[]} */
+		const parts = [];
+		/** @type {Element | null} */
+		let n = el;
+		for (; n && n !== document.body && n !== document.documentElement && parts.length < 8; n = n.parentElement) {
+			if (n.id) {
+				parts.unshift(`#${CSS.escape(n.id)}`);
+				return parts.join(' > ');
+			}
+			let step = tagOf(n) + [...n.classList].slice(0, 2).map((c) => `.${CSS.escape(c)}`).join('');
+			const parentEl = n.parentElement;
+			if (parentEl) {
+				const same = [...parentEl.children].filter((c) => c.localName === n?.localName);
+				if (same.length > 1) step += `:nth-of-type(${same.indexOf(n) + 1})`;
+			}
+			parts.unshift(step);
+		}
+		return (n === document.body ? 'body > ' : '') + parts.join(' > ');
+	};
+
+	/** @param {Element} el @param {boolean} withHtml @returns {RuntimeInfo} */
+	const describe = (el, withHtml) => ({
+		tag: tagOf(el),
+		classes: [...el.classList].slice(0, 32).map((c) => c.slice(0, 128)),
+		selector: cssPath(el).slice(0, 1000),
+		html: withHtml ? el.outerHTML.replace(/ data-od-id="[^"]*"/g, '').slice(0, 4000) : '',
+		anchorId: el.parentElement?.closest(`[${ID_ATTR}]`)?.getAttribute(ID_ATTR) ?? null
+	});
 
 	/** @param {Element} el @returns {Rect} */
 	const rectOf = (el) => {
@@ -46,8 +123,9 @@
 	 */
 	const identified = (target) => {
 		const el = target instanceof Element ? target : null;
+		if (el && isRuntime(el)) return { hit: el, id: runtimeId(el), runtime: el };
 		const hit = el?.closest(`[${ID_ATTR}]`) ?? null;
-		return { hit, id: hit?.getAttribute(ID_ATTR) ?? null, runtimeTag: el && el !== hit ? el.localName : null };
+		return { hit, id: hit?.getAttribute(ID_ATTR) ?? null, runtime: null };
 	};
 
 	const reportRects = () => {
@@ -82,24 +160,24 @@
 	/** @param {MouseEvent} e */
 	const onMove = (e) => {
 		if (mode !== 'select' || !port) return;
-		const { hit, id, runtimeTag } = identified(e.target);
+		const { hit, id, runtime } = identified(e.target);
 		if (id === hoverId) return;
 		hoverId = id;
-		send({ type: 'hover', id, rect: hit ? rectOf(hit) : null, runtimeTag });
+		send({ type: 'hover', id, rect: hit ? rectOf(hit) : null, runtime: runtime ? describe(runtime, false) : null });
 	};
 
 	/** @param {MouseEvent} e */
 	const onClick = (e) => {
 		if (!swallow(e)) return;
-		const { hit, id } = identified(e.target);
-		send({ type: 'click', id, rect: hit ? rectOf(hit) : null, shift: e.shiftKey });
+		const { hit, id, runtime } = identified(e.target);
+		send({ type: 'click', id, rect: hit ? rectOf(hit) : null, shift: e.shiftKey, runtime: runtime ? describe(runtime, true) : null });
 	};
 
 	/** @param {MouseEvent} e */
 	const onDblClick = (e) => {
 		if (!swallow(e)) return;
 		const { id } = identified(e.target);
-		if (id) send({ type: 'dblclick', id });
+		if (id?.startsWith('e')) send({ type: 'dblclick', id });
 	};
 
 	/** @param {string} id */
@@ -209,6 +287,41 @@
 		}
 	};
 
+	/** @param {string} id */
+	const inspect = (id) => {
+		const el = byId(id);
+		if (!el) return;
+		const cs = getComputedStyle(el);
+		/** @type {Record<string, string>} */
+		const styles = {};
+		for (const p of INSPECT_PROPS) {
+			const v = cs.getPropertyValue(p);
+			if (v) styles[p] = v.slice(0, 1000);
+		}
+		const text = el.innerText ?? el.textContent ?? '';
+		send({
+			type: 'inspected',
+			id,
+			rect: rectOf(el),
+			styles,
+			text: text.replace(/\s+/g, ' ').trim().slice(0, 300),
+			childCount: el.children.length
+		});
+	};
+
+	/** Navigation keys go to the Studio when the preview has focus. */
+	/** @param {KeyboardEvent} e */
+	const onKeyDown = (e) => {
+		if (!port || mode !== 'select' || editing || e.altKey || e.ctrlKey) return;
+		const meta = e.metaKey;
+		const nav = !meta && (e.key === 'Enter' || e.key === 'Tab' || e.key === 'Escape');
+		const undo = meta && (e.key === 'z' || e.key === 'Z');
+		if (!nav && !undo) return;
+		e.preventDefault();
+		e.stopPropagation();
+		send({ type: 'key', key: e.key, shift: e.shiftKey, meta });
+	};
+
 	/** @param {MessageEvent} e */
 	const onParent = (e) => {
 		/** @type {ToBridge} */
@@ -218,11 +331,27 @@
 				mode = msg.mode === 'interact' ? 'interact' : 'select';
 				if (mode === 'interact' && hoverId) {
 					hoverId = null;
-					send({ type: 'hover', id: null, rect: null, runtimeTag: null });
+					send({ type: 'hover', id: null, rect: null, runtime: null });
 				}
+				break;
+			case 'highlight':
+				hoverId = typeof msg.id === 'string' ? msg.id : null;
+				scheduleRects();
+				break;
+			case 'reveal': {
+				const el = byId(String(msg.id));
+				if (!el) break;
+				const r = el.getBoundingClientRect();
+				if (r.bottom < 0 || r.top > innerHeight || r.right < 0 || r.left > innerWidth) el.scrollIntoView({ block: 'center', inline: 'nearest' });
+				scheduleRects();
+				break;
+			}
+			case 'inspect':
+				inspect(String(msg.id));
 				break;
 			case 'select':
 				selected = Array.isArray(msg.ids) ? msg.ids.slice(0, 200).map(String) : [];
+				hoverId = null;
 				scheduleRects();
 				break;
 			case 'beginEdit':
@@ -281,8 +410,9 @@
 	document.addEventListener('mouseleave', () => {
 		if (hoverId === null || !port) return;
 		hoverId = null;
-		send({ type: 'hover', id: null, rect: null, runtimeTag: null });
+		send({ type: 'hover', id: null, rect: null, runtime: null });
 	});
+	document.addEventListener('keydown', onKeyDown, true);
 	document.addEventListener('click', onClick, true);
 	document.addEventListener('dblclick', onDblClick, true);
 	for (const type of ['mousedown', 'mouseup', 'auxclick', 'submit', 'contextmenu']) {

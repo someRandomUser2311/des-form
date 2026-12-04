@@ -5,7 +5,7 @@
  * previewed page runs in the same realm as the bridge and could forge messages.
  */
 
-export const BRIDGE_VERSION = 1;
+export const BRIDGE_VERSION = 2;
 
 /** Handshake posted to the iframe window, with the port as transfer. */
 export interface ConnectMessage {
@@ -22,10 +22,66 @@ export interface Rect {
 
 export type PreviewMode = 'select' | 'interact';
 
+/**
+ * An element the page's own script created: no `data-od-id`, so the bridge
+ * gives it a session id (`r3`) and describes it (requirements SM-2).
+ */
+export interface RuntimeInfo {
+	tag: string;
+	classes: string[];
+	/** Finds it in the live page (no preview-only attributes). */
+	selector: string;
+	/** Outer HTML snapshot, cut at 4000 characters; empty on hover. */
+	html: string;
+	/** Nearest ancestor with source, e.g. `e12`. */
+	anchorId: string | null;
+}
+
+/** Computed styles the Inspector shows (CSS property → value). */
+export const INSPECT_PROPS = [
+	'display',
+	'position',
+	'box-sizing',
+	'width',
+	'height',
+	'margin',
+	'padding',
+	'gap',
+	'flex-direction',
+	'justify-content',
+	'align-items',
+	'grid-template-columns',
+	'font-family',
+	'font-size',
+	'font-weight',
+	'line-height',
+	'letter-spacing',
+	'text-align',
+	'color',
+	'background-color',
+	'background-image',
+	'border',
+	'border-radius',
+	'box-shadow',
+	'opacity',
+	'overflow',
+	'z-index'
+] as const;
+export type InspectProp = (typeof INSPECT_PROPS)[number];
+
+/** Keys the preview passes up when it has focus (select mode, not editing). */
+export const FORWARDED_KEYS = ['Enter', 'Tab', 'Escape', 'z', 'Z'] as const;
+
 /** Parent → bridge */
 export type ToBridge =
 	| { type: 'setMode'; mode: PreviewMode }
 	| { type: 'select'; ids: string[] }
+	/** Outline this element as if hovered (from the Layers list), or clear. */
+	| { type: 'highlight'; id: string | null }
+	/** Scroll the element into view if it isn't. */
+	| { type: 'reveal'; id: string }
+	/** Ask for computed styles and details; answered with `inspected`. */
+	| { type: 'inspect'; id: string }
 	| { type: 'beginEdit'; id: string }
 	| { type: 'endEdit'; id: string; revertTo?: string }
 	| { type: 'restoreScroll'; x: number; y: number }
@@ -35,8 +91,18 @@ export type ToBridge =
 /** Bridge → parent */
 export type FromBridge =
 	| { type: 'ready'; path: string; title: string; scroll: { x: number; y: number } }
-	| { type: 'hover'; id: string | null; rect: Rect | null; runtimeTag: string | null }
-	| { type: 'click'; id: string | null; rect: Rect | null; shift: boolean }
+	| { type: 'hover'; id: string | null; rect: Rect | null; runtime: RuntimeInfo | null }
+	| { type: 'click'; id: string | null; rect: Rect | null; shift: boolean; runtime: RuntimeInfo | null }
+	| {
+			type: 'inspected';
+			id: string;
+			rect: Rect;
+			styles: Partial<Record<InspectProp, string>>;
+			/** Visible text, trimmed and cut at 300 characters. */
+			text: string;
+			childCount: number;
+	  }
+	| { type: 'key'; key: string; shift: boolean; meta: boolean }
 	| { type: 'dblclick'; id: string }
 	| { type: 'rects'; rects: Record<string, Rect> }
 	| { type: 'scroll'; x: number; y: number }
@@ -48,7 +114,23 @@ export type FromBridge =
 
 const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const str = (v: unknown, max = 256): v is string => typeof v === 'string' && v.length <= max;
-const idOrNull = (v: unknown) => v === null || (str(v, 32) && /^e\d+$/.test(v));
+/** Source ids (`e12`) and runtime ids (`r3`). */
+export const isElementId = (v: unknown): v is string => str(v, 32) && /^[er]\d+$/.test(v);
+const idOrNull = (v: unknown) => v === null || isElementId(v);
+const strArray = (v: unknown, n: number, max: number) => Array.isArray(v) && v.length <= n && v.every((x) => str(x, max));
+const runtimeOrNull = (v: unknown): boolean => {
+	if (v === null) return true;
+	if (!v || typeof v !== 'object') return false;
+	const r = v as Record<string, unknown>;
+	return (
+		str(r.tag, 64) &&
+		/^[a-z][a-z0-9-]*$/.test(r.tag) &&
+		strArray(r.classes, 32, 128) &&
+		str(r.selector, 1024) &&
+		str(r.html, 4100) &&
+		(r.anchorId === null || (str(r.anchorId, 32) && /^e\d+$/.test(r.anchorId)))
+	);
+};
 const rectOrNull = (v: unknown): boolean => {
 	if (v === null) return true;
 	if (typeof v !== 'object') return false;
@@ -68,11 +150,23 @@ export function parseFromBridge(data: unknown): FromBridge | null {
 				: null;
 		}
 		case 'hover':
-			return idOrNull(m.id) && rectOrNull(m.rect) && (m.runtimeTag === null || str(m.runtimeTag, 64))
+			return idOrNull(m.id) && rectOrNull(m.rect) && runtimeOrNull(m.runtime) ? (m as FromBridge) : null;
+		case 'click':
+			return idOrNull(m.id) && rectOrNull(m.rect) && typeof m.shift === 'boolean' && runtimeOrNull(m.runtime)
 				? (m as FromBridge)
 				: null;
-		case 'click':
-			return idOrNull(m.id) && rectOrNull(m.rect) && typeof m.shift === 'boolean' ? (m as FromBridge) : null;
+		case 'inspected': {
+			if (!isElementId(m.id) || !rectOrNull(m.rect) || m.rect === null || !str(m.text, 400)) return null;
+			if (!num(m.childCount) || m.childCount < 0) return null;
+			if (!m.styles || typeof m.styles !== 'object') return null;
+			const known = new Set<string>(INSPECT_PROPS);
+			const ok = Object.entries(m.styles as Record<string, unknown>).every(([k, v]) => known.has(k) && str(v, 1024));
+			return ok ? (m as FromBridge) : null;
+		}
+		case 'key':
+			return (FORWARDED_KEYS as readonly unknown[]).includes(m.key) && typeof m.shift === 'boolean' && typeof m.meta === 'boolean'
+				? (m as FromBridge)
+				: null;
 		case 'dblclick':
 		case 'editCancelled':
 			return idOrNull(m.id) && m.id !== null ? (m as FromBridge) : null;

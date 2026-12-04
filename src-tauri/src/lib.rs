@@ -18,6 +18,7 @@ fn specta_builder() -> Builder<tauri::Wry> {
             commands::preview::debug_open_folder,
             commands::preview::preview_origin,
             commands::preview::preview_element_map,
+            commands::preview::preview_element_html,
             commands::preview::preview_edit_text,
             commands::preview::preview_asset_mode,
             commands::preview::set_preview_asset_mode,
