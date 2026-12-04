@@ -12,11 +12,15 @@ export function elementLabel(el: Pick<ElementInfo, 'tag' | 'htmlId' | 'classes' 
 	return `${el.tag}${id}${classes}${size} · ${file}:${el.line}`;
 }
 
-/** Project-relative file from a preview URL path (`/p/<id>/a/b.html` → `a/b.html`). */
+/**
+ * Project-relative file from a preview URL path (`/p/<id>/a/b.html` → `a/b.html`).
+ * Timeline-mode URLs (`/p/<id>/~t/a/b.html`, Animate) give the same file.
+ */
 export function fileFromPath(path: string, projectId: string): string | null {
 	const prefix = `/p/${projectId}/`;
 	if (!path.startsWith(prefix)) return null;
-	const rel = decodeURIComponent(path.slice(prefix.length));
+	let rel = decodeURIComponent(path.slice(prefix.length));
+	if (rel === '~t' || rel.startsWith('~t/')) rel = rel.slice(3);
 	return rel === '' || rel.endsWith('/') ? `${rel}index.html` : rel;
 }
 

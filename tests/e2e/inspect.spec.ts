@@ -56,6 +56,8 @@ test('clicking an element fills the Inspector and the composer', async ({ page }
 
 	await frame.locator('h1.title').hover();
 	await expect(page.locator('.overlay .hov .tag')).toHaveText(/^h1\.title \d+×\d+ · index\.html:14$/);
+	// Drawn, not just in the DOM (the global modal .overlay class once hid it).
+	await expect(page.locator('.overlay .hov')).toBeVisible();
 	await frame.locator('h1.title').click();
 
 	await expect(title(page)).toHaveText('h1.title');

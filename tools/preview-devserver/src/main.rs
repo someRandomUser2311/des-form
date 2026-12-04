@@ -84,6 +84,14 @@ async fn main() {
         .route("/api/anchor", post(api_anchor).options(preflight))
         .route("/api/locate", post(api_locate).options(preflight))
         .route("/api/motion", post(api_motion).options(preflight))
+        .route(
+            "/api/motion-state",
+            get(api_motion_state).options(preflight),
+        )
+        .route(
+            "/api/motion-write",
+            post(api_motion_write).options(preflight),
+        )
         .route("/api/export-html", post(api_export_html).options(preflight))
         .route("/api/asset-mode", post(api_asset_mode).options(preflight))
         .fallback(get(serve))
@@ -115,11 +123,16 @@ fn root(state: &AppState, id: &str) -> Option<PathBuf> {
 async fn serve(State(state): State<Shared>, uri: Uri) -> Response {
     let res = match kiln_preview::parse_route(uri.path()) {
         Some(PreviewRoute::Bridge) => Ok(kiln_preview::serve_bridge()),
-        Some(PreviewRoute::ProjectFile { project_id, rel }) => match root(&state, &project_id) {
+        Some(PreviewRoute::ProjectFile {
+            project_id,
+            rel,
+            timeline,
+        }) => match root(&state, &project_id) {
             Some(root) => {
                 let opts = ServeOptions {
                     origin: state.origin.clone(),
                     asset_mode: *state.asset_mode.read().unwrap(),
+                    timeline,
                 };
                 kiln_preview::serve_file(&root, &rel, &opts)
             }
@@ -432,6 +445,62 @@ async fn api_motion(
             Json(json!({ "ok": out.ok, "result": out.result, "summary": out.summary, "also": out.also }))
                 .into_response()
         }
+        None => api_error(StatusCode::NOT_FOUND, "project not found"),
+    };
+    cors(&headers, res)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ProjectQuery {
+    project_id: String,
+}
+
+/// What the app's motion_state command returns.
+async fn api_motion_state(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Query(q): Query<ProjectQuery>,
+) -> Response {
+    let res = match root(&state, &q.project_id) {
+        Some(root) => {
+            Json(kiln_agent::motion::state(&kiln_agent::FolderFs::new(root))).into_response()
+        }
+        None => api_error(StatusCode::NOT_FOUND, "project not found"),
+    };
+    cors(&headers, res)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MotionWriteReq {
+    project_id: String,
+    spec: serde_json::Value,
+    #[serde(default)]
+    regenerate: Vec<String>,
+}
+
+/// What the app's motion_write command does (without the revision).
+async fn api_motion_write(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Json(r): Json<MotionWriteReq>,
+) -> Response {
+    let res = match root(&state, &r.project_id) {
+        Some(root) => match kiln_motion::from_value(r.spec) {
+            Ok(spec) => {
+                let fs = kiln_agent::FolderFs::new(root);
+                match kiln_agent::motion::apply(&fs, &spec, &r.regenerate) {
+                    Ok(applied) => Json(json!({
+                        "state": kiln_agent::motion::state(&fs),
+                        "changed": applied.changed.into_iter().map(|c| c.path).collect::<Vec<_>>()
+                    }))
+                    .into_response(),
+                    Err(e) => api_error(StatusCode::INTERNAL_SERVER_ERROR, e),
+                }
+            }
+            Err(e) => api_error(StatusCode::BAD_REQUEST, e.join("; ")),
+        },
         None => api_error(StatusCode::NOT_FOUND, "project not found"),
     };
     cors(&headers, res)

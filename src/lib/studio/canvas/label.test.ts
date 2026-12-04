@@ -19,5 +19,7 @@ describe('fileFromPath', () => {
 		expect(fileFromPath('/p/abc/', 'abc')).toBe('index.html');
 		expect(fileFromPath('/p/abc/docs/My%20Page.html', 'abc')).toBe('docs/My Page.html');
 		expect(fileFromPath('/p/other/index.html', 'abc')).toBeNull();
+		expect(fileFromPath('/p/abc/~t/docs/a.html', 'abc')).toBe('docs/a.html');
+		expect(fileFromPath('/p/abc/~t/', 'abc')).toBe('index.html');
 	});
 });

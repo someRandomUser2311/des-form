@@ -11,8 +11,17 @@ pub enum PreviewRoute {
     /// `/__kiln/bridge.js`
     Bridge,
     /// `/p/<projectId>/<path>`; `rel` is percent-decoded and may be empty.
-    ProjectFile { project_id: String, rel: String },
+    /// `/p/<projectId>/~t/<path>` is the same page in timeline mode (Animate):
+    /// the generated motion code is left out so the bridge drives the motion.
+    ProjectFile {
+        project_id: String,
+        rel: String,
+        timeline: bool,
+    },
 }
+
+/// The path segment that switches a preview URL to timeline mode.
+pub const TIMELINE_SEGMENT: &str = "~t";
 
 /// Parse the path part of a preview URL (query and fragment already stripped).
 pub fn parse_route(path: &str) -> Option<PreviewRoute> {
@@ -28,10 +37,15 @@ pub fn parse_route(path: &str) -> Option<PreviewRoute> {
     {
         return None;
     }
+    let (rel, timeline) = match rel.strip_prefix(TIMELINE_SEGMENT) {
+        Some(r) if r.is_empty() || r.starts_with('/') => (r.trim_start_matches('/'), true),
+        _ => (rel, false),
+    };
     let rel = percent_decode_str(rel).decode_utf8().ok()?.into_owned();
     Some(PreviewRoute::ProjectFile {
         project_id: project_id.to_string(),
         rel,
+        timeline,
     })
 }
 
@@ -81,14 +95,32 @@ mod tests {
             parse_route("/p/abc123/assets/My%20Logo.svg"),
             Some(PreviewRoute::ProjectFile {
                 project_id: "abc123".into(),
-                rel: "assets/My Logo.svg".into()
+                rel: "assets/My Logo.svg".into(),
+                timeline: false
             })
         );
         assert_eq!(
             parse_route("/p/abc123"),
             Some(PreviewRoute::ProjectFile {
                 project_id: "abc123".into(),
-                rel: String::new()
+                rel: String::new(),
+                timeline: false
+            })
+        );
+        assert_eq!(
+            parse_route("/p/abc123/~t/sub/index.html"),
+            Some(PreviewRoute::ProjectFile {
+                project_id: "abc123".into(),
+                rel: "sub/index.html".into(),
+                timeline: true
+            })
+        );
+        assert_eq!(
+            parse_route("/p/abc123/~top.html"),
+            Some(PreviewRoute::ProjectFile {
+                project_id: "abc123".into(),
+                rel: "~top.html".into(),
+                timeline: false
             })
         );
         assert_eq!(parse_route("/p/../etc"), None);

@@ -17,14 +17,21 @@
 		MousePointer2,
 		PanelRight,
 		Pencil,
+		PenTool,
 		Redo2,
 		RotateCw,
 		Smartphone,
 		Tablet,
 		TriangleAlert,
 		Type,
-		Undo2
+		Undo2,
+		Accessibility,
+		WandSparkles
 	} from '@lucide/svelte';
+	import { Animate } from '#lib/animate/animate.svelte.ts';
+	import MotionInspector from '#lib/animate/MotionInspector.svelte';
+	import Timeline from '#lib/animate/Timeline.svelte';
+	import { PRESETS, selectorFor } from '#lib/animate/spec.ts';
 	import { onDestroy, onMount, type Component } from 'svelte';
 	import type { PreviewMode } from '#lib/bridge/protocol.ts';
 	import { previewApi } from '#lib/ipc/preview.ts';
@@ -112,6 +119,9 @@
 	let customWidth = $state('');
 	let unlisten: (() => void)[] = [];
 	let openedId: string | null = null;
+	/** Design (edit the page) or Animate (the motion timeline, M11). */
+	let studioMode = $state<'design' | 'animate'>('design');
+	let anim = $state<Animate | null>(null);
 
 	/** Debug builds: lets the projects self-test (/dev/selftest) follow what the Studio does. */
 	function devEmit(detail: Record<string, unknown>) {
@@ -121,9 +131,47 @@
 	const info = $derived(opened?.info);
 	const history = $derived(opened?.history);
 	const ds = $derived(opened?.designSystem ?? null);
-	const showCanvas = $derived(layout.view !== 'code');
-	const showCode = $derived(layout.view !== 'preview');
+	const animating = $derived(studioMode === 'animate' && !!anim);
+	const showCanvas = $derived(layout.view !== 'code' || animating);
+	const showCode = $derived(layout.view !== 'preview' && !animating);
 	const showInspector = $derived(showCanvas && layout.inspector);
+
+	/** The element selected in the preview, as Animate targets it. */
+	const animSelection = $derived.by(() => {
+		if (insp.selected.length !== 1) return null;
+		const id = insp.selected[0];
+		const p = insp.get(id);
+		if (!p) return null;
+		const selector = p.kind === 'source' ? selectorFor({ tag: p.el.tag, htmlId: p.el.htmlId, classes: p.el.classes }) : p.rt.selector;
+		const children = insp.details?.id === id ? insp.details.childCount : 0;
+		return { selector, label: insp.name(id), hasChildren: children > 1 };
+	});
+
+	function setStudioMode(m: 'design' | 'animate') {
+		if (m === studioMode) return;
+		studioMode = m;
+		if (m === 'animate') {
+			mode = 'select';
+			comments.pop = null;
+			void anim?.load();
+			setTimeout(() => help.maybeStart('animate'), 400);
+		} else anim?.pause();
+		devEmit({ type: 'studioMode', mode: m });
+	}
+
+	/** Animate saved motion.json: the code view and file list follow; a newly linked page reloads. */
+	function motionWritten(files: string[]) {
+		void refreshFiles(files);
+		void codeView?.diskChanged(files, false);
+		if (files.some((f) => /\.html?$/i.test(f))) canvas?.reloadNow();
+		devEmit({ type: 'motionWritten', files });
+	}
+
+	async function addAnimation() {
+		if (!anim) return;
+		const note = await anim.apply(PRESETS[0], animSelection);
+		toasts.show(note ?? 'Select an element in the preview first');
+	}
 
 	/** The first selected element's lines, marked in the code view. */
 	const codeHighlight = $derived.by(() => {
@@ -376,6 +424,9 @@
 			codePath = first?.path ?? 'index.html';
 			projects.upsert(o.info);
 			manualEdits = 0;
+			anim?.destroy();
+			anim = new Animate(pid, { onWritten: motionWritten, onError: (m) => toasts.show(m, 'error') });
+			if (studioMode === 'animate') void anim.load();
 			comments.pop = null;
 			comments.attached = [];
 			comments.checked = [];
@@ -402,6 +453,7 @@
 	});
 
 	onDestroy(() => {
+		anim?.destroy();
 		for (const u of unlisten) u();
 		void codeView?.settle();
 		if (openedId) void closeProject(openedId).catch(() => {});
@@ -422,6 +474,7 @@
 	async function diskChanged(paths: string[], force: boolean) {
 		const started = performance.now();
 		if (opened && (!paths.length || paths.includes('tokens.css'))) void loadTokens(opened.info.project.id);
+		if (animating && (!paths.length || paths.includes('motion.json'))) void anim?.reloadFromDisk();
 		if (!paths.length || paths.some((p) => /\.html?$/i.test(p))) refreshComments();
 		void refreshFiles(paths);
 		await codeView?.diskChanged(paths, force);
@@ -529,6 +582,7 @@
 			insp.clear();
 			return;
 		}
+		if (animating && ['c', 'C', 'h', 'H', 't', 'T', ' ', 'ArrowLeft', 'ArrowRight'].includes(e.key)) return;
 		if ((e.key === 'c' || e.key === 'C') && showCanvas) mode = 'comment';
 		else if (e.key === 'v' || e.key === 'V') mode = 'select';
 		else if ((e.key === 'i' || e.key === 'I') && showCanvas) setLayout({ inspector: !layout.inspector });
@@ -616,6 +670,15 @@
 			{/if}
 		{/if}
 		<div class="center-tools">
+			<div class="seg sm" role="radiogroup" aria-label="Studio mode" data-tour="studio.animate">
+				<button class:on={studioMode === 'design'} role="radio" aria-checked={studioMode === 'design'} data-tip="Design: edit the page" onclick={() => setStudioMode('design')}>
+					<span class="icon-sm"><PenTool /></span>Design
+				</button>
+				<button class:on={studioMode === 'animate'} role="radio" aria-checked={studioMode === 'animate'} data-tip="Animate: scenes, a timeline and easing for motion.json" onclick={() => setStudioMode('animate')}>
+					<span class="icon-sm"><WandSparkles /></span>Animate
+				</button>
+			</div>
+			{#if !animating}
 			<div class="seg sm" role="radiogroup" aria-label="View" data-tour="studio.view">
 				<button class:on={layout.view === 'preview'} role="radio" aria-checked={layout.view === 'preview'} data-tip="Only the live preview" onclick={() => setLayout({ view: 'preview' })}>
 					<span class="icon-sm"><Eye /></span>Preview
@@ -627,6 +690,7 @@
 					<span class="icon-sm"><CodeXml /></span>Code
 				</button>
 			</div>
+			{/if}
 			{#if showCanvas}
 				<div class="seg sm" role="radiogroup" aria-label="Viewport" data-tour="studio.viewport">
 					{#each VIEWPORTS as v (v.width)}
@@ -646,6 +710,11 @@
 			{/if}
 		</div>
 		<span class="spacer"></span>
+		{#if animating && anim}
+			<label class="rm-toggle" data-tip="Preview with prefers-reduced-motion: each track's fallback plays instead">
+				<span class="switch"><input type="checkbox" bind:checked={anim.reduced} aria-label="Reduced motion" /><span></span></span>Reduced motion
+			</label>
+		{/if}
 		<div class="hist" data-tour="studio.history">
 			<button class="btn ghost icon sm" data-tip={history?.canUndo ? `Undo ${history.undoLabel ?? ''}  ⌘Z` : 'Nothing to undo'} aria-label="Undo" disabled={!history?.canUndo || busy} onclick={undo}><Undo2 /></button>
 			<button class="btn ghost icon sm" data-tip={history?.canRedo ? `Redo ${history.redoLabel ?? ''}  ⇧⌘Z` : 'Nothing to redo'} aria-label="Redo" disabled={!history?.canRedo || busy} onclick={redo}><Redo2 /></button>
@@ -679,7 +748,7 @@
 		<div class="center subtle"><span class="spin"><LoaderCircle /></span>Opening…</div>
 	{:else}
 		{@const p = opened.info.project}
-		<div class="body" class:split={layout.view === 'split'} class:code-only={layout.view === 'code'} class:with-insp={showInspector}>
+		<div class="body" class:split={layout.view === 'split' && !animating} class:code-only={layout.view === 'code' && !animating} class:with-insp={showInspector} class:animate={animating}>
 			<ChatPanel
 				bind:this={chat}
 				projectId={p.id}
@@ -738,6 +807,15 @@
 							onComment={(ids, quote) => startComment(ids, quote)}
 							{popAnchor}
 							popover={commentPop}
+							motion={animating && anim ? { tracks: anim.playTracks, reduced: anim.reduced, reveal: anim.reveal } : null}
+							motionTime={anim ? anim.time * 1000 : 0}
+							motionFocus={animating && anim?.track ? { id: anim.track.id, label: `${anim.track.selector} · ${anim.track.id}` } : null}
+							onMotionLoaded={(counts) => {
+								if (anim) anim.counts = { ...anim.counts, ...counts };
+							}}
+							onMotionPicked={(tracks) => {
+								if (anim) anim.trackId = tracks[0] ?? null;
+							}}
 							onEvent={(line, level) => {
 								if (level === 'error') toasts.show(line, 'error');
 								api.log(line);
@@ -745,13 +823,19 @@
 							}}
 						/>
 					</div>
+					{#if animating && anim}
+						{#if anim.reduced}
+							<div class="mode-banner rm" role="status"><span class="icon-sm"><Accessibility /></span>Previewing reduced motion · each track plays its fallback</div>
+						{/if}
+						<Timeline {anim} selector={animSelection?.selector ?? null} onAdd={() => void addAnimation()} onInfo={(m) => toasts.show(m)} />
+					{/if}
 					{#if mode === 'comment'}
 						<div class="mode-banner" role="status">
 							<span class="icon-sm"><MessageSquarePlus /></span>Comment mode · click an element, or select some of its text, to leave a note for the agent
 							<button class="btn sm" onclick={() => (mode = 'select')}>Done</button>
 						</div>
 					{/if}
-					<div class="tool-dock" data-tour="studio.tools">
+					<div class="tool-dock" class:hidden={animating} data-tour="studio.tools">
 						<button class:on={mode === 'select'} data-tip="Select: hover to inspect, click to pick elements for the chat  V" aria-label="Select" onclick={() => (mode = 'select')}><MousePointer2 /></button>
 						<button class:on={mode === 'interact'} data-tip="Interact: use the page like a visitor  H" aria-label="Interact" onclick={() => (mode = 'interact')}><Hand /></button>
 						<button class:on={mode === 'comment'} data-tip="Comment: click an element to leave a note for the agent  C" aria-label="Comment" onclick={() => (mode = 'comment')}><MessageSquarePlus /></button>
@@ -771,7 +855,15 @@
 				</section>
 			{/if}
 
-			{#if showInspector}
+			{#if showInspector && animating && anim}
+				<MotionInspector
+					{anim}
+					selection={animSelection}
+					onAsk={(t) => chat?.askAbout(`About the ${t.selector} animation (${t.id}): `)}
+					onInfo={(m, kind) => toasts.show(m, kind === 'error' ? 'error' : 'info')}
+					onClose={() => setLayout({ inspector: false })}
+				/>
+			{:else if showInspector}
 				<InspectorPanel
 					{insp}
 					{api}
@@ -903,6 +995,33 @@
 	}
 	.body.with-insp {
 		grid-template-columns: 340px minmax(0, 1fr) 280px;
+	}
+	.body.animate.with-insp {
+		grid-template-columns: 340px minmax(0, 1fr) 300px;
+	}
+	.body.animate .canvas-host {
+		padding-bottom: 0;
+	}
+	.mode-banner.rm {
+		background: var(--text);
+		color: var(--surface);
+		padding: 5px 12px;
+	}
+	.rm-toggle {
+		display: inline-flex;
+		align-items: center;
+		gap: 7px;
+		height: 26px;
+		padding: 0 8px;
+		border-radius: 7px;
+		font-size: 12px;
+		color: var(--text-2);
+		cursor: pointer;
+		white-space: nowrap;
+	}
+	.rm-toggle:hover {
+		background: var(--surface-2);
+		color: var(--text);
 	}
 	.body.split.with-insp {
 		grid-template-columns: 340px minmax(0, 1fr) 280px minmax(0, 1fr);

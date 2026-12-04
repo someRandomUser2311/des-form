@@ -99,7 +99,7 @@ fn project(state: &AppState, id: &str) -> Result<ProjectRow, KilnError> {
 }
 
 /// The project's folder, which must exist.
-fn root(state: &AppState, id: &str) -> Result<PathBuf, KilnError> {
+pub(crate) fn root(state: &AppState, id: &str) -> Result<PathBuf, KilnError> {
     let p = project(state, id)?;
     let root = PathBuf::from(&p.root);
     if !root.is_dir() {

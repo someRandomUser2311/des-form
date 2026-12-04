@@ -111,11 +111,14 @@ impl ProjectsRuntime {
 
     // -------------------------------------------------------------- motion
 
-    /// motion.json changed (saved in the code view or edited outside Kiln):
-    /// regenerate motion.css and motion.js and link them from the pages.
-    /// Returns the files that changed and a note for the user (errors in the
-    /// spec, or what was regenerated).
-    pub fn recompile_motion(&self, id: &str, root: &Path) -> (Vec<String>, Option<String>) {
+    /// Run `f` on the project folder with writes taken under the project lock
+    /// and noted as Kiln's own (so the watcher doesn't report them).
+    fn with_motion_fs<T>(
+        &self,
+        id: &str,
+        root: &Path,
+        f: impl FnOnce(&kiln_agent::FolderFs) -> T,
+    ) -> T {
         let lock = self.state().workspace.project_lock(id);
         let written: Arc<Mutex<Vec<Written>>> = Arc::default();
         let sink = written.clone();
@@ -130,8 +133,31 @@ impl ProjectsRuntime {
                 });
             Ok(())
         });
-        let result = kiln_agent::motion::recompile(&fs);
+        let out = f(&fs);
         self.note_written(&written.lock().unwrap_or_else(|p| p.into_inner()));
+        out
+    }
+
+    /// Write an edited spec from the Animate timeline: motion.json, the
+    /// regenerated motion.css/motion.js and links from the pages.
+    pub fn apply_motion(
+        &self,
+        id: &str,
+        root: &Path,
+        spec: &kiln_motion::MotionSpec,
+        regenerate: &[String],
+    ) -> std::io::Result<kiln_agent::motion::Applied> {
+        self.with_motion_fs(id, root, |fs| {
+            kiln_agent::motion::apply(fs, spec, regenerate)
+        })
+    }
+
+    /// motion.json changed (saved in the code view or edited outside Kiln):
+    /// regenerate motion.css and motion.js and link them from the pages.
+    /// Returns the files that changed and a note for the user (errors in the
+    /// spec, or what was regenerated).
+    pub fn recompile_motion(&self, id: &str, root: &Path) -> (Vec<String>, Option<String>) {
+        let result = self.with_motion_fs(id, root, |fs| kiln_agent::motion::recompile(fs));
         match result {
             Ok(Ok(applied)) => {
                 let paths: Vec<String> = applied.changed.into_iter().map(|c| c.path).collect();

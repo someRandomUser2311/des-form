@@ -93,7 +93,37 @@ export type ToBridge =
 	/** Show a style change before it's written (`null` takes it back). */
 	| { type: 'liveStyle'; selector: string; prop: string; value: string | null }
 	/** Drop every live style (the file now has them, or the edit was cancelled). */
-	| { type: 'clearLive' };
+	| { type: 'clearLive' }
+	/**
+	 * Animate mode (timeline-mode URL, so the page's own motion code is left out):
+	 * build paused animations for these tracks, seeked to `at` ms; answered with `motionLoaded`.
+	 */
+	| { type: 'motionLoad'; tracks: MotionPlayTrack[]; reduced: boolean; at: number; reveal?: boolean }
+	/** Outline this track's elements (answered with `motionRects` as the page scrolls), or stop. */
+	| { type: 'motionFocus'; id: string | null }
+	/** Move every animation to this time (ms on the scene clock). */
+	| { type: 'motionSeek'; ms: number }
+	/** Cancel the animations: the page shows its resting state. */
+	| { type: 'motionClear' };
+
+/** One timeline track as the bridge plays it (a PlanTrack from kiln-motion). */
+export interface MotionPlayTrack {
+	id: string;
+	selector: string;
+	children: string | null;
+	order: 'first' | 'last' | 'center' | 'random';
+	stepMs: number;
+	delayMs: number;
+	durationMs: number;
+	/** null: infinite. */
+	iterations: number | null;
+	direction: string;
+	fill: string;
+	easing: string;
+	easingFallback: string | null;
+	keyframes: { offset: number; props: Partial<Record<string, string>> }[];
+	reduced: { offset: number; props: Partial<Record<string, string>> }[] | null;
+}
 
 /** Bridge → parent */
 export type FromBridge =
@@ -125,7 +155,13 @@ export type FromBridge =
 	| { type: 'editCancelled'; id: string }
 	| { type: 'pageError'; message: string }
 	/** Answer to reloadStyles: how many <link>s were swapped (0 = reload the page). */
-	| { type: 'stylesReloaded'; matched: number; ms: number };
+	| { type: 'stylesReloaded'; matched: number; ms: number }
+	/** Answer to motionLoad: how many elements each track animates. */
+	| { type: 'motionLoaded'; counts: Record<string, number> }
+	/** Where the focused track's elements are. */
+	| { type: 'motionRects'; id: string; rects: Rect[] }
+	/** After a click in Animate mode: tracks animating that element, nearest first. */
+	| { type: 'motionPicked'; tracks: string[] };
 
 const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const str = (v: unknown, max = 256): v is string => typeof v === 'string' && v.length <= max;
@@ -200,6 +236,15 @@ export function parseFromBridge(data: unknown): FromBridge | null {
 			return str(m.message, 4096) ? (m as FromBridge) : null;
 		case 'stylesReloaded':
 			return num(m.matched) && m.matched >= 0 && num(m.ms) ? (m as FromBridge) : null;
+		case 'motionRects':
+			return str(m.id, 64) && Array.isArray(m.rects) && m.rects.length <= 100 && m.rects.every((r) => r !== null && rectOrNull(r)) ? (m as FromBridge) : null;
+		case 'motionPicked':
+			return strArray(m.tracks, 20, 64) ? (m as FromBridge) : null;
+		case 'motionLoaded': {
+			if (!m.counts || typeof m.counts !== 'object') return null;
+			const entries = Object.entries(m.counts as Record<string, unknown>);
+			return entries.length <= 200 && entries.every(([k, v]) => k.length <= 64 && num(v) && v >= 0) ? (m as FromBridge) : null;
+		}
 		default:
 			return null;
 	}

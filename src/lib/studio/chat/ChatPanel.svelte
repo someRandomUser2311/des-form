@@ -122,6 +122,13 @@
 		composerEl?.focus();
 	}
 
+	/** Start a message about something (Animate: "Ask the agent about this track"). */
+	export function askAbout(text: string) {
+		if (!draft.trim()) draft = text;
+		else if (!draft.includes(text)) draft = `${text}\n${draft}`;
+		composerEl?.focus();
+	}
+
 	/** Briefs already sent this session (the Studio may be reopened before the run is saved). */
 	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- bookkeeping, never rendered
 	const autoSent = new Set<string>();

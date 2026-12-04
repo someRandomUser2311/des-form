@@ -138,6 +138,13 @@ export const commands = {
 	 *  Saves in a burst become one revision.
 	 */
 	writeProjectFile: (id: string, path: string, text: string, baseHash: string | null, options?: InvokeOptions) => __TAURI_INVOKE<SavedFile_Serialize>("write_project_file", { id, path, text, baseHash }, options),
+	motionState: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<MotionState_Serialize>("motion_state", { id }, options),
+	/**
+	 *  Save a spec edited on the timeline. `regenerate` lists custom-code tracks to
+	 *  overwrite with generated code; `label` names the edit in History (edits in
+	 *  a burst, like a drag, become one revision).
+	 */
+	motionWrite: (id: string, spec: MotionSpec_Deserialize, regenerate: string[], label: string, options?: InvokeOptions) => __TAURI_INVOKE<MotionSaved_Serialize>("motion_write", { id, spec, regenerate, label }, options),
 	projectHistory: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<HistoryState_Serialize>("project_history", { id }, options),
 	undoProject: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<HistoryChange_Serialize>("undo_project", { id }, options),
 	redoProject: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<HistoryChange_Serialize>("redo_project", { id }, options),
@@ -729,6 +736,21 @@ export type DevStartup_Serialize = {
 	selftest: string | null,
 };
 
+export type Direction = "normal" | "reverse" | "alternate" | "alternate-reverse";
+
+/**  A preset name, a cubic-bezier curve, or a spring. */
+export type Easing = Easing_Serialize | Easing_Deserialize;
+
+/**  A preset name, a cubic-bezier curve, or a spring. */
+export type Easing_Deserialize = 
+/**  linear, ease, ease-in, ease-out, ease-in-out, smooth, emphasized, overshoot. */
+string | ({ cubicBezier: [(number | null), (number | null), (number | null), (number | null)] }) & { spring?: never } | ({ spring: Spring_Deserialize }) & { cubicBezier?: never };
+
+/**  A preset name, a cubic-bezier curve, or a spring. */
+export type Easing_Serialize = 
+/**  linear, ease, ease-in, ease-out, ease-in-out, smooth, emphasized, overshoot. */
+string | ({ cubicBezier: [(number | null), (number | null), (number | null), (number | null)] }) & { spring?: never } | ({ spring: Spring_Serialize }) & { cubicBezier?: never };
+
 export type EditResult = EditResult_Serialize | EditResult_Deserialize;
 
 export type EditResult_Deserialize = {
@@ -849,6 +871,8 @@ export type FileText = {
 	hash: string,
 };
 
+export type Fill = "both" | "none" | "forwards" | "backwards";
+
 export type Fonts = {
 	display: string,
 	body: string,
@@ -964,12 +988,81 @@ export type ImageUrl_Serialize = {
 	detail?: string,
 };
 
+/**  A count, or `"infinite"`. */
+export type Iterations = number | null | string;
+
 /**  Text a manual edit left in a file. The agent is asked before it removes it. */
 export type KeptEdit = {
 	file: string,
 	snippet: string,
 	/**  e.g. `color of h1.title` */
 	what: string,
+};
+
+/**
+ *  Values at one point of the animation. Missing values are interpolated
+ *  from the neighbouring keyframes.
+ */
+export type Keyframe = Keyframe_Serialize | Keyframe_Deserialize;
+
+/**
+ *  Values at one point of the animation. Missing values are interpolated
+ *  from the neighbouring keyframes.
+ */
+export type Keyframe_Deserialize = {
+	opacity?: number | null,
+	/**  Translate in px. */
+	x?: number | null,
+	y?: number | null,
+	scale?: number | null,
+	/**  Degrees. */
+	rotate?: number | null,
+	/**  Blur radius in px. */
+	blur?: number | null,
+	/**  Percent hidden from the bottom (a clip-path inset reveal), 0–100. */
+	clip?: number | null,
+	/**  A CSS box-shadow. */
+	shadow?: string | null,
+	color?: string | null,
+	background?: string | null,
+	/**  Layout properties: allowed, but flagged as a performance risk. */
+	width?: string | null,
+	height?: string | null,
+} & ({
+	/**  0 to 1. */
+	offset: number | null,
+	o?: never,
+} | {
+	/**  0 to 1. */
+	o: number | null,
+	offset?: never,
+});
+
+/**
+ *  Values at one point of the animation. Missing values are interpolated
+ *  from the neighbouring keyframes.
+ */
+export type Keyframe_Serialize = {
+	/**  0 to 1. */
+	offset: number | null,
+	opacity?: number | null,
+	/**  Translate in px. */
+	x?: number | null,
+	y?: number | null,
+	scale?: number | null,
+	/**  Degrees. */
+	rotate?: number | null,
+	/**  Blur radius in px. */
+	blur?: number | null,
+	/**  Percent hidden from the bottom (a clip-path inset reveal), 0–100. */
+	clip?: number | null,
+	/**  A CSS box-shadow. */
+	shadow?: string,
+	color?: string,
+	background?: string,
+	/**  Layout properties: allowed, but flagged as a performance risk. */
+	width?: string,
+	height?: string,
 };
 
 /**  Errors surfaced to the UI. Messages must never contain secrets (API keys, auth headers). */
@@ -1133,6 +1226,69 @@ export type ModelSource =
 /**  An Azure deployment name. */
 "deployment";
 
+export type MotionSaved = MotionSaved_Serialize | MotionSaved_Deserialize;
+
+export type MotionSaved_Deserialize = {
+	state: MotionState_Deserialize,
+	/**  Files written (motion.json, motion.css, motion.js, linked pages). */
+	changed: string[],
+};
+
+export type MotionSaved_Serialize = {
+	state: MotionState_Serialize,
+	/**  Files written (motion.json, motion.css, motion.js, linked pages). */
+	changed: string[],
+};
+
+export type MotionSpec = MotionSpec_Serialize | MotionSpec_Deserialize;
+
+export type MotionSpec_Deserialize = {
+	version: number,
+	scenes?: Scene_Deserialize[],
+};
+
+export type MotionSpec_Serialize = {
+	version: number,
+	scenes: Scene_Serialize[],
+};
+
+/**  Everything the Animate timeline needs. A missing motion.json is an empty spec. */
+export type MotionState = MotionState_Serialize | MotionState_Deserialize;
+
+/**  Everything the Animate timeline needs. A missing motion.json is an empty spec. */
+export type MotionState_Deserialize = {
+	spec: MotionSpec_Deserialize,
+	/**
+	 *  motion.json doesn't parse or validate (then `spec` is empty and the
+	 *  timeline is read-only until it's fixed in the code view).
+	 */
+	errors: string[],
+	plan: PlaybackPlan_Deserialize,
+	perf: PerfReport,
+	/**  Tracks whose generated code was edited by hand (read-only on the timeline). */
+	custom: string[],
+	/**  The generated code, for the Code tab. */
+	css: string,
+	js: string,
+};
+
+/**  Everything the Animate timeline needs. A missing motion.json is an empty spec. */
+export type MotionState_Serialize = {
+	spec: MotionSpec_Serialize,
+	/**
+	 *  motion.json doesn't parse or validate (then `spec` is empty and the
+	 *  timeline is read-only until it's fixed in the code view).
+	 */
+	errors: string[],
+	plan: PlaybackPlan_Serialize,
+	perf: PerfReport,
+	/**  Tracks whose generated code was edited by hand (read-only on the timeline). */
+	custom: string[],
+	/**  The generated code, for the Code tab. */
+	css: string,
+	js: string,
+};
+
 export type NewComment = NewComment_Serialize | NewComment_Deserialize;
 
 export type NewComment_Deserialize = {
@@ -1226,14 +1382,127 @@ export type OpenedProject_Serialize = {
 	designSystem: DesignSystem_Serialize | null,
 };
 
+export type Order = "first" | "last" | "center" | "random";
+
 export type Part = Part_Serialize | Part_Deserialize;
 
 export type Part_Deserialize = { type: "text"; text: string } | { type: "image_url"; image_url: ImageUrl_Deserialize };
 
 export type Part_Serialize = { type: "text"; text: string } | { type: "image_url"; image_url: ImageUrl_Serialize };
 
+export type PerfClass = 
+/**  Only transform and opacity. */
+"compositor" | 
+/**  Repaints every frame (filter, clip-path, shadow, colours). */
+"paint" | 
+/**  Recalculates layout every frame (width, height). */
+"layout";
+
+export type PerfReport = {
+	tracks: TrackPerf[],
+	warnings: string[],
+};
+
 /**  A choice from the composer's model menu. */
 export type Pin = { kind: "role"; role: AgentRole } | { kind: "model"; modelId: string };
+
+export type PlanFrame = {
+	offset: number | null,
+	/**  WAAPI property names (opacity, transform, clipPath…) to values. */
+	props: { [key in string]: string },
+};
+
+export type PlanScene = PlanScene_Serialize | PlanScene_Deserialize;
+
+export type PlanScene_Deserialize = {
+	id: string,
+	title: string,
+	/**  load, scroll, hover, press, focus, state or loop. */
+	trigger: string,
+	target?: string | null,
+	tracks: PlanTrack_Deserialize[],
+};
+
+export type PlanScene_Serialize = {
+	id: string,
+	title: string,
+	/**  load, scroll, hover, press, focus, state or loop. */
+	trigger: string,
+	target: string | null,
+	tracks: PlanTrack_Serialize[],
+};
+
+/**
+ *  One track, ready for `Element.animate()`: delays for staggered children
+ *  come from [`stagger_index`] (kmOrder in motion.js).
+ */
+export type PlanTrack = PlanTrack_Serialize | PlanTrack_Deserialize;
+
+/**
+ *  One track, ready for `Element.animate()`: delays for staggered children
+ *  come from [`stagger_index`] (kmOrder in motion.js).
+ */
+export type PlanTrack_Deserialize = {
+	id: string,
+	selector: string,
+	/**  Selector for the animated elements (the selector or its staggered children). */
+	elements: string,
+	children?: string | null,
+	order: Order,
+	stepMs: number,
+	delayMs: number,
+	durationMs: number,
+	/**  None: infinite. */
+	iterations?: number | null,
+	direction: string,
+	fill: string,
+	easing: string,
+	/**  For springs where `linear()` isn't supported. */
+	easingFallback?: string | null,
+	easingLabel: string,
+	keyframes: PlanFrame[],
+	/**  With reduced motion; None for no animation. */
+	reduced?: PlanFrame[] | null,
+	perf: PerfClass,
+};
+
+/**
+ *  One track, ready for `Element.animate()`: delays for staggered children
+ *  come from [`stagger_index`] (kmOrder in motion.js).
+ */
+export type PlanTrack_Serialize = {
+	id: string,
+	selector: string,
+	/**  Selector for the animated elements (the selector or its staggered children). */
+	elements: string,
+	children: string | null,
+	order: Order,
+	stepMs: number,
+	delayMs: number,
+	durationMs: number,
+	/**  None: infinite. */
+	iterations: number | null,
+	direction: string,
+	fill: string,
+	easing: string,
+	/**  For springs where `linear()` isn't supported. */
+	easingFallback: string | null,
+	easingLabel: string,
+	keyframes: PlanFrame[],
+	/**  With reduced motion; None for no animation. */
+	reduced: PlanFrame[] | null,
+	perf: PerfClass,
+};
+
+export type PlaybackPlan = PlaybackPlan_Serialize | PlaybackPlan_Deserialize;
+
+export type PlaybackPlan_Deserialize = {
+	scenes: PlanScene_Deserialize[],
+};
+
+export type PlaybackPlan_Serialize = {
+	scenes: PlanScene_Serialize[],
+};
 
 /**  Files in an open project changed outside Kiln. */
 export type ProjectChanged = {
@@ -1425,6 +1694,15 @@ export type ProviderRow_Serialize = {
 	createdAt: number,
 	updatedAt: number,
 };
+
+/**  What the animation does when the user asks for reduced motion. */
+export type ReducedMotion = 
+/**  A short fade: only the opacity changes (default). */
+"opacity" | 
+/**  No animation at all. */
+"none" | 
+/**  Keep the full animation (for essential motion only). */
+"keep";
 
 export type RevisionRow = RevisionRow_Serialize | RevisionRow_Deserialize;
 
@@ -1751,6 +2029,27 @@ export type SavedFile_Serialize = {
 	notice: string | null,
 };
 
+/**  Animations that share a trigger, shown together on the timeline. */
+export type Scene = Scene_Serialize | Scene_Deserialize;
+
+/**  Animations that share a trigger, shown together on the timeline. */
+export type Scene_Deserialize = {
+	id: string,
+	/**  Shown on the timeline; defaults to a description of the trigger. */
+	name?: string,
+	trigger: Trigger_Deserialize,
+	tracks?: Track_Deserialize[],
+};
+
+/**  Animations that share a trigger, shown together on the timeline. */
+export type Scene_Serialize = {
+	id: string,
+	/**  Shown on the timeline; defaults to a description of the trigger. */
+	name?: string,
+	trigger: Trigger_Serialize,
+	tracks: Track_Serialize[],
+};
+
 /**  A selected element attached to a message. */
 export type SelectionRef = SelectionRef_Serialize | SelectionRef_Deserialize;
 
@@ -1830,6 +2129,41 @@ export type SnapRect = {
 	y: number | null,
 	w: number | null,
 	h: number | null,
+};
+
+export type Spring = Spring_Serialize | Spring_Deserialize;
+
+export type Spring_Deserialize = {
+	stiffness: number | null,
+	damping: number | null,
+	mass?: number | null,
+};
+
+export type Spring_Serialize = {
+	stiffness: number | null,
+	damping: number | null,
+	mass: number | null,
+};
+
+/**  Play the animation on the selector's matching children, one after another. */
+export type Stagger = Stagger_Serialize | Stagger_Deserialize;
+
+/**  Play the animation on the selector's matching children, one after another. */
+export type Stagger_Deserialize = {
+	/**  Selector for the direct children to animate, e.g. ".card". */
+	children: string,
+	/**  Seconds between one child and the next. */
+	step: number | null,
+	order?: Order,
+};
+
+/**  Play the animation on the selector's matching children, one after another. */
+export type Stagger_Serialize = {
+	/**  Selector for the direct children to animate, e.g. ".card". */
+	children: string,
+	/**  Seconds between one child and the next. */
+	step: number | null,
+	order?: Order,
 };
 
 /**  Normalised streaming events, the same for every provider. */
@@ -2038,6 +2372,45 @@ export type ToolResult_Serialize = {
 
 export type ToolStatus = "running" | "ok" | "error";
 
+/**  One animation on one element, or on a staggered group of its children. */
+export type Track = Track_Serialize | Track_Deserialize;
+
+export type TrackPerf = {
+	id: string,
+	class: PerfClass,
+	note: string,
+};
+
+/**  One animation on one element, or on a staggered group of its children. */
+export type Track_Deserialize = {
+	id: string,
+	selector: string,
+	stagger?: Stagger_Deserialize | null,
+	delay?: number | null,
+	duration: number | null,
+	iterations?: Iterations,
+	direction?: Direction,
+	fill?: Fill,
+	easing?: Easing_Deserialize,
+	reducedMotion?: ReducedMotion,
+	keyframes: Keyframe_Deserialize[],
+};
+
+/**  One animation on one element, or on a staggered group of its children. */
+export type Track_Serialize = {
+	id: string,
+	selector: string,
+	stagger?: Stagger_Serialize,
+	delay: number | null,
+	duration: number | null,
+	iterations?: Iterations,
+	direction?: Direction,
+	fill?: Fill,
+	easing: Easing_Serialize,
+	reducedMotion?: ReducedMotion,
+	keyframes: Keyframe_Serialize[],
+};
+
 /**  A chat as the Studio shows it. Tool results (what the model read) are left out. */
 export type Transcript = Transcript_Serialize | Transcript_Deserialize;
 
@@ -2064,6 +2437,51 @@ export type Transcript_Serialize = {
 	/**  Compactions in effect, oldest first. */
 	compactions: CompactionRow_Serialize[],
 };
+
+/**  When a scene plays. `target` defaults to each track's own element. */
+export type Trigger = Trigger_Serialize | Trigger_Deserialize;
+
+/**  When a scene plays. `target` defaults to each track's own element. */
+export type Trigger_Deserialize = 
+/**  Once, when the page loads. */
+{ type: "load" } | 
+/**  When `target` scrolls into view (IntersectionObserver). */
+{ type: "scroll"; target?: string | null; 
+/**  Fraction of the target that must be visible, 0–1. */
+threshold?: number | null; 
+/**  Play once (default), or again each time it comes back into view. */
+once?: boolean } | 
+/**  While the pointer is over `target` (a CSS transition; reverses on leave). */
+{ type: "hover"; target?: string | null } | 
+/**  On pointer down on `target` (Web Animations API). */
+{ type: "press"; target?: string | null } | 
+/**  On keyboard focus (`:focus-visible`). */
+{ type: "focus"; target?: string | null } | 
+/**  While `target` has `class` (a CSS transition; reverses when removed). */
+{ type: "state"; target: string; class: string } | 
+/**  Repeats forever from page load. */
+{ type: "loop" };
+
+/**  When a scene plays. `target` defaults to each track's own element. */
+export type Trigger_Serialize = 
+/**  Once, when the page loads. */
+{ type: "load" } | 
+/**  When `target` scrolls into view (IntersectionObserver). */
+{ type: "scroll"; target?: string; 
+/**  Fraction of the target that must be visible, 0–1. */
+threshold: number | null; 
+/**  Play once (default), or again each time it comes back into view. */
+once: boolean } | 
+/**  While the pointer is over `target` (a CSS transition; reverses on leave). */
+{ type: "hover"; target?: string } | 
+/**  On pointer down on `target` (Web Animations API). */
+{ type: "press"; target?: string } | 
+/**  On keyboard focus (`:focus-visible`). */
+{ type: "focus"; target?: string } | 
+/**  While `target` has `class` (a CSS transition; reverses when removed). */
+{ type: "state"; target: string; class: string } | 
+/**  Repeats forever from page load. */
+{ type: "loop" };
 
 export type UndoCheck = {
 	compactionId: string,

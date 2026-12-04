@@ -52,7 +52,13 @@ pub struct ServeOptions {
     /// Origin the preview is served from, e.g. `kiln-preview://localhost`.
     pub origin: String,
     pub asset_mode: AssetMode,
+    /// Timeline mode (Animate): `motion.css` and `motion.js` are served empty,
+    /// so only the bridge animates the page and the timeline can scrub it.
+    pub timeline: bool,
 }
+
+/// Generated motion files left out in timeline mode.
+pub const MOTION_CODE_FILES: [&str; 2] = ["motion.css", "motion.js"];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Response {
@@ -101,7 +107,11 @@ pub fn serve_bridge() -> Response {
 /// Serve one file of a project. HTML gets element ids, the bridge and a CSP.
 pub fn serve_file(root: &Path, rel: &str, opts: &ServeOptions) -> Result<Response, PreviewError> {
     let (path, rel) = resolve_file(root, rel)?;
-    let bytes = std::fs::read(&path)?;
+    let bytes = if opts.timeline && MOTION_CODE_FILES.contains(&rel.as_str()) {
+        Vec::new()
+    } else {
+        std::fs::read(&path)?
+    };
     let content_type = mime::content_type(&rel);
     let mut headers = vec![
         ("Content-Type", content_type.to_string()),
@@ -137,5 +147,35 @@ pub fn error_response(err: &PreviewError) -> Response {
             ("Access-Control-Allow-Origin", "*".into()),
         ],
         body: err.to_string().into_bytes(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn timeline_mode_leaves_out_the_generated_motion_code() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("motion.css"), ".a{opacity:0}").unwrap();
+        std::fs::write(dir.path().join("motion.js"), "kmReduce()").unwrap();
+        std::fs::write(dir.path().join("styles.css"), ".b{}").unwrap();
+        let mut opts = ServeOptions {
+            origin: "http://x".into(),
+            asset_mode: AssetMode::FullyLocal,
+            timeline: false,
+        };
+        let body = |rel: &str, o: &ServeOptions| serve_file(dir.path(), rel, o).unwrap().body;
+        assert_eq!(body("motion.css", &opts), b".a{opacity:0}");
+        opts.timeline = true;
+        assert!(body("motion.css", &opts).is_empty());
+        assert!(body("motion.js", &opts).is_empty());
+        assert_eq!(body("styles.css", &opts), b".b{}");
+        let res = serve_file(dir.path(), "motion.js", &opts).unwrap();
+        assert!(
+            res.headers
+                .iter()
+                .any(|(k, v)| *k == "Content-Type" && v.contains("javascript"))
+        );
     }
 }

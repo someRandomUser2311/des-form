@@ -3,11 +3,12 @@
 		BRIDGE_VERSION,
 		parseFromBridge,
 		type FromBridge,
+		type MotionPlayTrack,
 		type PreviewMode,
 		type Rect,
 		type ToBridge
 	} from '#lib/bridge/protocol.ts';
-	import type { Snippet } from 'svelte';
+	import { untrack, type Snippet } from 'svelte';
 	import type { SnapRect } from '#lib/ipc/comments.ts';
 	import { PreviewError, type EditResult, type ElementEdit, type PreviewApi } from '#lib/ipc/preview.ts';
 	import { Inspection, type Inspected } from '#lib/studio/inspect/inspection.svelte.ts';
@@ -49,6 +50,18 @@
 		/** Drawn next to this element (a comment popover), in canvas pixels. */
 		popAnchor?: string | null;
 		popover?: Snippet<[{ left: number; top: number }]>;
+		/**
+		 * Animate mode: the page is served without its generated motion code and
+		 * these tracks are played by the bridge, paused at `motionTime` (ms).
+		 */
+		motion?: { tracks: MotionPlayTrack[]; reduced: boolean; reveal?: boolean } | null;
+		motionTime?: number;
+		/** Track whose elements are outlined, with this label. */
+		motionFocus?: { id: string; label: string } | null;
+		/** How many elements each track animates (after every load). */
+		onMotionLoaded?: (counts: Record<string, number>) => void;
+		/** A click in the preview hit elements of these tracks (nearest first). */
+		onMotionPicked?: (tracks: string[]) => void;
 	}
 
 
@@ -73,7 +86,12 @@
 		onPin,
 		onComment,
 		popAnchor = null,
-		popover
+		popover,
+		motion = null,
+		motionTime = 0,
+		motionFocus = null,
+		onMotionLoaded,
+		onMotionPicked
 	}: Props = $props();
 
 	const own = new Inspection();
@@ -158,7 +176,8 @@
 	let busy = $state(false);
 	const scrollByFile: Record<string, { x: number; y: number }> = {};
 
-	const src = $derived(`${origin}/p/${projectId}/${encodeURI(srcFile)}?r=${reloadToken}.${localReload}`);
+	const timeline = $derived(motion !== null);
+	const src = $derived(`${origin}/p/${projectId}/${timeline ? '~t/' : ''}${encodeURI(srcFile)}?r=${reloadToken}.${localReload}`);
 
 	function post(msg: ToBridge) {
 		port?.postMessage(msg);
@@ -183,6 +202,23 @@
 	$effect(() => {
 		if (insp.revealSeq && insp.selected[0]) post({ type: 'reveal', id: insp.selected[0] });
 	});
+
+	// Animate: (re)build the animations when the tracks change, seek as the playhead moves.
+	function postMotion() {
+		if (motion) post({ type: 'motionLoad', tracks: $state.snapshot(motion.tracks) as MotionPlayTrack[], reduced: motion.reduced, at: motionTime, reveal: motion.reveal });
+		else post({ type: 'motionClear' });
+	}
+	let motionBoxes = $state<Rect[]>([]);
+	$effect(() => {
+		const id = motionFocus?.id ?? null;
+		if (!id) motionBoxes = [];
+		post({ type: 'motionFocus', id });
+	});
+	$effect(() => {
+		void motion;
+		untrack(postMotion);
+	});
+	$effect(() => post({ type: 'motionSeek', ms: motionTime }));
 
 	/** Ask again for the selected element's computed styles (after a style change). */
 	export function refreshInspect() {
@@ -234,6 +270,8 @@
 				post({ type: 'setMode', mode });
 				const saved = scrollByFile[f];
 				if (saved) post({ type: 'restoreScroll', ...saved });
+				postMotion();
+				post({ type: 'motionFocus', id: motionFocus?.id ?? null });
 				await loadMap(f);
 				break;
 			}
@@ -294,6 +332,15 @@
 				break;
 			case 'pageError':
 				onEvent?.(`Page error: ${msg.message}`, 'error');
+				break;
+			case 'motionLoaded':
+				onMotionLoaded?.(msg.counts);
+				break;
+			case 'motionRects':
+				motionBoxes = motionFocus && msg.id === motionFocus.id ? msg.rects : [];
+				break;
+			case 'motionPicked':
+				onMotionPicked?.(msg.tracks);
 				break;
 			case 'stylesReloaded': {
 				const waiters = styleWaiters;
@@ -478,6 +525,13 @@
 	<div class="frame" style:width="{view.w}px" style:height="{view.h}px" style:transform="scale({view.s})">
 		<iframe bind:this={iframe} title="Design preview" sandbox="allow-scripts" {src} onload={connect}></iframe>
 		<div class="overlay" aria-hidden="true">
+			{#if motionFocus}
+				{#each motionBoxes as r, i (i)}
+					<div class="box motion" data-motion-box style:left="{r.x}px" style:top="{r.y}px" style:width="{r.w}px" style:height="{r.h}px">
+						{#if i === 0}<span class="tag" class:below={r.y < 24}>{motionFocus.label}</span>{/if}
+					</div>
+				{/each}
+			{/if}
 			{#each selectedEls as s (s.id)}
 				<div class="box sel" class:rt={s.runtime} data-sel={s.id} style:left="{s.rect.x}px" style:top="{s.rect.y}px" style:width="{s.rect.w}px" style:height="{s.rect.h}px">
 					<span class="tag sel-tag" class:below={s.rect.y < 24}>{tagLabel(s.id, s.rect)}</span>
@@ -535,7 +589,12 @@
 		display: block;
 		background: #fff;
 	}
+	/* Undo the global .overlay (a modal backdrop): hidden, dimmed, padded, fixed. */
 	.overlay {
+		display: block;
+		background: none;
+		padding: 0;
+		z-index: auto;
 		position: absolute;
 		inset: 0;
 		pointer-events: none;
@@ -569,6 +628,10 @@
 	}
 	.box.rt {
 		outline-style: dashed;
+	}
+	.box.motion {
+		outline: 2px solid var(--accent);
+		background: color-mix(in srgb, var(--accent) 5%, transparent);
 	}
 	.sel-tag {
 		background: var(--text);

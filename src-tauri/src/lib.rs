@@ -80,6 +80,8 @@ fn specta_builder() -> Builder<tauri::Wry> {
             commands::projects::project_files,
             commands::projects::read_project_file,
             commands::projects::write_project_file,
+            commands::motion::motion_state,
+            commands::motion::motion_write,
             commands::projects::project_history,
             commands::projects::undo_project,
             commands::projects::redo_project,

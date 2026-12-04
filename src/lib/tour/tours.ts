@@ -6,7 +6,7 @@
 
 import type { Side } from '#lib/ui/placement.ts';
 
-export type TourId = 'app' | 'studio';
+export type TourId = 'app' | 'studio' | 'animate';
 
 export interface TourStep {
 	/** `data-tour` value of the element to highlight; none = a centred card. */
@@ -189,6 +189,35 @@ export const TOURS: Record<TourId, Tour> = {
 				side: 'bottom'
 			}
 		]
+	},
+	animate: {
+		id: 'animate',
+		title: 'Animate tour',
+		route: '/studio/',
+		steps: [
+			{
+				title: 'Animate mode',
+				body: "Every animation lives in motion.json. Kiln turns it into plain CSS and Web Animations code (motion.css, motion.js), and the timeline plays exactly that code, so what you scrub is what ships."
+			},
+			{
+				target: 'animate.timeline',
+				title: 'Scenes and the timeline',
+				body: 'One scene per trigger: page load, scroll, hover, press… Drag a bar to change its delay, a diamond to retime it, and the ruler to scrub. Space plays and pauses.',
+				side: 'top'
+			},
+			{
+				target: 'animate.inspector',
+				title: 'Timing, easing and presets',
+				body: 'Click a track or an element to edit its trigger, duration, easing curve or spring, stagger and keyframes, or apply one of the presets. Every change regenerates the code.',
+				side: 'left'
+			},
+			{
+				target: 'studio.animate',
+				title: 'Back to Design',
+				body: 'Switch back to Design to see the page with its real motion code running.',
+				side: 'bottom'
+			}
+		]
 	}
 };
 
@@ -199,7 +228,7 @@ export const TIPS_KEY = 'kiln.tips';
 export function parseSeen(raw: string | null): TourId[] {
 	try {
 		const v = JSON.parse(raw ?? '{}') as { seen?: unknown };
-		return Array.isArray(v.seen) ? v.seen.filter((x): x is TourId => x === 'app' || x === 'studio') : [];
+		return Array.isArray(v.seen) ? v.seen.filter((x): x is TourId => x === 'app' || x === 'studio' || x === 'animate') : [];
 	} catch {
 		return [];
 	}

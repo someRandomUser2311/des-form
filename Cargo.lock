@@ -3441,6 +3441,7 @@ dependencies = [
  "axum",
  "kiln-agent",
  "kiln-export",
+ "kiln-motion",
  "kiln-preview",
  "kiln-sourcemap",
  "serde",

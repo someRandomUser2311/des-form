@@ -59,7 +59,7 @@ function toError(e: unknown): IpcError {
 	return new IpcError(String(e), 'internal');
 }
 
-async function call<T>(f: () => Promise<T>): Promise<T> {
+export async function call<T>(f: () => Promise<T>): Promise<T> {
 	if (!isTauri()) throw new IpcError('Projects need the Kiln app (this is a plain browser).', 'internal');
 	try {
 		return await f();

@@ -64,7 +64,11 @@ pub fn handle(
     let path = request.uri().path();
     let result = match parse_route(path) {
         Some(PreviewRoute::Bridge) => Ok(serve_bridge()),
-        Some(PreviewRoute::ProjectFile { project_id, rel }) => {
+        Some(PreviewRoute::ProjectFile {
+            project_id,
+            rel,
+            timeline,
+        }) => {
             match state.root(&project_id).or_else(|| {
                 let root = lookup(&project_id)?;
                 state.register(project_id.clone(), root.clone());
@@ -76,6 +80,7 @@ pub fn handle(
                     &ServeOptions {
                         origin: origin(),
                         asset_mode: state.asset_mode(),
+                        timeline,
                     },
                 ),
                 None => Err(kiln_preview::PreviewError::NotFound),

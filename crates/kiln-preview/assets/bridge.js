@@ -140,6 +140,10 @@
 			if (el) rects[id] = rectOf(el);
 		}
 		send({ type: 'rects', rects });
+		if (motionFocus) {
+			const t = motionTracks.find((x) => x.id === motionFocus);
+			send({ type: 'motionRects', id: motionFocus, rects: t ? motionTargets(t).slice(0, 100).map((x) => rectOf(x.el)) : [] });
+		}
 	};
 	const scheduleRects = () => {
 		if (!rafPending) {
@@ -212,6 +216,7 @@
 		const quote = quoteIn(hit);
 		send({ type: 'click', id, rect: hit ? rectOf(hit) : null, shift: e.shiftKey, runtime: runtime ? describe(runtime, true) : null, quote });
 		if (quote) getSelection()?.removeAllRanges();
+		if (motionTracks.length && e.target instanceof Element) send({ type: 'motionPicked', tracks: motionPick(e.target) });
 	};
 
 	/** @param {MouseEvent} e */
@@ -393,6 +398,178 @@
 		send({ type: 'key', key: k, shift: e.shiftKey, meta, alt });
 	};
 
+	// ---------------------------------------------------------------- motion
+	// Animate mode serves the page without motion.css/motion.js (timeline mode);
+	// the parent sends the playback plan and the bridge builds paused WAAPI
+	// animations from it, then seeks them to the playhead.
+
+	/** @type {Animation[]} */
+	let motionAnims = [];
+	/** Tracks of the loaded scene (for picking and outlines). */
+	/** @type {any[]} */
+	let motionTracks = [];
+	/** Track whose elements are outlined (their rects are reported with the others). */
+	/** @type {string | null} */
+	let motionFocus = null;
+	const MOTION_PROP = /^[a-zA-Z]{1,32}$/;
+
+	/** Stagger position of child i of n; the same as kmOrder in motion.js. */
+	/** @param {number} i @param {number} n @param {string} order */
+	const kmOrder = (i, n, order) => {
+		if (order === 'last') return n - 1 - i;
+		if (order === 'center') return Math.abs(i - (n - 1) / 2);
+		if (order === 'random') {
+			const p = [...Array(n).keys()];
+			let s = (Math.imul(n, 2654435761) ^ 0x9e3779b9) >>> 0;
+			for (let k = n - 1; k > 0; k--) {
+				s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+				const j = s % (k + 1);
+				[p[k], p[j]] = [p[j], p[k]];
+			}
+			return p.indexOf(i);
+		}
+		return i;
+	};
+
+	/** @param {unknown} frames @returns {Keyframe[] | null} */
+	const motionFrames = (frames) => {
+		if (!Array.isArray(frames) || frames.length > 64) return null;
+		/** @type {Keyframe[]} */
+		const out = [];
+		for (const f of frames) {
+			const offset = Number(f?.offset);
+			if (!Number.isFinite(offset) || offset < 0 || offset > 1 || !f.props || typeof f.props !== 'object') return null;
+			/** @type {Keyframe} */
+			const k = { offset };
+			for (const [prop, value] of Object.entries(f.props)) {
+				if (MOTION_PROP.test(prop) && safeCss(value)) k[prop] = value;
+			}
+			out.push(k);
+		}
+		return out;
+	};
+
+	/** @param {string} sel */
+	const queryAll = (sel) => {
+		try {
+			return safeCss(sel) ? [...document.querySelectorAll(sel)] : [];
+		} catch {
+			return [];
+		}
+	};
+
+	/** The animated elements of a track and their stagger index. */
+	/** @param {any} t @returns {{ el: Element, i: number, n: number }[]} */
+	const motionTargets = (t) => {
+		const containers = queryAll(String(t.selector));
+		if (!t.children) return containers.map((el) => ({ el, i: 0, n: 1 }));
+		/** @type {{ el: Element, i: number, n: number }[]} */
+		const out = [];
+		for (const c of containers) {
+			/** @type {Element[]} */
+			let kids;
+			try {
+				kids = [...c.children].filter((k) => safeCss(t.children) && k.matches(String(t.children)));
+			} catch {
+				kids = [];
+			}
+			kids.forEach((el, i) => out.push({ el, i, n: kids.length }));
+		}
+		return out;
+	};
+
+	const motionClear = () => {
+		for (const a of motionAnims) a.cancel();
+		motionAnims = [];
+		motionTracks = [];
+	};
+
+	/**
+	 * Tracks that animate the clicked element or an ancestor at most two levels
+	 * up (or its staggered group), nearest first.
+	 * @param {Element} target
+	 */
+	const motionPick = (target) => {
+		/** @type {{ id: string, depth: number }[]} */
+		const hits = [];
+		for (const t of motionTracks) {
+			let best = Infinity;
+			const els = [...motionTargets(t).map((x) => x.el), ...queryAll(String(t.selector))];
+			for (const el of els) {
+				let d = 0;
+				for (let a = /** @type {Element | null} */ (target); a && d <= 2; a = a.parentElement, d++) {
+					if (a === el) {
+						best = Math.min(best, d);
+						break;
+					}
+				}
+			}
+			if (best <= 2) hits.push({ id: String(t.id).slice(0, 64), depth: best });
+		}
+		return hits.sort((a, b) => a.depth - b.depth).slice(0, 20).map((h) => h.id);
+	};
+
+	/** Scroll the first element of the scene into view, if it's off screen. */
+	const motionReveal = () => {
+		for (const t of motionTracks) {
+			const el = motionTargets(t)[0]?.el ?? queryAll(String(t.selector))[0];
+			if (!el) continue;
+			const r = el.getBoundingClientRect();
+			if (r.bottom < 0 || r.top > innerHeight) el.scrollIntoView({ block: 'center' });
+			return;
+		}
+	};
+
+	/** @param {any[]} tracks @param {boolean} reduced @param {number} at @param {boolean} reveal */
+	const motionLoad = (tracks, reduced, at, reveal) => {
+		motionClear();
+		motionTracks = tracks.slice(0, 200).filter((t) => typeof t?.id === 'string');
+		/** @type {Record<string, number>} */
+		const counts = {};
+		for (const t of tracks.slice(0, 200)) {
+			if (typeof t?.id !== 'string') continue;
+			const targets = motionTargets(t);
+			counts[t.id.slice(0, 64)] = targets.length;
+			const frames = motionFrames(reduced ? t.reduced : t.keyframes);
+			if (!frames || frames.length === 0) continue;
+			const easing =
+				typeof t.easing === 'string' && CSS.supports('animation-timing-function', t.easing)
+					? t.easing
+					: typeof t.easingFallback === 'string' && CSS.supports('animation-timing-function', t.easingFallback)
+						? t.easingFallback
+						: 'ease';
+			const iterations = t.iterations === null ? Infinity : Math.max(0, Number(t.iterations) || 1);
+			const direction = ['normal', 'reverse', 'alternate', 'alternate-reverse'].includes(t.direction) ? t.direction : 'normal';
+			const fill = ['none', 'forwards', 'backwards', 'both'].includes(t.fill) ? t.fill : 'both';
+			for (const { el, i, n } of targets) {
+				try {
+					const a = el.animate(frames, {
+						duration: Math.max(1, Number(t.durationMs) || 1),
+						delay: (Number(t.delayMs) || 0) + kmOrder(i, n, String(t.order)) * (Number(t.stepMs) || 0),
+						iterations,
+						direction,
+						fill,
+						easing
+					});
+					a.pause();
+					a.currentTime = at;
+					motionAnims.push(a);
+				} catch {
+					// A value WAAPI rejects: skip this element rather than the whole plan.
+				}
+			}
+		}
+		send({ type: 'motionLoaded', counts });
+		if (reveal) motionReveal();
+		scheduleRects();
+	};
+
+	/** @param {number} ms */
+	const motionSeek = (ms) => {
+		for (const a of motionAnims) a.currentTime = ms;
+		if (motionFocus) scheduleRects();
+	};
+
 	/** @param {MessageEvent} e */
 	const onParent = (e) => {
 		/** @type {ToBridge} */
@@ -454,6 +631,19 @@
 			case 'clearLive':
 				live.clear();
 				renderLive();
+				break;
+			case 'motionLoad':
+				if (Array.isArray(msg.tracks)) motionLoad(msg.tracks, msg.reduced === true, Math.max(0, Number(msg.at) || 0), msg.reveal === true);
+				break;
+			case 'motionFocus':
+				motionFocus = typeof msg.id === 'string' ? msg.id.slice(0, 64) : null;
+				scheduleRects();
+				break;
+			case 'motionSeek':
+				motionSeek(Math.max(0, Number(msg.ms) || 0));
+				break;
+			case 'motionClear':
+				motionClear();
 				break;
 			case 'restoreScroll':
 				pendingScroll = { x: Number(msg.x) || 0, y: Number(msg.y) || 0, until: performance.now() + 2000 };

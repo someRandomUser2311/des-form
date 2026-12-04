@@ -4,6 +4,7 @@ pub mod chat;
 pub mod comments;
 pub mod context;
 pub mod dev;
+pub mod motion;
 pub mod preview;
 pub mod projects;
 pub mod providers;

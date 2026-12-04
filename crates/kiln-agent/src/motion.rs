@@ -3,8 +3,9 @@
 //! from every page). The app uses [`apply`] too, when motion.json is saved
 //! from the code view.
 
-use kiln_motion::{CSS_FILE, JS_FILE, MotionSpec, SPEC_FILE};
+use kiln_motion::{CSS_FILE, JS_FILE, MotionSpec, PerfReport, PlaybackPlan, SPEC_FILE};
 use kiln_providers::ToolDef;
+use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::fs::ProjectFs;
@@ -35,6 +36,43 @@ pub fn definitions(write: bool) -> Vec<ToolDef> {
         ));
     }
     d
+}
+
+/// Everything the Animate timeline needs. A missing motion.json is an empty spec.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+pub struct MotionState {
+    pub spec: MotionSpec,
+    /// motion.json doesn't parse or validate (then `spec` is empty and the
+    /// timeline is read-only until it's fixed in the code view).
+    pub errors: Vec<String>,
+    pub plan: PlaybackPlan,
+    pub perf: PerfReport,
+    /// Tracks whose generated code was edited by hand (read-only on the timeline).
+    pub custom: Vec<String>,
+    /// The generated code, for the Code tab.
+    pub css: String,
+    pub js: String,
+}
+
+pub fn state(fs: &dyn ProjectFs) -> MotionState {
+    let read = |p: &str| fs.read(p).ok().flatten().unwrap_or_default();
+    let (spec, errors) = match kiln_motion::parse(&read(SPEC_FILE)) {
+        Ok(s) => (s, vec![]),
+        Err(e) => (MotionSpec::default(), e),
+    };
+    let css = read(CSS_FILE);
+    let js = read(JS_FILE);
+    MotionState {
+        plan: kiln_motion::playback_plan(&spec),
+        perf: kiln_motion::perf(&spec),
+        custom: kiln_motion::custom_tracks(&css, &js),
+        spec,
+        errors,
+        css,
+        js,
+    }
 }
 
 /// One file changed by [`apply`]: path, lines added, lines removed.

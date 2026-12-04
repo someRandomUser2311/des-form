@@ -25,7 +25,7 @@ export async function installFakeBackend(
 			if (window.top !== window) return;
 			if (!sessionStorage.getItem('fake.tours')) {
 				sessionStorage.setItem('fake.tours', '1');
-				localStorage.setItem('kiln.tours.v1', JSON.stringify({ seen: ['app', 'studio'] }));
+				localStorage.setItem('kiln.tours.v1', JSON.stringify({ seen: ['app', 'studio', 'animate'] }));
 			}
 		});
 	}
@@ -61,6 +61,8 @@ export async function installFakeBackend(
 			ctxPerMessage: 400,
 			/** Per project: comments, with anchors from preview-devserver for a linked project. */
 			comments: {} as Record<string, Row[]>,
+			/** Animate saves: label, spec and the files written. */
+			motionWrites: [] as Row[],
 			seeded: false
 		};
 		// Survive full page loads within a test (sessionStorage is per tab).
@@ -561,6 +563,17 @@ export async function installFakeBackend(
 			read_project_file: async (a) => {
 				if (linked && a.id === linked.id) return devserver('/api/file', { projectId: a.id, file: a.path });
 				return handlers.read_project_file(a);
+			},
+			// ---- Animate: motion.json and its plan, from preview-devserver (the real Rust code) ----
+			motion_state: async (a) => {
+				if (linked && a.id === linked.id) return devserver('/api/motion-state', { projectId: a.id });
+				return { spec: { version: 1, scenes: [] }, errors: [], plan: { scenes: [] }, perf: { tracks: [], warnings: [] }, custom: [], css: '', js: '' };
+			},
+			motion_write: async (a) => {
+				if (!(linked && a.id === linked.id)) throw { kind: 'invalid', message: 'Animate needs a linked project in tests' };
+				const out = (await post('/api/motion-write', { projectId: a.id, spec: a.spec, regenerate: a.regenerate })) as Row;
+				state.motionWrites.push({ label: a.label, spec: a.spec, changed: out.changed });
+				return out;
 			},
 			// ---- comments: anchors come from preview-devserver (the real Rust code) ----
 			async comments_list(a) {

@@ -162,6 +162,25 @@ Animations live in `motion.json` (format v1, `crates/kiln-motion`). Kiln compile
 
 `tests/e2e/motion.spec.ts` covers the M10 exit criterion. It applies the Motion agent's stagger spec through preview-devserver (`/api/motion`, `/api/export-html`) and exports the page as one HTML file. It then checks in WebKit and Chromium that the cards wait below the fold and start 80 ms apart, and that they fade only when reduced motion is on.
 
+### Animate mode (M11)
+
+The **Design / Animate** switch in the Studio top bar opens the timeline. It edits `motion.json` and nothing else. Each edit changes the spec in memory, so the preview follows at once. It is then saved with `motion_write`, which validates the spec, writes `motion.json`, regenerates `motion.css` and `motion.js`, and records a revision.
+
+- **Timeline preview:** in Animate mode the canvas loads `/p/<id>/~t/<path>`. That route serves `motion.css` and `motion.js` as empty files, so the page's own motion code can't run. The bridge plays the playback plan instead, as paused Web Animations: `motionLoad` builds them, `motionSeek` scrubs them and `motionClear` removes them. `motionFocus` draws a box around a track's elements, and clicking an element in the preview selects its track (`motionPicked`).
+- **Scenes:** one per trigger (load, scroll, hover, press, focus, state, loop), chosen from the scene menu. **＋ New scene…** adds one.
+- **Timeline:** a ruler you can scrub, plus Play/Pause, Restart, Loop, speed (0.25×, 0.5×, 1×) and zoom. Drag a bar to move it, drag its edge to retime it, or drag a keyframe diamond. Times snap to 10 ms. Staggered tracks expand into one row per child. Space plays and pauses; ←/→ step 10 ms, or 100 ms with ⇧.
+- **MotionInspector:**
+  - **Animation tab:** trigger, timing, easing (curve chips, a bezier editor with draggable handles, or a spring editor that shows its `linear()` output), stagger, keyframes, a performance rating and the reduced-motion fallback.
+  - **Presets tab:** 14 presets, applied to the selected element or track. A preset goes into the matching scene, which is created if it doesn't exist.
+  - **Code tab:** the generated CSS, JS or JSON, with the selected track's block highlighted.
+- **Custom code:** tracks whose generated block was edited by hand are read-only on the timeline. **Replace with generated code** regenerates them. If `motion.json` is invalid, the timeline is read-only and shows the errors.
+- **Reduced motion:** the top-bar toggle previews the `prefers-reduced-motion` version.
+- **Backend:**
+  - Tauri commands: `motion_state` and `motion_write`.
+  - preview-devserver endpoints, used by e2e: `/api/motion-state` and `/api/motion-write`.
+
+`tests/e2e/animate.spec.ts` covers M11 in WebKit and Chromium: scrubbing, dragging bars and keyframes (the CSS is regenerated each time), inspector edits, presets, and read-only custom code.
+
 ### Tooltips and tours
 
 Every button and control has a short tooltip on hover or keyboard focus. Add one to a new control with `data-tip="What it does"`; text after two spaces is shown as a shortcut (`data-tip="Undo  ⌘Z"`), and `data-tip-side` picks a side. One layer (`src/lib/ui/Tooltip.svelte`) draws them all and flips them to stay on screen.
