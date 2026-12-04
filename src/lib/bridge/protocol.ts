@@ -104,7 +104,14 @@ export type ToBridge =
 	/** Move every animation to this time (ms on the scene clock). */
 	| { type: 'motionSeek'; ms: number }
 	/** Cancel the animations: the page shows its resting state. */
-	| { type: 'motionClear' };
+	| { type: 'motionClear' }
+	/**
+	 * Hold :hover, :active or :focus on the elements (the page's own rules for it
+	 * apply), and/or add a state class; null selector releases it (AN-9).
+	 */
+	| { type: 'forceState'; selector: string | null; state: ForcedState | null; cls: string | null };
+
+export type ForcedState = 'hover' | 'active' | 'focus';
 
 /** One timeline track as the bridge plays it (a PlanTrack from kiln-motion). */
 export interface MotionPlayTrack {

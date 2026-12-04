@@ -138,6 +138,30 @@ export const commands = {
 	 *  Saves in a burst become one revision.
 	 */
 	writeProjectFile: (id: string, path: string, text: string, baseHash: string | null, options?: InvokeOptions) => __TAURI_INVOKE<SavedFile_Serialize>("write_project_file", { id, path, text, baseHash }, options),
+	historyList: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<RevisionList_Serialize>("history_list", { id }, options),
+	historyBrief: (id: string, revisionId: string, options?: InvokeOptions) => __TAURI_INVOKE<RevisionBrief_Serialize>("history_brief", { id, revisionId }, options),
+	/**  Line diffs from `from` (None: an empty project) to `to`. */
+	historyDiff: (id: string, from: string | null, to: string, options?: InvokeOptions) => __TAURI_INVOKE<FileDiff_Serialize[]>("history_diff", { id, from, to }, options),
+	/**
+	 *  Elements of `file` that differ between two revisions, with each version's
+	 *  element ids, so the previews can outline them.
+	 */
+	historyMarks: (id: string, from: string, to: string, file: string, options?: InvokeOptions) => __TAURI_INVOKE<ElementDiff>("history_marks", { id, from, to, file }, options),
+	/**
+	 *  Name a revision (or the current version, with no `revision_id`) as a
+	 *  checkpoint. An empty name clears it.
+	 */
+	historyCheckpoint: (id: string, revisionId: string | null, name: string, note: string | null, options?: InvokeOptions) => __TAURI_INVOKE<RevisionRow_Serialize>("history_checkpoint", { id, revisionId, name, note }, options),
+	/**
+	 *  Bring back a revision's files as a new revision, optionally naming the
+	 *  current version as a checkpoint first.
+	 */
+	historyRestore: (id: string, revisionId: string, checkpointFirst: boolean, options?: InvokeOptions) => __TAURI_INVOKE<HistoryChange_Serialize>("history_restore", { id, revisionId, checkpointFirst }, options),
+	/**
+	 *  Export a revision as one HTML file or a ZIP of its files. The project's
+	 *  current files are not touched.
+	 */
+	historyExport: (id: string, revisionId: string, format: RevisionExport, path: string, options?: InvokeOptions) => __TAURI_INVOKE<ExportOutcome>("history_export", { id, revisionId, format, path }, options),
 	motionState: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<MotionState_Serialize>("motion_state", { id }, options),
 	/**
 	 *  Save a spec edited on the timeline. `regenerate` lists custom-code tracks to
@@ -269,6 +293,12 @@ export type Attachment = {
 	size: number,
 	/**  File name under the app data `attachments/` folder. */
 	file: string,
+};
+
+export type BriefComment = {
+	n: number,
+	body: string,
+	status: CommentStatus,
 };
 
 export type CallStatus = "ok" | "error" | "cancelled";
@@ -443,6 +473,8 @@ export type CommentInput_Deserialize = {
 	styles?: ([string, string])[],
 	/**  A screenshot of the element, `data:image/png;base64,…`. */
 	crop?: string | null,
+	/**  For a time-pinned comment: frames just before, at and just after its time. */
+	frames?: string[],
 };
 
 /**  A comment sent with a message, with what only the preview knows about its element. */
@@ -452,6 +484,8 @@ export type CommentInput_Serialize = {
 	styles: ([string, string])[],
 	/**  A screenshot of the element, `data:image/png;base64,…`. */
 	crop: string | null,
+	/**  For a time-pinned comment: frames just before, at and just after its time. */
+	frames: string[],
 };
 
 export type CommentStatus = "open" | 
@@ -497,6 +531,8 @@ export type Comment_Deserialize = {
 	runId?: string | null,
 	/**  Why it needs review, or what happened to it. */
 	note?: string | null,
+	/**  Pinned to a moment of an animation. */
+	motion?: MotionAnchor | null,
 	createdAt: number,
 	updatedAt: number,
 };
@@ -513,6 +549,8 @@ export type Comment_Serialize = {
 	runId: string | null,
 	/**  Why it needs review, or what happened to it. */
 	note: string | null,
+	/**  Pinned to a moment of an animation. */
+	motion: MotionAnchor | null,
 	createdAt: number,
 	updatedAt: number,
 };
@@ -736,6 +774,26 @@ export type DevStartup_Serialize = {
 	selftest: string | null,
 };
 
+export type DiffLine = DiffLine_Serialize | DiffLine_Deserialize;
+
+export type DiffLine_Deserialize = {
+	kind: LineKind,
+	/**  Line number in the older version. */
+	old?: number | null,
+	/**  Line number in the newer version. */
+	new?: number | null,
+	text: string,
+};
+
+export type DiffLine_Serialize = {
+	kind: LineKind,
+	/**  Line number in the older version. */
+	old: number | null,
+	/**  Line number in the newer version. */
+	new: number | null,
+	text: string,
+};
+
 export type Direction = "normal" | "reverse" | "alternate" | "alternate-reverse";
 
 /**  A preset name, a cubic-bezier curve, or a spring. */
@@ -777,6 +835,13 @@ export type EditResult_Serialize = {
 	/**  Revision label, e.g. `Changed padding of article.card`. */
 	label: string,
 	kept: KeptEdit | null,
+};
+
+export type ElementDiff = {
+	/**  Changed or removed, in the older version. */
+	before: ElementMark[],
+	/**  Changed or added, in the newer version. */
+	after: ElementMark[],
 };
 
 export type ElementEdit = ElementEdit_Serialize | ElementEdit_Deserialize;
@@ -841,11 +906,45 @@ export type ElementInfo_Serialize = {
 	confident: boolean,
 };
 
+export type ElementMark = {
+	/**  `data-od-id` in that version. */
+	id: string,
+	kind: MarkKind,
+	/**  `tag.class`, for the outline's label. */
+	label: string,
+};
+
 export type ExportOutcome = {
 	path: string,
 	files: number,
 	bytes: number,
 	warnings: string[],
+};
+
+export type FileDiff = FileDiff_Serialize | FileDiff_Deserialize;
+
+export type FileDiff_Deserialize = {
+	path: string,
+	status: FileStatus,
+	added: number,
+	removed: number,
+	/**  Not text (or too big): no lines. */
+	binary: boolean,
+	/**  More lines than were kept. */
+	truncated: boolean,
+	lines: DiffLine_Deserialize[],
+};
+
+export type FileDiff_Serialize = {
+	path: string,
+	status: FileStatus,
+	added: number,
+	removed: number,
+	/**  Not text (or too big): no lines. */
+	binary: boolean,
+	/**  More lines than were kept. */
+	truncated: boolean,
+	lines: DiffLine_Serialize[],
 };
 
 export type FileKind = "html" | "css" | "js" | "json" | "svg" | "markdown" | "text" | "image" | "font" | "other";
@@ -863,6 +962,8 @@ export type FileMap_Serialize = {
 	hash: string,
 	elements: ElementInfo_Serialize[],
 };
+
+export type FileStatus = "added" | "removed" | "changed";
 
 export type FileText = {
 	path: string,
@@ -1070,12 +1171,18 @@ export type KilnError = { kind: "notFound"; message: string } | { kind: "invalid
 /**  The target changed since it was read (e.g. a file edited in another app). */
 { kind: "conflict"; message: string } | { kind: "internal"; message: string };
 
+export type LineKind = "context" | "add" | "del" | 
+/**  A `@@` separator between hunks. */
+"hunk";
+
 /**  What to do about manual edits the agent wants to change. */
 export type ManualEditsChoice = 
 /**  Let the agent change them (they stop being protected). */
 "allow" | 
 /**  The agent must work around them. */
 "keep";
+
+export type MarkKind = "changed" | "added" | "removed";
 
 export type Message = Message_Serialize | Message_Deserialize;
 
@@ -1226,6 +1333,16 @@ export type ModelSource =
 /**  An Azure deployment name. */
 "deployment";
 
+/**  The animation moment a comment is pinned to (Animate, AN-15). */
+export type MotionAnchor = {
+	sceneId: string,
+	trackId: string,
+	/**  Seconds from the start of the scene. */
+	at: number,
+	/**  The track's selector when the comment was left. */
+	selector: string,
+};
+
 export type MotionSaved = MotionSaved_Serialize | MotionSaved_Deserialize;
 
 export type MotionSaved_Deserialize = {
@@ -1297,6 +1414,8 @@ export type NewComment_Deserialize = {
 	body: string,
 	/**  The text selected in the element, when the comment is about part of it. */
 	quote?: string | null,
+	/**  Pinned to a moment of an animation (then `targets` may be empty). */
+	motion?: MotionAnchor | null,
 };
 
 export type NewComment_Serialize = {
@@ -1305,6 +1424,8 @@ export type NewComment_Serialize = {
 	body: string,
 	/**  The text selected in the element, when the comment is about part of it. */
 	quote: string | null,
+	/**  Pinned to a moment of an animation (then `targets` may be empty). */
+	motion: MotionAnchor | null,
 };
 
 /**  What the UI asks for when creating a project. */
@@ -1704,6 +1825,48 @@ export type ReducedMotion =
 /**  Keep the full animation (for essential motion only). */
 "keep";
 
+/**
+ *  What made a revision, beyond its label: the agent prompt and model, and the
+ *  comments the run addressed.
+ */
+export type RevisionBrief = RevisionBrief_Serialize | RevisionBrief_Deserialize;
+
+/**
+ *  What made a revision, beyond its label: the agent prompt and model, and the
+ *  comments the run addressed.
+ */
+export type RevisionBrief_Deserialize = {
+	run?: RunBrief | null,
+	comments: BriefComment[],
+};
+
+/**
+ *  What made a revision, beyond its label: the agent prompt and model, and the
+ *  comments the run addressed.
+ */
+export type RevisionBrief_Serialize = {
+	run: RunBrief | null,
+	comments: BriefComment[],
+};
+
+export type RevisionExport = "html" | "zip";
+
+export type RevisionList = RevisionList_Serialize | RevisionList_Deserialize;
+
+export type RevisionList_Deserialize = {
+	/**  Newest first. */
+	revisions: RevisionRow_Deserialize[],
+	/**  The revision the folder is at. */
+	head?: string | null,
+};
+
+export type RevisionList_Serialize = {
+	/**  Newest first. */
+	revisions: RevisionRow_Serialize[],
+	/**  The revision the folder is at. */
+	head: string | null,
+};
+
 export type RevisionRow = RevisionRow_Serialize | RevisionRow_Deserialize;
 
 export type RevisionRow_Deserialize = {
@@ -1715,6 +1878,8 @@ export type RevisionRow_Deserialize = {
 	source: RevisionSource,
 	label: string,
 	checkpoint?: string | null,
+	/**  What's in a checkpoint, in the user's words. */
+	note?: string | null,
 	runId?: string | null,
 	filesAdded: number,
 	filesChanged: number,
@@ -1733,6 +1898,8 @@ export type RevisionRow_Serialize = {
 	source: RevisionSource,
 	label: string,
 	checkpoint: string | null,
+	/**  What's in a checkpoint, in the user's words. */
+	note: string | null,
 	runId: string | null,
 	filesAdded: number,
 	filesChanged: number,
@@ -1845,6 +2012,8 @@ export type RouteRequest_Deserialize = {
 	text?: string,
 	selected?: number,
 	comments?: number,
+	/**  Of those, comments pinned to an animation moment (they go to Motion). */
+	motionComments?: number,
 	images?: number,
 	/**  This message's pin; the chat's pin applies when None. */
 	pin?: Pin | null,
@@ -1857,6 +2026,8 @@ export type RouteRequest_Serialize = {
 	text: string,
 	selected: number,
 	comments: number,
+	/**  Of those, comments pinned to an animation moment (they go to Motion). */
+	motionComments: number,
 	images: number,
 	/**  This message's pin; the chat's pin applies when None. */
 	pin: Pin | null,
@@ -1922,6 +2093,13 @@ export type Routing_Serialize = {
 	planApply: boolean,
 	/**  Describe images with the Vision model when the acting model can't read them. */
 	visionPrepass: boolean,
+};
+
+/**  The message that started an agent run, and the model that ran it. */
+export type RunBrief = {
+	prompt: string,
+	model: string,
+	provider: string,
 };
 
 export type RunRow = RunRow_Serialize | RunRow_Deserialize;

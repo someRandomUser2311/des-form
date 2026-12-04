@@ -2,6 +2,7 @@
 	import {
 		BRIDGE_VERSION,
 		parseFromBridge,
+		type ForcedState,
 		type FromBridge,
 		type MotionPlayTrack,
 		type PreviewMode,
@@ -62,6 +63,8 @@
 		onMotionLoaded?: (counts: Record<string, number>) => void;
 		/** A click in the preview hit elements of these tracks (nearest first). */
 		onMotionPicked?: (tracks: string[]) => void;
+		/** Hold an interaction state (or a state class) on these elements. */
+		forced?: { selector: string; state: ForcedState | null; cls: string | null } | null;
 	}
 
 
@@ -91,7 +94,8 @@
 		motionTime = 0,
 		motionFocus = null,
 		onMotionLoaded,
-		onMotionPicked
+		onMotionPicked,
+		forced = null
 	}: Props = $props();
 
 	const own = new Inspection();
@@ -219,6 +223,11 @@
 		untrack(postMotion);
 	});
 	$effect(() => post({ type: 'motionSeek', ms: motionTime }));
+	const postForced = () => post({ type: 'forceState', selector: forced?.selector ?? null, state: forced?.state ?? null, cls: forced?.cls ?? null });
+	$effect(() => {
+		void forced;
+		untrack(postForced);
+	});
 
 	/** Ask again for the selected element's computed styles (after a style change). */
 	export function refreshInspect() {
@@ -272,6 +281,7 @@
 				if (saved) post({ type: 'restoreScroll', ...saved });
 				postMotion();
 				post({ type: 'motionFocus', id: motionFocus?.id ?? null });
+				if (forced) postForced();
 				await loadMap(f);
 				break;
 			}
@@ -476,6 +486,32 @@
 		const y1 = Math.min(box.bottom, box.top + (r.y + r.h) * s);
 		if (x1 - x0 < 2 || y1 - y0 < 2) return null;
 		return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+	}
+
+	/**
+	 * Screen area around the focused track's elements (Animate), padded, or the
+	 * whole preview: what a time-pinned comment's frames show.
+	 */
+	export function motionRect(): SnapRect | null {
+		if (!iframe) return null;
+		const box = iframe.getBoundingClientRect();
+		const clip = (x0: number, y0: number, x1: number, y1: number): SnapRect | null => {
+			const r = { x: Math.max(box.left, x0), y: Math.max(box.top, y0), w: 0, h: 0 };
+			r.w = Math.min(box.right, x1) - r.x;
+			r.h = Math.min(box.bottom, y1) - r.y;
+			return r.w > 2 && r.h > 2 ? r : null;
+		};
+		if (motionBoxes.length) {
+			const s = view.s;
+			const pad = 32;
+			const x0 = Math.min(...motionBoxes.map((r) => r.x)) * s + box.left - pad;
+			const y0 = Math.min(...motionBoxes.map((r) => r.y)) * s + box.top - pad;
+			const x1 = Math.max(...motionBoxes.map((r) => r.x + r.w)) * s + box.left + pad;
+			const y1 = Math.max(...motionBoxes.map((r) => r.y + r.h)) * s + box.top + pad;
+			const r = clip(x0, y0, x1, y1);
+			if (r) return r;
+		}
+		return clip(box.left, box.top, box.right, box.bottom);
 	}
 
 	/** Take one element out of the selection (from the composer's chip). */

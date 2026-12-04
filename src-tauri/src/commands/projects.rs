@@ -396,7 +396,7 @@ pub fn set_default_design_system(state: State<'_, AppState>, id: String) -> Resu
         .map_err(db_err)
 }
 
-fn export_err(e: kiln_export::ExportError) -> KilnError {
+pub(crate) fn export_err(e: kiln_export::ExportError) -> KilnError {
     match e {
         kiln_export::ExportError::NotFound(p) => KilnError::NotFound(p),
         other => KilnError::Internal(other.to_string()),

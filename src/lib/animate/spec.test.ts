@@ -6,6 +6,8 @@ import {
 	dragBar,
 	dragKey,
 	dragStart,
+	heldLabel,
+	heldTime,
 	easeLabel,
 	easingCss,
 	moveTrack,
@@ -15,6 +17,8 @@ import {
 	selectorFor,
 	springDuration,
 	springSamples,
+	stateClasses,
+	stateScene,
 	trackEnd,
 	uniqueId,
 	type MotionSpec,
@@ -138,5 +142,36 @@ describe('editing the spec', () => {
 		expect(selectorFor({ tag: 'h1', htmlId: null, classes: ['title', 'big'] })).toBe('.title');
 		expect(selectorFor({ tag: 'section', htmlId: 'pricing', classes: [] })).toBe('#pricing');
 		expect(selectorFor({ tag: 'p', htmlId: null, classes: ['md:flex'] })).toBe('p');
+	});
+});
+
+describe('held states', () => {
+	const press: Track = { id: 'press', selector: '.button', duration: 0.3, keyframes: [{ offset: 0, scale: 1 }, { offset: 0.5, scale: 0.95 }, { offset: 1, scale: 1 }] };
+	const hover: Track = { id: 'lift', selector: '.button', duration: 0.2, keyframes: [{ offset: 0, y: 0 }, { offset: 1, y: -2 }] };
+	const open: Track = { id: 'open', selector: '.menu', duration: 0.4, keyframes: [{ offset: 0, opacity: 0 }, { offset: 1, opacity: 1 }] };
+	const spec: MotionSpec = {
+		version: 1,
+		scenes: [
+			{ id: 'hover', trigger: { type: 'hover', target: '.button' }, tracks: [hover] },
+			{ id: 'press', trigger: { type: 'press', target: '.button' }, tracks: [press] },
+			{ id: 'open', trigger: { type: 'state', target: '.nav', class: 'is-open' }, tracks: [open] }
+		]
+	} as MotionSpec;
+
+	it('finds the scene for a held state and where to hold it', () => {
+		const h = stateScene(spec, '.button', { kind: 'hover' })!;
+		expect(h.track.id).toBe('lift');
+		expect(heldTime(h.scene, h.track, {})).toBeCloseTo(0.2);
+		const p = stateScene(spec, '.button', { kind: 'active' })!;
+		expect(heldTime(p.scene, p.track, {})).toBeCloseTo(0.15);
+		expect(stateScene(spec, '.button', { kind: 'focus' })).toBeNull();
+		expect(stateScene(spec, '.menu', { kind: 'class', cls: 'is-open', target: '.nav' })?.track.id).toBe('open');
+	});
+
+	it('lists state classes and labels', () => {
+		expect(stateClasses(spec, '.nav')).toEqual([{ cls: 'is-open', target: '.nav' }]);
+		expect(stateClasses(spec, '.button')).toEqual([]);
+		expect(heldLabel({ kind: 'hover' })).toBe(':hover');
+		expect(heldLabel({ kind: 'class', cls: 'is-open', target: '.nav' })).toBe('.is-open');
 	});
 });

@@ -9,7 +9,7 @@
 //! API mirroring the preview commands under `/api/*` (allowed from the Vite dev
 //! server origin only).
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
@@ -26,10 +26,15 @@ use serde_json::json;
 
 const ALLOWED_ORIGINS: &[&str] = &["http://localhost:1420", "http://127.0.0.1:1420"];
 
+/// A revision's files: path → bytes.
+type RevisionFiles = BTreeMap<String, Vec<u8>>;
+
 struct AppState {
     origin: String,
     asset_mode: RwLock<AssetMode>,
     projects: RwLock<HashMap<String, PathBuf>>,
+    /// Revision files pushed by e2e tests (History): (project, revision) → path → contents.
+    revisions: RwLock<HashMap<(String, String), RevisionFiles>>,
 }
 
 type Shared = Arc<AppState>;
@@ -56,6 +61,7 @@ async fn main() {
         origin: format!("http://127.0.0.1:{port}"),
         asset_mode: RwLock::new(mode),
         projects: RwLock::new(HashMap::new()),
+        revisions: RwLock::new(HashMap::new()),
     });
     for f in folders {
         let (id, root) = register(&state, &f).expect("folder not found");
@@ -94,6 +100,15 @@ async fn main() {
         )
         .route("/api/export-html", post(api_export_html).options(preflight))
         .route("/api/asset-mode", post(api_asset_mode).options(preflight))
+        .route("/api/revision", post(api_revision).options(preflight))
+        .route(
+            "/api/history-diff",
+            post(api_history_diff).options(preflight),
+        )
+        .route(
+            "/api/history-marks",
+            post(api_history_marks).options(preflight),
+        )
         .fallback(get(serve))
         .with_state(state);
     let addr = SocketAddr::from(([127, 0, 0, 1], port));
@@ -138,6 +153,25 @@ async fn serve(State(state): State<Shared>, uri: Uri) -> Response {
             }
             None => Err(kiln_preview::PreviewError::NotFound),
         },
+        Some(PreviewRoute::Revision {
+            project_id,
+            revision_id,
+            rel,
+        }) => kiln_preview::normalize_rel(&rel).and_then(|rel| {
+            let bytes = state
+                .revisions
+                .read()
+                .unwrap()
+                .get(&(project_id, revision_id))
+                .and_then(|files| files.get(&rel).cloned())
+                .ok_or(kiln_preview::PreviewError::NotFound)?;
+            let opts = ServeOptions {
+                origin: state.origin.clone(),
+                asset_mode: *state.asset_mode.read().unwrap(),
+                timeline: false,
+            };
+            Ok(kiln_preview::serve_bytes(&rel, bytes, &opts))
+        }),
         None => Err(kiln_preview::PreviewError::NotFound),
     }
     .unwrap_or_else(|e| kiln_preview::error_response(&e));
@@ -576,4 +610,61 @@ async fn api_asset_mode(
 ) -> Response {
     *state.asset_mode.write().unwrap() = r.mode;
     cors(&headers, StatusCode::NO_CONTENT.into_response())
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RevisionReq {
+    project_id: String,
+    revision_id: String,
+    files: BTreeMap<String, String>,
+}
+
+/// Keep a revision's files so `/p/<id>/~r/<revision>/…` can serve them (the
+/// app reads them from its revision store).
+async fn api_revision(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Json(req): Json<RevisionReq>,
+) -> Response {
+    let files = req
+        .files
+        .into_iter()
+        .map(|(p, c)| (p, c.into_bytes()))
+        .collect();
+    state
+        .revisions
+        .write()
+        .unwrap()
+        .insert((req.project_id, req.revision_id), files);
+    cors(&headers, Json(json!({ "ok": true })).into_response())
+}
+
+#[derive(Deserialize)]
+struct DiffReq {
+    before: BTreeMap<String, String>,
+    after: BTreeMap<String, String>,
+}
+
+/// What the app's history_diff command computes, for two file maps.
+async fn api_history_diff(headers: HeaderMap, Json(req): Json<DiffReq>) -> Response {
+    let bytes = |m: BTreeMap<String, String>| -> BTreeMap<String, Vec<u8>> {
+        m.into_iter().map(|(p, c)| (p, c.into_bytes())).collect()
+    };
+    let d = kiln_projects::diff_files(&bytes(req.before), &bytes(req.after));
+    cors(&headers, Json(d).into_response())
+}
+
+#[derive(Deserialize)]
+struct MarksReq {
+    before: String,
+    after: String,
+}
+
+/// What the app's history_marks command computes, for two versions of a page.
+async fn api_history_marks(headers: HeaderMap, Json(req): Json<MarksReq>) -> Response {
+    cors(
+        &headers,
+        Json(kiln_preview::changed_elements(&req.before, &req.after)).into_response(),
+    )
 }

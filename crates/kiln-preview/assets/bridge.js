@@ -382,6 +382,106 @@
 	/** @param {unknown} s @returns {s is string} */
 	const safeCss = (s) => typeof s === 'string' && s.length < 400 && !/[{};<>\\]/.test(s);
 
+	// ------------------------------------------------------------ forced states
+	// AN-9: hold :hover, :active or :focus on an element (and a state class)
+	// without the pointer. The page's rules for that pseudo-class are copied with
+	// the pseudo-class replaced by an attribute the bridge sets. Linked
+	// stylesheets are read with fetch (the sandboxed page can't read their rules).
+
+	const FORCE_ATTR = 'data-kiln-force';
+	/** @type {{ selector: string, state: string | null, cls: string | null, els: Element[] } | null} */
+	let forced = null;
+	/** @type {HTMLStyleElement | null} */
+	let forceSheet = null;
+	/** @type {Map<string, Promise<CSSRuleList | null>>} */
+	const sheetRules = new Map();
+	let forceRun = 0;
+
+	/** @param {CSSStyleSheet} sheet @returns {Promise<CSSRuleList | null>} */
+	const rulesOf = (sheet) => {
+		try {
+			return Promise.resolve(sheet.cssRules);
+		} catch {
+			const href = sheet.href;
+			if (!href) return Promise.resolve(null);
+			let p = sheetRules.get(href);
+			if (!p) {
+				p = fetch(href)
+					.then((r) => (r.ok ? r.text() : ''))
+					.then((text) => {
+						const copy = new CSSStyleSheet();
+						copy.replaceSync(text);
+						return copy.cssRules;
+					})
+					.catch(() => null);
+				sheetRules.set(href, p);
+			}
+			return p;
+		}
+	};
+
+	/** The rules for `state`, with the pseudo-class swapped for the attribute. */
+	/** @param {CSSRuleList} rules @param {string} state @returns {string[]} */
+	const forcedRules = (rules, state) => {
+		const pseudo = state === 'focus' ? /:focus(-visible)?(?![-\w])/g : new RegExp(`:${state}(?![-\\w])`, 'g');
+		/** @type {string[]} */
+		const out = [];
+		for (const rule of rules) {
+			if (rule instanceof CSSStyleRule) {
+				if (!pseudo.test(rule.selectorText)) continue;
+				pseudo.lastIndex = 0;
+				out.push(`${rule.selectorText.replace(pseudo, `[${FORCE_ATTR}~="${state}"]`)} { ${rule.style.cssText} }`);
+			} else if (rule instanceof CSSMediaRule || rule instanceof CSSSupportsRule) {
+				const inner = forcedRules(rule.cssRules, state);
+				if (inner.length) out.push(`@${rule instanceof CSSMediaRule ? 'media' : 'supports'} ${rule.conditionText} { ${inner.join('\n')} }`);
+			}
+		}
+		return out;
+	};
+
+	const clearForce = () => {
+		if (forced) {
+			for (const el of forced.els) {
+				el.removeAttribute(FORCE_ATTR);
+				if (forced.cls) el.classList.remove(forced.cls);
+			}
+		}
+		forced = null;
+		forceSheet?.remove();
+		forceSheet = null;
+	};
+
+	/** @param {string | null} selector @param {string | null} state @param {string | null} cls */
+	const forceState = async (selector, state, cls) => {
+		const run = ++forceRun;
+		clearForce();
+		if (!selector || !safeCss(selector) || (!state && !cls)) return scheduleRects();
+		const targets = queryAll(selector).slice(0, 200);
+		/** @type {Element[]} */
+		const els = [];
+		for (const t of targets) {
+			if (cls) t.classList.add(cls);
+			// :hover and :active also match the element's ancestors.
+			for (let el = /** @type {Element | null} */ (t); el && el !== document.documentElement; el = state === 'focus' ? null : el.parentElement) {
+				if (state) {
+					const cur = (el.getAttribute(FORCE_ATTR) ?? '').split(' ').filter(Boolean);
+					if (!cur.includes(state)) el.setAttribute(FORCE_ATTR, [...cur, state].join(' '));
+				}
+				if (!els.includes(el)) els.push(el);
+			}
+		}
+		forced = { selector, state, cls, els };
+		if (state) {
+			const lists = await Promise.all([...document.styleSheets].filter((sh) => !(sh.ownerNode instanceof Element && sh.ownerNode.hasAttribute('data-kiln'))).map(rulesOf));
+			if (run !== forceRun) return;
+			forceSheet = document.createElement('style');
+			forceSheet.setAttribute('data-kiln', 'force');
+			forceSheet.textContent = lists.flatMap((l) => (l ? forcedRules(l, state) : [])).join('\n');
+			document.documentElement.append(forceSheet);
+		}
+		scheduleRects();
+	};
+
 	/** Keys the Studio handles while the preview has focus. */
 	/** @param {KeyboardEvent} e */
 	const onKeyDown = (e) => {
@@ -645,6 +745,12 @@
 			case 'motionClear':
 				motionClear();
 				break;
+			case 'forceState': {
+				const state = msg.state === 'hover' || msg.state === 'active' || msg.state === 'focus' ? msg.state : null;
+				const cls = typeof msg.cls === 'string' && /^-?[_a-zA-Z][\w-]{0,80}$/.test(msg.cls) ? msg.cls : null;
+				void forceState(typeof msg.selector === 'string' ? msg.selector : null, state, cls);
+				break;
+			}
 			case 'restoreScroll':
 				pendingScroll = { x: Number(msg.x) || 0, y: Number(msg.y) || 0, until: performance.now() + 2000 };
 				if (document.readyState === 'complete') applyScroll();

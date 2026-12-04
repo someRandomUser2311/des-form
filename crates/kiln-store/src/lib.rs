@@ -32,7 +32,7 @@ pub use manual::ManualEdit;
 pub use models::{Detected, ModelPatch, ModelRow, ModelSource, TokenParam};
 pub use projects::{ChatRow, ProjectKind, ProjectRow};
 pub use providers::{HeaderRow, ProviderKind, ProviderRow, TestResult};
-pub use revisions::{FileEntry, NewRevision, RevisionRow, RevisionSource};
+pub use revisions::{FileEntry, NewRevision, RevisionRow, RevisionSource, RunBrief};
 pub use roles::{APP_SCOPE, RoleAssignment};
 pub use secrets::{KeychainStore, MemoryStore, SecretStore};
 pub use usage::{CallStatus, ChatUsage, RoleTokens, UsageFilter, UsageRow};

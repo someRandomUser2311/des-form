@@ -62,9 +62,10 @@
 					/>
 				{/if}
 				<span class="cnum {c.status}">{c.n}</span>
-				<button class="cbody" onclick={() => onSelect(c)} data-tip={t?.elementId && c.file === file ? 'Select its element' : c.file !== file ? `On ${c.file}` : 'Its element is gone'}>
+				<button class="cbody" onclick={() => onSelect(c)} data-tip={c.motion ? 'Show this moment on the timeline' : t?.elementId && c.file === file ? 'Select its element' : c.file !== file ? `On ${c.file}` : 'Its element is gone'}>
 					<span class="row chead">
-						{#if t}<span class="ctx-chip" class:rt={t.runtime}><span>{t.label}</span></span>{/if}
+						{#if c.motion}<span class="ctx-chip"><span>{c.motion.selector}</span></span><span class="badge comment xs">@ {c.motion.at.toFixed(2)}s</span>
+						{:else if t}<span class="ctx-chip" class:rt={t.runtime}><span>{t.label}</span></span>{/if}
 						{#if c.targets.length > 1}<span class="xs subtle">+{c.targets.length - 1}</span>{/if}
 						{#if t?.line}<span class="xs subtle mono">{c.file === file ? '' : c.file}:{t.line}</span>{/if}
 						<span class="spacer"></span>

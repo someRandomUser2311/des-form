@@ -666,6 +666,163 @@ impl Workspace {
         })
     }
 
+    /// A revision of this project, or an error naming what's wrong.
+    fn own_revision(&self, db: &Mutex<Store>, id: &str, revision_id: &str) -> Result<RevisionRow> {
+        let rev = lock(db).revision(revision_id)?;
+        if rev.project_id != id {
+            return Err(ProjectError::Invalid(
+                "revision belongs to another project".into(),
+            ));
+        }
+        Ok(rev)
+    }
+
+    /// One file as it was at a revision.
+    pub fn revision_file(
+        &self,
+        db: &Mutex<Store>,
+        id: &str,
+        revision_id: &str,
+        rel: &str,
+    ) -> Result<Vec<u8>> {
+        self.own_revision(db, id, revision_id)?;
+        let files = lock(db).revision_files(revision_id)?;
+        let f = files
+            .iter()
+            .find(|f| f.path == rel)
+            .ok_or_else(|| ProjectError::NotFound(rel.to_string()))?;
+        Ok(self.blobs.get(&f.hash)?)
+    }
+
+    /// Every file of a revision: path → contents.
+    pub fn revision_contents(
+        &self,
+        db: &Mutex<Store>,
+        id: &str,
+        revision_id: &str,
+    ) -> Result<BTreeMap<String, Vec<u8>>> {
+        self.own_revision(db, id, revision_id)?;
+        let files = lock(db).revision_files(revision_id)?;
+        let mut out = BTreeMap::new();
+        for f in files {
+            out.insert(f.path, self.blobs.get(&f.hash)?);
+        }
+        Ok(out)
+    }
+
+    /// Line diffs from `from` (or an empty project) to `to`. Unchanged files
+    /// are skipped without being read.
+    pub fn diff_revisions(
+        &self,
+        db: &Mutex<Store>,
+        id: &str,
+        from: Option<&str>,
+        to: &str,
+    ) -> Result<Vec<crate::FileDiff>> {
+        self.own_revision(db, id, to)?;
+        let a = match from {
+            Some(f) => {
+                self.own_revision(db, id, f)?;
+                lock(db).revision_files(f)?
+            }
+            None => vec![],
+        };
+        let b = lock(db).revision_files(to)?;
+        let (ma, mb) = (manifest_map(&a), manifest_map(&b));
+        let mut before = BTreeMap::new();
+        let mut after = BTreeMap::new();
+        for (path, f) in &ma {
+            if mb.get(path).is_none_or(|g| g.hash != f.hash) {
+                before.insert(path.to_string(), self.blobs.get(&f.hash)?);
+            }
+        }
+        for (path, f) in &mb {
+            if ma.get(path).is_none_or(|g| g.hash != f.hash) {
+                after.insert(path.to_string(), self.blobs.get(&f.hash)?);
+            }
+        }
+        Ok(crate::diff_files(&before, &after))
+    }
+
+    /// Name a revision as a checkpoint (HV-3). Without `revision_id` it names
+    /// the current version, recording unsaved changes first. An empty name
+    /// clears the checkpoint.
+    pub fn checkpoint(
+        &self,
+        db: &Mutex<Store>,
+        id: &str,
+        revision_id: Option<&str>,
+        name: &str,
+        note: Option<&str>,
+    ) -> Result<RevisionRow> {
+        let name = name.trim();
+        if name.chars().count() > 120 {
+            return Err(ProjectError::Invalid("the name is too long".into()));
+        }
+        let note = note.map(str::trim).filter(|n| !n.is_empty());
+        if note.is_some_and(|n| n.chars().count() > 2_000) {
+            return Err(ProjectError::Invalid("the note is too long".into()));
+        }
+        let target = match revision_id {
+            Some(r) => r.to_string(),
+            None => {
+                let guard = self.project_lock(id);
+                let _guard = lock(&guard);
+                self.snapshot_locked(db, id, RevisionSource::External, "Unsaved changes", None)?;
+                lock(db).project(id)?.head_revision_id.ok_or_else(|| {
+                    ProjectError::Invalid("the project has no revisions yet".into())
+                })?
+            }
+        };
+        self.own_revision(db, id, &target)?;
+        let store = lock(db);
+        if name.is_empty() {
+            store.set_checkpoint(&target, None, None)?;
+        } else {
+            store.set_checkpoint(&target, Some(name), note)?;
+        }
+        tracing::info!(%id, revision = %target, "checkpoint");
+        Ok(store.revision(&target)?)
+    }
+
+    /// Restore a revision (History). With `checkpoint_first`, the current
+    /// version is named as a checkpoint before it is replaced, unless it
+    /// already is one.
+    pub fn restore_revision(
+        &self,
+        db: &Mutex<Store>,
+        id: &str,
+        revision_id: &str,
+        checkpoint_first: bool,
+    ) -> Result<HistoryMove> {
+        let target = self.own_revision(db, id, revision_id)?;
+        if checkpoint_first {
+            let head = {
+                let guard = self.project_lock(id);
+                let _guard = lock(&guard);
+                self.snapshot_locked(db, id, RevisionSource::External, "Unsaved changes", None)?;
+                lock(db).project(id)?.head_revision_id
+            };
+            if let Some(h) = head {
+                let row = lock(db).revision(&h)?;
+                if row.checkpoint.is_none() && h != revision_id {
+                    lock(db).set_checkpoint(
+                        &h,
+                        Some(&format!("Before restoring r{}", target.seq)),
+                        None,
+                    )?;
+                }
+            }
+        }
+        self.restore(
+            db,
+            id,
+            revision_id,
+            None,
+            &format!("Restored revision {}", target.seq),
+        )
+    }
+
     /// Make the folder match `to`, given that it currently matches `from`.
     /// Untracked files are left alone.
     fn materialize(
@@ -1045,6 +1202,82 @@ mod tests {
             .unwrap();
         assert!(p2.root.ends_with("launch-page-for-fieldnote-2"));
         assert_eq!(p2.design_system_id.as_deref(), Some(DEFAULT_DESIGN_SYSTEM));
+    }
+
+    #[test]
+    fn checkpoints_diffs_and_restoring_a_revision() {
+        let e = env();
+        let p = e.ws.create(&e.db, NewProject::default()).unwrap();
+        let root = PathBuf::from(&p.root);
+        let r1 = e.ws.history(&e.db, &p.id).unwrap().head.unwrap();
+        let original = read(&p.root, "styles.css");
+
+        e.ws.write_text(&root, "styles.css", "body { color: red }\n", None)
+            .unwrap();
+        let r2 =
+            e.ws.snapshot(&e.db, &p.id, RevisionSource::Code, "Edited styles.css")
+                .unwrap()
+                .unwrap();
+
+        // Files at a revision, and the diff between two.
+        assert_eq!(
+            e.ws.revision_file(&e.db, &p.id, &r1.id, "styles.css")
+                .unwrap(),
+            original.as_bytes()
+        );
+        assert!(
+            e.ws.revision_file(&e.db, &p.id, &r1.id, "nope.css")
+                .is_err()
+        );
+        let d =
+            e.ws.diff_revisions(&e.db, &p.id, Some(&r1.id), &r2.id)
+                .unwrap();
+        assert_eq!(d.len(), 1);
+        assert_eq!(d[0].path, "styles.css");
+        assert_eq!(d[0].added, 1);
+        assert!(
+            e.ws.revision_contents(&e.db, &p.id, &r2.id)
+                .unwrap()
+                .contains_key("index.html")
+        );
+
+        // Naming the current version records unsaved changes first.
+        e.ws.write_text(&root, "index.html", "<h1>draft</h1>", None)
+            .unwrap();
+        let cp =
+            e.ws.checkpoint(&e.db, &p.id, None, " Client review ", Some("Sent Monday"))
+                .unwrap();
+        assert_ne!(cp.id, r2.id);
+        assert_eq!(cp.checkpoint.as_deref(), Some("Client review"));
+        assert_eq!(cp.note.as_deref(), Some("Sent Monday"));
+
+        // Restoring r1 adds a revision on top and keeps the current version named.
+        let m = e.ws.restore_revision(&e.db, &p.id, &r1.id, true).unwrap();
+        assert_eq!(read(&p.root, "styles.css"), original);
+        let head = m.history.head.unwrap();
+        assert_eq!(head.source, RevisionSource::Restore);
+        assert_eq!(head.parent_id.as_deref(), Some(cp.id.as_str()));
+        assert_eq!(head.label, format!("Restored revision {}", r1.seq));
+        // It was already a checkpoint, so its name stays.
+        let cp_now = lock(&e.db).revision(&cp.id).unwrap();
+        assert_eq!(cp_now.checkpoint.as_deref(), Some("Client review"));
+
+        // Restoring again names the current version first.
+        e.ws.restore_revision(&e.db, &p.id, &r2.id, true).unwrap();
+        let named = lock(&e.db).revision(&head.id).unwrap();
+        assert_eq!(
+            named.checkpoint,
+            Some(format!("Before restoring r{}", r2.seq))
+        );
+
+        // An empty name clears a checkpoint; other projects' revisions are refused.
+        let cleared =
+            e.ws.checkpoint(&e.db, &p.id, Some(&cp.id), "", None)
+                .unwrap();
+        assert!(cleared.checkpoint.is_none() && cleared.note.is_none());
+        let q = e.ws.create(&e.db, NewProject::default()).unwrap();
+        assert!(e.ws.restore_revision(&e.db, &q.id, &r1.id, false).is_err());
+        assert!(e.ws.diff_revisions(&e.db, &q.id, None, &r1.id).is_err());
     }
 
     #[test]

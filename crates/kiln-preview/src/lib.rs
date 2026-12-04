@@ -6,6 +6,7 @@
 
 mod comments;
 mod csp;
+mod diff;
 mod edit;
 mod inject;
 mod manual;
@@ -18,6 +19,7 @@ use serde::{Deserialize, Serialize};
 
 pub use comments::{Located, anchor_elements, element_parents, locate_anchors};
 pub use csp::content_security_policy;
+pub use diff::{ElementDiff, ElementMark, MarkKind, changed_elements};
 pub use edit::{
     ElementHtml, ElementInfo, FileMap, TextEditOutcome, edit_text, element_html, element_map,
     element_source,
@@ -28,7 +30,7 @@ pub use manual::{
     linked_stylesheets, short_name, style_targets,
 };
 pub use mime::content_type;
-pub use paths::{PreviewRoute, parse_route, resolve_file};
+pub use paths::{PreviewRoute, normalize_rel, parse_route, resolve_file};
 
 /// The bridge script injected into every previewed HTML page.
 pub const BRIDGE_JS: &str = include_str!("../assets/bridge.js");
@@ -112,6 +114,13 @@ pub fn serve_file(root: &Path, rel: &str, opts: &ServeOptions) -> Result<Respons
     } else {
         std::fs::read(&path)?
     };
+    Ok(serve_bytes(&rel, bytes, opts))
+}
+
+/// Serve a file's contents (a project file, or one from a revision), with the
+/// same headers, injection and CSP as `serve_file`. `rel` must be normalised.
+pub fn serve_bytes(rel: &str, bytes: Vec<u8>, opts: &ServeOptions) -> Response {
+    let rel = rel.to_string();
     let content_type = mime::content_type(&rel);
     let mut headers = vec![
         ("Content-Type", content_type.to_string()),
@@ -130,11 +139,11 @@ pub fn serve_file(root: &Path, rel: &str, opts: &ServeOptions) -> Result<Respons
     } else {
         bytes
     };
-    Ok(Response {
+    Response {
         status: 200,
         headers,
         body,
-    })
+    }
 }
 
 /// Turn an error into a small plain-text response.

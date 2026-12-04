@@ -11,6 +11,7 @@ pub(crate) fn migrations() -> Migrations<'static> {
         M::up(V5),
         M::up(V6),
         M::up(V7),
+        M::up(V8),
     ])
 }
 
@@ -277,4 +278,10 @@ CREATE TABLE comments (
     updated_at INTEGER NOT NULL,
     UNIQUE (project_id, n)
 );
+"#;
+
+/// v8 (M12): checkpoint notes (History) and time-pinned comments (Animate).
+const V8: &str = r#"
+ALTER TABLE revisions ADD COLUMN checkpoint_note TEXT;
+ALTER TABLE comments ADD COLUMN motion TEXT;     -- JSON: scene, track and time it is pinned to
 "#;

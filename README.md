@@ -181,6 +181,34 @@ The **Design / Animate** switch in the Studio top bar opens the timeline. It edi
 
 `tests/e2e/animate.spec.ts` covers M11 in WebKit and Chromium: scrubbing, dragging bars and keyframes (the CSS is regenerated each time), inspector edits, presets, and read-only custom code.
 
+### Animate polish and History (M12)
+
+**Animate polish**
+- **Preview state chips.** In the Motion inspector, chips for `:hover`, `:active`, `:focus` and the page's state classes hold that state in the preview.
+  - The bridge `forceState` message copies the page's own `:hover`/`:active`/`:focus` rules with `[data-kiln-force~=…]` in place of the pseudo-class.
+  - It reads linked stylesheets through `fetch` and `replaceSync`.
+  - The playhead parks where that state's scene rests.
+- **Perf warnings.** The timeline shows a `perf-warn` callout for the current scene's layout-heavy tracks (width/height, top/left and similar).
+- **Time-pinned comments.** Double-click a lane to pin a comment to a track at a moment.
+  - Comments are stored with a `motion` anchor (`sceneId`, `trackId`, `at`, `selector`).
+  - A comment is orphaned when its track leaves `motion.json` and reopens when the track comes back.
+  - Sending one attaches the track's spec and three native frames (at−0.1 s, at and at+0.1 s), and routes the run to the Motion role.
+
+**History** (`/studio/<id>/history`)
+- **Timeline.** Revisions are grouped by day, with All/Agent/Manual/Checkpoints filters. Each revision shows its prompt or comments.
+- **Revision pages.** Any revision is served at `kiln-preview://…/p/<id>/~r/<revision>/<path>`, straight from the blob store.
+- **Compare** with the previous revision, the current one, or a checkpoint:
+  - side by side, with linked scrolling and changed, added and removed elements outlined (`kiln_preview::changed_elements`, an LCS over the element tree);
+  - an overlay slider;
+  - a code diff (`kiln_projects::diff_files`, using `similar`).
+- **Replay** reloads both sides so their animations play again.
+- **Checkpoints and restore.**
+  - Name a revision as a checkpoint, with a note.
+  - **Restore** first names the current HEAD as a checkpoint, then adds the old files as a new revision, so nothing is lost.
+  - Export any revision as one HTML file or a ZIP.
+- **Commands:** `history_list`, `history_brief`, `history_diff`, `history_marks`, `history_checkpoint`, `history_restore` and `history_export`.
+- **Testing.** preview-devserver serves revisions pushed through `/api/revision`, so e2e tests use the real diff code.
+
 ### Tooltips and tours
 
 Every button and control has a short tooltip on hover or keyboard focus. Add one to a new control with `data-tip="What it does"`; text after two spaces is shown as a shortcut (`data-tip="Undo  ⌘Z"`), and `data-tip-side` picks a side. One layer (`src/lib/ui/Tooltip.svelte`) draws them all and flips them to stay on screen.

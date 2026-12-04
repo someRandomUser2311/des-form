@@ -18,6 +18,10 @@
 		moveTrack,
 		removeTrack,
 		springDuration,
+		stateClasses,
+		rootOf,
+		heldLabel,
+		type HeldState,
 		triggerInfo,
 		usedProps,
 		type Bezier,
@@ -53,6 +57,16 @@
 	const cols = $derived(tr ? usedProps(tr) : []);
 	const unused = $derived(tr ? KEY_PROPS.filter((p) => !cols.includes(p)) : []);
 	const spring = $derived(tr && isSpring(tr.easing) ? tr.easing.spring : null);
+	/** Chips to hold an interaction state on the track's element (AN-9). */
+	const heldChips = $derived.by<HeldState[]>(() => {
+		if (!tr || !scene) return [];
+		const root = rootOf(scene, tr);
+		return [{ kind: 'hover' }, { kind: 'active' }, { kind: 'focus' }, ...stateClasses(anim.spec, root).map((c) => ({ kind: 'class' as const, ...c }))];
+	});
+	function hold(h: HeldState) {
+		const note = anim.hold(h);
+		if (note) onInfo(note);
+	}
 
 	/** Edit the selected track and save. */
 	function change(label: string, fn: (t: Track, spec: MotionSpec) => void) {
@@ -262,6 +276,13 @@
 					<div class="row small">
 						{#if scene}<span class="badge accent">{anim.titleOf(scene)}</span>{/if}
 						<span class="muted mono">{tr.id}</span>
+					</div>
+					<div class="row state-row" role="group" aria-label="Preview state">
+						<span class="xs subtle state-lbl" data-tip="Hold an interaction state on this element, without the pointer">Preview state</span>
+						{#each heldChips as h (heldLabel(h))}
+							{@const on = !!anim.held && heldLabel(anim.held.state) === heldLabel(h)}
+							<button class="chip sm state-chip" class:on aria-pressed={on} data-tip={on ? 'Release this state' : `Hold ${heldLabel(h)} on ${rootOf(scene!, tr)}`} onclick={() => hold(h)}>{heldLabel(h)}</button>
+						{/each}
 					</div>
 				</div>
 
@@ -499,6 +520,16 @@
 </aside>
 
 <style>
+	.state-row {
+		flex-wrap: wrap;
+		gap: 4px;
+	}
+	.state-lbl {
+		width: 74px;
+	}
+	.state-chip {
+		font-family: var(--font-mono);
+	}
 	.inspector {
 		display: flex;
 		flex-direction: column;

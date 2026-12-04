@@ -205,6 +205,7 @@
 			text: draft,
 			selected: selection.length,
 			comments: attachedComments.length,
+			motionComments: attachedComments.filter((c) => c.motion).length,
 			images: images.length,
 			pin: $state.snapshot(pin),
 			escalated: false

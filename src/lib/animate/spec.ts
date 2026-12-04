@@ -327,6 +327,58 @@ export function locate(spec: MotionSpec, trackId: string): { scene: Scene; index
 	return null;
 }
 
+// ------------------------------------------------------------ preview state (AN-9)
+
+/** A state to hold on an element: a pseudo-class, or a class for a state scene. */
+export type HeldState = { kind: 'hover' | 'active' | 'focus' } | { kind: 'class'; cls: string; target: string };
+
+const STATE_TRIGGER = { hover: 'hover', active: 'press', focus: 'focus' } as const;
+
+/** The element a track is about: its scene's trigger target, else its selector. */
+export function rootOf(scene: Scene, t: Track): string {
+	const tr = scene.trigger as { target?: string };
+	return tr.target || t.selector;
+}
+
+/** State classes of state scenes on this element (chips next to :hover, :active, :focus). */
+export function stateClasses(spec: MotionSpec, selector: string): { cls: string; target: string }[] {
+	const out: { cls: string; target: string }[] = [];
+	for (const sc of spec.scenes) {
+		if (sc.trigger.type !== 'state') continue;
+		const { target, class: cls } = sc.trigger;
+		if ((target === selector || sc.tracks.some((t) => t.selector === selector)) && !out.some((o) => o.cls === cls)) out.push({ cls, target });
+	}
+	return out;
+}
+
+/**
+ * The scene and track that animate `selector` in this state, if any: a hover
+ * scene for :hover, press for :active, focus for :focus, the state scene for a class.
+ */
+export function stateScene(spec: MotionSpec, selector: string, held: HeldState): { scene: Scene; track: Track } | null {
+	for (const sc of spec.scenes) {
+		const ok = held.kind === 'class' ? sc.trigger.type === 'state' && sc.trigger.class === held.cls : sc.trigger.type === STATE_TRIGGER[held.kind];
+		if (!ok) continue;
+		const track = sc.tracks.find((t) => t.selector === selector || rootOf(sc, t) === selector);
+		if (track) return { scene: sc, track };
+	}
+	return null;
+}
+
+/**
+ * Where to hold the playhead for a state: a press peaks at its middle keyframe
+ * (it springs back on release), the others rest at their end.
+ */
+export function heldTime(scene: Scene, track: Track, counts: Record<string, number>): number {
+	if (scene.trigger.type === 'press' && track.keyframes.length > 2) {
+		const mid = track.keyframes[Math.floor(track.keyframes.length / 2)];
+		return snap((track.delay ?? 0) + mid.offset * track.duration);
+	}
+	return snap(trackEnd(track, counts[track.id] ?? 1));
+}
+
+export const heldLabel = (h: HeldState) => (h.kind === 'class' ? `.${h.cls}` : `:${h.kind}`);
+
 /** Move a track to a scene with another trigger; empty scenes are dropped. Returns the scene. */
 export function moveTrack(spec: MotionSpec, trackId: string, kind: TriggerKind): Scene | null {
 	const at = locate(spec, trackId);

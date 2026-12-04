@@ -47,6 +47,8 @@ pub struct RouteInput<'a> {
     pub selected: u32,
     /// Comments attached to the message.
     pub comments: u32,
+    /// Of those, comments pinned to a moment of an animation.
+    pub motion_comments: u32,
     /// The chat has no messages yet: this is the brief.
     pub first_message: bool,
     /// A role pinned for this message or the rest of the chat.
@@ -89,6 +91,12 @@ pub fn route(input: &RouteInput<'_>, routing: &Routing) -> Route {
             reason: "pinned".into(),
             auto: false,
         };
+    }
+    if input.motion_comments > 0 {
+        return auto(
+            AgentRole::Motion,
+            plural(input.motion_comments, "timeline comment"),
+        );
     }
     if MOTION.is_match(input.text) {
         return auto(AgentRole::Motion, "motion request".into());
@@ -137,6 +145,21 @@ mod tests {
             },
             &Routing::default(),
         )
+    }
+
+    #[test]
+    fn timeline_comments_go_to_motion() {
+        let got = route(
+            &RouteInput {
+                text: "",
+                comments: 2,
+                motion_comments: 1,
+                ..Default::default()
+            },
+            &Routing::default(),
+        );
+        assert_eq!(got.role, AgentRole::Motion);
+        assert_eq!(got.reason, "1 timeline comment");
     }
 
     #[test]

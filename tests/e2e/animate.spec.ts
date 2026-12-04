@@ -253,4 +253,93 @@ test.describe('Animate mode', () => {
 		await expect.poll(() => readFileSync(join(dir, 'motion.css'), 'utf8')).not.toContain('tuned by hand');
 		await expect(page.locator('.tl-row[data-track="title-in"] .tl-bar.custom')).toHaveCount(0);
 	});
+
+	test('holds :hover on an element: the hover scene at rest and the page\'s own :hover styles', async ({ page }) => {
+		await animateSite(page, (d) => {
+			writeFileSync(join(d, 'styles.css'), readFileSync(join(d, 'styles.css'), 'utf8') + '\n.hero .button:hover { background-color: rgb(1, 2, 3); }\n');
+			const s = spec(d);
+			s.scenes.push({
+				id: 'btn-hover',
+				trigger: { type: 'hover' },
+				tracks: [{ id: 'btn-lift', selector: '.button', duration: 0.2, easing: 'smooth', keyframes: [{ offset: 0, y: 0 }, { offset: 1, y: -4 }] }]
+			});
+			writeFileSync(join(d, 'motion.json'), JSON.stringify(s, null, 2));
+		});
+		const bg = () => styleOf(page, '.button', 'background-color');
+		const resting = await bg();
+
+		// The title has no hover scene: its :hover styles show, with a note.
+		await page.locator('.tl-row[data-track="title-in"] .tl-label').click();
+		await page.getByRole('group', { name: 'Preview state' }).getByRole('button', { name: ':hover' }).click();
+		await expect(page.getByText('No :hover animation on .title yet')).toBeVisible();
+		await expect(frameOf(page).locator('h1.title')).toHaveAttribute('data-kiln-force', 'hover');
+		await page.getByRole('group', { name: 'Preview state' }).getByRole('button', { name: ':hover' }).click();
+		await expect(frameOf(page).locator('h1.title')).not.toHaveAttribute('data-kiln-force', /hover/);
+
+		// The button's hover scene: shown at its end, with the page's :hover rule applied.
+		await page.getByLabel('Scene').selectOption('btn-hover');
+		await page.locator('.tl-row[data-track="btn-lift"] .tl-label').click();
+		const chip = page.getByRole('group', { name: 'Preview state' }).getByRole('button', { name: ':hover' });
+		await chip.click();
+		await expect(page.getByText('Holding .button:hover')).toBeVisible();
+		await expect(chip).toHaveAttribute('aria-pressed', 'true');
+		await expect(page.getByTestId('readout')).toContainText('0.20s');
+		await expect.poll(bg).toBe('rgb(1, 2, 3)');
+		await expect.poll(() => styleOf(page, '.button', 'transform')).toContain('-4');
+		// Its ancestors are hovered too, like with a real pointer.
+		await expect(frameOf(page).locator('section.hero')).toHaveAttribute('data-kiln-force', 'hover');
+
+		// Restart lets go.
+		await page.getByRole('button', { name: 'Restart' }).click();
+		await expect(chip).toHaveAttribute('aria-pressed', 'false');
+		await expect.poll(bg).toBe(resting);
+	});
+
+	test('a comment pinned to a moment of a track goes to the Motion agent with that moment', async ({ page }) => {
+		await animateSite(page);
+		// Double-click the title's lane at 0.40s.
+		const lane = page.locator('.tl-row[data-track="title-in"] .tl-lane');
+		const box = (await lane.boundingBox())!;
+		const pps = Number(await page.getByLabel('Zoom', { exact: true }).inputValue());
+		await page.mouse.dblclick(box.x + 0.4 * pps, box.y + box.height / 2);
+		const pop = page.getByTestId('time-comment');
+		await expect(pop).toContainText('@ 0.40s');
+		await expect(pop).toContainText('.title');
+		await expect(page.getByTestId('readout')).toContainText('0.40s');
+		await pop.getByLabel('Comment').fill('The title arrives too late: overlap it with the eyebrow.');
+		await pop.getByRole('button', { name: 'Pin comment' }).click();
+		await expect(page.getByText('Comment #1 pinned at 0.40s')).toBeVisible();
+		const marker = page.locator('.tl-row[data-track="title-in"] .cmark[data-cm="1"]');
+		await expect(marker).toBeVisible();
+		const stored = await page.evaluate(() => Object.values((window as unknown as { __fake: { comments: Record<string, { motion: unknown; targets: unknown[] }[]> } }).__fake.comments).flat()[0]);
+		expect(stored.motion).toEqual({ sceneId: 'intro', trackId: 'title-in', at: 0.4, selector: '.title' });
+		expect(stored.targets).toEqual([]);
+
+		// Its marker opens it at that moment; Send hands it to the Motion role.
+		await scrub(page, 0.8);
+		await marker.click();
+		await expect(page.getByTestId('readout')).toContainText('0.40s');
+		await expect(pop).toContainText('overlap it with the eyebrow');
+		await pop.getByRole('button', { name: 'Send' }).click();
+		await expect(pop).toBeHidden();
+		const sendCall = () => page.evaluate(() => (window as unknown as { __fake: { calls: { cmd: string; args: { request: { comments: { id: string; frames: string[] }[] } } }[] } }).__fake.calls.find((c) => c.cmd === 'agent_send'));
+		await expect.poll(async () => (await sendCall())?.args.request.comments.length).toBe(1);
+		const send = await sendCall();
+		expect(send?.args.request.comments[0].frames).toEqual([]);
+		await expect(page.getByText('1 timeline comment').first()).toBeVisible();
+	});
+
+	test('warns about layout-heavy tracks in the scene', async ({ page }) => {
+		await animateSite(page, (d) => {
+			const s = spec(d);
+			s.scenes[0].tracks[0].keyframes = [
+				{ offset: 0, width: '10px' },
+				{ offset: 1, width: '200px' }
+			];
+			writeFileSync(join(d, 'motion.json'), JSON.stringify(s, null, 2));
+		});
+		await expect(page.getByTestId('perf-warn')).toContainText('title-in animates width or height');
+		await page.getByLabel('Scene').selectOption('beans-reveal');
+		await expect(page.getByTestId('perf-warn')).toHaveCount(0);
+	});
 });

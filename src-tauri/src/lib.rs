@@ -80,6 +80,13 @@ fn specta_builder() -> Builder<tauri::Wry> {
             commands::projects::project_files,
             commands::projects::read_project_file,
             commands::projects::write_project_file,
+            commands::history::history_list,
+            commands::history::history_brief,
+            commands::history::history_diff,
+            commands::history::history_marks,
+            commands::history::history_checkpoint,
+            commands::history::history_restore,
+            commands::history::history_export,
             commands::motion::motion_state,
             commands::motion::motion_write,
             commands::projects::project_history,
@@ -135,7 +142,11 @@ pub fn run() {
                         .is_none()
                         .then(|| std::path::PathBuf::from(p.root))
                 };
-                responder.respond(preview::handle(&state, &request, lookup));
+                let revision_file = |id: &str, rev: &str, rel: &str| {
+                    let st = app.try_state::<state::AppState>()?;
+                    st.workspace.revision_file(st.db(), id, rev, rel).ok()
+                };
+                responder.respond(preview::handle(&state, &request, lookup, revision_file));
             });
         })
         .invoke_handler(builder.invoke_handler())

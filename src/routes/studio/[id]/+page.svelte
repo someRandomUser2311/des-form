@@ -31,13 +31,14 @@
 	import { Animate } from '#lib/animate/animate.svelte.ts';
 	import MotionInspector from '#lib/animate/MotionInspector.svelte';
 	import Timeline from '#lib/animate/Timeline.svelte';
-	import { PRESETS, selectorFor } from '#lib/animate/spec.ts';
+	import { PRESETS, locate, selectorFor } from '#lib/animate/spec.ts';
 	import { onDestroy, onMount, type Component } from 'svelte';
 	import type { PreviewMode } from '#lib/bridge/protocol.ts';
 	import { previewApi } from '#lib/ipc/preview.ts';
 	import { snapshot, type CommentInput, type Comment } from '#lib/ipc/comments.ts';
 	import CommentPopover from '#lib/studio/comments/CommentPopover.svelte';
 	import { Comments, pinned } from '#lib/studio/comments/comments.svelte.ts';
+	import TimeCommentPop from '#lib/animate/TimeCommentPop.svelte';
 	import type { CommentHooks } from '#lib/studio/comments/hooks.ts';
 	import {
 		closeProject,
@@ -262,6 +263,22 @@
 
 	/** A comment from the list or a pin: select its element and show it. */
 	function showComment(c: Comment, pop = true) {
+		if (c.motion) {
+			const m = c.motion;
+			const go = () => {
+				if (!anim || !locate(anim.spec, m.trackId)) return void toasts.show(`Comment #${c.n}'s animation track is gone`);
+				anim.pause();
+				anim.selectTrack(m.trackId);
+				anim.seek(m.at);
+				if (pop) timePop = { kind: 'existing', id: c.id, x: window.innerWidth / 2, y: window.innerHeight - 120 };
+			};
+			comments.pop = null;
+			if (studioMode !== 'animate') {
+				setStudioMode('animate');
+				setTimeout(go, 400);
+			} else go();
+			return;
+		}
 		const el = c.targets.find((t) => t.elementId)?.elementId;
 		if (c.file !== insp.file) {
 			toasts.show(`Comment #${c.n} is on ${c.file}`);
@@ -296,6 +313,11 @@
 		const out: CommentInput[] = [];
 		for (const id of ids) {
 			const c = comments.byId(id);
+			if (c?.motion) {
+				const frames = comments.shots ? await framesAround(c.motion.at, c.motion.trackId) : [];
+				out.push({ id, styles: [], crop: null, frames });
+				continue;
+			}
 			const el = c?.file === insp.file ? c.targets.find((t) => t.elementId)?.elementId : undefined;
 			const d = el && canvas ? await canvas.inspectNow(el) : null;
 			const styles: [string, string][] = d ? SENT_STYLES.flatMap((k) => (d.styles[k] ? [[k, d.styles[k]!] as [string, string]] : [])) : [];
@@ -328,6 +350,55 @@
 	});
 	const pins = $derived(pinned(comments.list, insp.file));
 	const nextNumber = $derived(Math.max(0, ...comments.list.map((c) => c.n)) + 1);
+
+	// Comments pinned to a moment of a track (AN-15).
+	type TimePop = { kind: 'new'; trackId: string; sceneId: string; selector: string; at: number; x: number; y: number } | { kind: 'existing'; id: string; x: number; y: number };
+	let timePop = $state<TimePop | null>(null);
+	const motionPins = $derived(
+		comments.list.flatMap((c) =>
+			c.motion && (c.status === 'open' || c.status === 'sent' || c.status === 'review') ? [{ id: c.id, n: c.n, trackId: c.motion.trackId, at: c.motion.at, status: c.status }] : []
+		)
+	);
+	function pinAt(trackId: string, at: number, x: number, y: number) {
+		const found = anim ? locate(anim.spec, trackId) : null;
+		if (!found) return;
+		timePop = { kind: 'new', trackId, sceneId: found.scene.id, selector: found.track.selector, at, x, y };
+	}
+	async function saveTimeComment(body: string) {
+		const p = timePop;
+		if (p?.kind !== 'new') return;
+		try {
+			const c = await comments.add({
+				file: insp.file || info?.project.entry || 'index.html',
+				targets: [],
+				body,
+				quote: null,
+				motion: { sceneId: p.sceneId, trackId: p.trackId, at: p.at, selector: p.selector }
+			});
+			timePop = null;
+			toasts.show(`Comment #${c.n} pinned at ${p.at.toFixed(2)}s`, 'success');
+		} catch (e) {
+			toasts.show(`Couldn't save the comment: ${(e as Error).message}`, 'error');
+		}
+	}
+	/** Frames of the page just before, at and after a time-pinned comment's moment (AN-15). */
+	async function framesAround(at: number, trackId: string): Promise<string[]> {
+		if (!anim || !canvas || !animating) return [];
+		const was = { time: anim.time, track: anim.trackId };
+		anim.pause();
+		anim.selectTrack(trackId);
+		const out: string[] = [];
+		for (const t of [Math.max(0, at - 0.1), at, Math.min(anim.length, at + 0.1)]) {
+			anim.seek(t);
+			await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 40))));
+			const rect = canvas.motionRect();
+			const shot = rect ? await snapshot(rect) : null;
+			if (shot) out.push(shot);
+		}
+		anim.selectTrack(was.track);
+		anim.seek(was.time);
+		return out;
+	}
 
 	function editText(id: string) {
 		if (!canvas?.editTextOf(id)) toasts.show('Only elements with plain text can be edited in place');
@@ -422,6 +493,9 @@
 			shownFile = o.info.project.entry;
 			const first = o.files.find((f) => f.path === o.info.project.entry) ?? o.files.find((f) => f.kind === 'html');
 			codePath = first?.path ?? 'index.html';
+			// From History's “Open in code view”.
+			const asked = page.url.searchParams.get('file');
+			if (asked && o.files.some((f) => f.path === asked)) openFile(asked);
 			projects.upsert(o.info);
 			manualEdits = 0;
 			anim?.destroy();
@@ -607,6 +681,10 @@
 		void (codeView?.settle() ?? Promise.resolve()).then(() => (exporting = target));
 	}
 
+	function openHistory() {
+		void (codeView?.settle() ?? Promise.resolve()).then(() => goto(`/studio/${id}/history`));
+	}
+
 	function openFile(path: string) {
 		codePath = path;
 		if (layout.view === 'preview') setLayout({ view: 'split' });
@@ -657,6 +735,47 @@
 	{/if}
 {/snippet}
 <svelte:head><title>{info ? `${info.project.name} · Kiln` : 'Kiln'}</title></svelte:head>
+
+{#if animating && timePop}
+	{@const tp = timePop}
+	{@const existing = tp.kind === 'existing' ? comments.byId(tp.id) : null}
+	{#if tp.kind === 'new'}
+		<TimeCommentPop
+			pop={{ kind: 'new', n: nextNumber, selector: tp.selector, at: tp.at }}
+			x={tp.x}
+			y={tp.y}
+			running={chatRunning}
+			onSave={saveTimeComment}
+			onResolve={() => {}}
+			onAttach={() => {}}
+			onSend={() => {}}
+			onClose={() => (timePop = null)}
+		/>
+	{:else if existing}
+		<TimeCommentPop
+			pop={{ kind: 'existing', comment: existing }}
+			x={tp.x}
+			y={tp.y}
+			running={chatRunning}
+			onSave={async () => {}}
+			onResolve={() => {
+				const cid = existing.id;
+				void comments.resolve(cid).then(() => (timePop = null), (e) => toasts.show(e.message, 'error'));
+			}}
+			onAttach={() => {
+				const cid = existing.id;
+				timePop = null;
+				attachComments([cid]);
+			}}
+			onSend={() => {
+				const cid = existing.id;
+				timePop = null;
+				sendComments([cid]);
+			}}
+			onClose={() => (timePop = null)}
+		/>
+	{/if}
+{/if}
 
 <div class="studio">
 	<header class="topbar titlebar has-traffic" data-tauri-drag-region>
@@ -730,7 +849,7 @@
 				onclick={() => setLayout({ inspector: !layout.inspector })}><PanelRight /></button
 			>
 		{/if}
-		<button class="btn ghost sm" disabled data-tip="Revision history view comes later · {history?.revisions ?? 0} revisions"><span class="icon-sm"><History /></span>History</button>
+		<button class="btn ghost sm" disabled={!info} onclick={openHistory} data-tip="Every revision: compare, restore, checkpoints · {history?.revisions ?? 0} revisions"><span class="icon-sm"><History /></span>History</button>
 		<button class="btn sm" onclick={openExport} disabled={!info} data-tour="studio.export" data-tip="Save as one HTML file or a ZIP"><span class="icon-sm"><Download /></span>Export</button>
 		<button class="btn ghost icon sm" data-tour="studio.help" data-tip="Take the Studio tour" aria-label="Studio tour" onclick={() => help.start('studio')}><CircleHelp /></button>
 	</header>
@@ -809,7 +928,8 @@
 							popover={commentPop}
 							motion={animating && anim ? { tracks: anim.playTracks, reduced: anim.reduced, reveal: anim.reveal } : null}
 							motionTime={anim ? anim.time * 1000 : 0}
-							motionFocus={animating && anim?.track ? { id: anim.track.id, label: `${anim.track.selector} · ${anim.track.id}` } : null}
+							motionFocus={animating && anim?.track ? { id: anim.track.id, label: `${anim.track.selector}${anim.held ? (anim.held.state.kind === "class" ? `.${anim.held.state.cls}` : `:${anim.held.state.kind}`) : ""} · ${anim.track.id}` } : null}
+							forced={animating && anim?.held ? { selector: anim.held.selector, state: anim.held.state.kind === 'class' ? null : anim.held.state.kind, cls: anim.held.state.kind === 'class' ? anim.held.state.cls : null } : null}
 							onMotionLoaded={(counts) => {
 								if (anim) anim.counts = { ...anim.counts, ...counts };
 							}}
@@ -827,7 +947,15 @@
 						{#if anim.reduced}
 							<div class="mode-banner rm" role="status"><span class="icon-sm"><Accessibility /></span>Previewing reduced motion · each track plays its fallback</div>
 						{/if}
-						<Timeline {anim} selector={animSelection?.selector ?? null} onAdd={() => void addAnimation()} onInfo={(m) => toasts.show(m)} />
+						<Timeline
+							{anim}
+							selector={animSelection?.selector ?? null}
+							onAdd={() => void addAnimation()}
+							onInfo={(m) => toasts.show(m)}
+							pins={motionPins}
+							onPinAt={pinAt}
+							onOpenPin={(cid, x, y) => (timePop = { kind: 'existing', id: cid, x, y })}
+						/>
 					{/if}
 					{#if mode === 'comment'}
 						<div class="mode-banner" role="status">

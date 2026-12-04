@@ -55,11 +55,13 @@ impl PreviewState {
 }
 
 /// Handle one request to the scheme. Runs off the main thread. `lookup` finds
-/// project folders not registered yet.
+/// project folders not registered yet; `revision_file(project, revision, rel)`
+/// reads a file as it was at a revision (History).
 pub fn handle(
     state: &PreviewState,
     request: &Request<Vec<u8>>,
     lookup: impl Fn(&str) -> Option<PathBuf>,
+    revision_file: impl Fn(&str, &str, &str) -> Option<Vec<u8>>,
 ) -> Response<Vec<u8>> {
     let path = request.uri().path();
     let result = match parse_route(path) {
@@ -86,6 +88,23 @@ pub fn handle(
                 None => Err(kiln_preview::PreviewError::NotFound),
             }
         }
+        Some(PreviewRoute::Revision {
+            project_id,
+            revision_id,
+            rel,
+        }) => kiln_preview::normalize_rel(&rel).and_then(|rel| {
+            let bytes = revision_file(&project_id, &revision_id, &rel)
+                .ok_or(kiln_preview::PreviewError::NotFound)?;
+            Ok(kiln_preview::serve_bytes(
+                &rel,
+                bytes,
+                &ServeOptions {
+                    origin: origin(),
+                    asset_mode: state.asset_mode(),
+                    timeline: false,
+                },
+            ))
+        }),
         None => Err(kiln_preview::PreviewError::NotFound),
     };
     let res = result.unwrap_or_else(|err| {

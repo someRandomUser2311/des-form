@@ -54,6 +54,8 @@ pub struct CommentRow {
     pub status: CommentStatus,
     pub run_id: Option<String>,
     pub note: Option<String>,
+    /// JSON owned by the app layer: the animation moment it is pinned to.
+    pub motion: Option<String>,
     pub created_at: i64,
     pub updated_at: i64,
 }
@@ -78,14 +80,14 @@ impl CommentRow {
             status: CommentStatus::Open,
             run_id: None,
             note: None,
+            motion: None,
             created_at: now,
             updated_at: now,
         }
     }
 }
 
-const COLS: &str =
-    "id, project_id, n, file, body, quote, targets, status, run_id, note, created_at, updated_at";
+const COLS: &str = "id, project_id, n, file, body, quote, targets, status, run_id, note, created_at, updated_at, motion";
 
 fn row(r: &Row) -> rusqlite::Result<CommentRow> {
     Ok(CommentRow {
@@ -101,6 +103,7 @@ fn row(r: &Row) -> rusqlite::Result<CommentRow> {
         note: r.get(9)?,
         created_at: r.get(10)?,
         updated_at: r.get(11)?,
+        motion: r.get(12)?,
     })
 }
 
@@ -115,7 +118,7 @@ impl Store {
         )?;
         c.n = n;
         conn.execute(
-            &format!("INSERT INTO comments ({COLS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)"),
+            &format!("INSERT INTO comments ({COLS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)"),
             params![
                 c.id,
                 c.project_id,
@@ -128,7 +131,8 @@ impl Store {
                 c.run_id,
                 c.note,
                 c.created_at,
-                c.updated_at
+                c.updated_at,
+                c.motion
             ],
         )?;
         Ok(())

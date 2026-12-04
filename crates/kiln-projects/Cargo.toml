@@ -18,6 +18,7 @@ specta-typescript = { version = "0.0.15", optional = true }
 blake3 = "1.8"
 zstd = "0.14.5"
 include_dir = "0.7.4"
+similar = "2.7"
 trash = "5.4.0"
 
 [features]

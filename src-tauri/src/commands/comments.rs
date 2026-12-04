@@ -45,6 +45,56 @@ pub(crate) struct StoredRuntime {
     pub html: String,
 }
 
+/// The animation moment a comment is pinned to (Animate, AN-15).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct MotionAnchor {
+    pub scene_id: String,
+    pub track_id: String,
+    /// Seconds from the start of the scene.
+    #[specta(type = specta_typescript::Number)]
+    pub at: f64,
+    /// The track's selector when the comment was left.
+    pub selector: String,
+}
+
+impl MotionAnchor {
+    fn clean(mut self) -> Result<Self, KilnError> {
+        if !self.at.is_finite() || !(0.0..=600.0).contains(&self.at) {
+            return Err(KilnError::Invalid(
+                "the comment's time is out of range".into(),
+            ));
+        }
+        self.at = (self.at * 1000.0).round() / 1000.0;
+        for v in [&mut self.scene_id, &mut self.track_id, &mut self.selector] {
+            if v.is_empty() || v.chars().count() > 300 {
+                return Err(KilnError::Invalid("the comment's track is invalid".into()));
+            }
+        }
+        Ok(self)
+    }
+}
+
+pub(crate) fn motion_of(row: &CommentRow) -> Option<MotionAnchor> {
+    row.motion
+        .as_deref()
+        .and_then(|m| serde_json::from_str(m).ok())
+}
+
+/// Whether a track still exists in the project's motion.json.
+fn track_exists(root: &Path, track_id: &str) -> Option<bool> {
+    let text = std::fs::read_to_string(root.join(kiln_motion::SPEC_FILE)).ok()?;
+    let spec: serde_json::Value = serde_json::from_str(&text).ok()?;
+    Some(
+        spec.get("scenes")?
+            .as_array()?
+            .iter()
+            .filter_map(|s| s.get("tracks")?.as_array())
+            .flatten()
+            .any(|t| t.get("id").and_then(|i| i.as_str()) == Some(track_id)),
+    )
+}
+
 /// An element a comment is about, as the Studio shows it.
 #[derive(Debug, Clone, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -71,6 +121,8 @@ pub struct Comment {
     pub run_id: Option<String>,
     /// Why it needs review, or what happened to it.
     pub note: Option<String>,
+    /// Pinned to a moment of an animation.
+    pub motion: Option<MotionAnchor>,
     #[specta(type = specta_typescript::Number)]
     pub created_at: i64,
     #[specta(type = specta_typescript::Number)]
@@ -101,6 +153,7 @@ fn to_view(row: &CommentRow) -> Comment {
         status: row.status,
         run_id: row.run_id.clone(),
         note: row.note.clone(),
+        motion: motion_of(row),
         created_at: row.created_at,
         updated_at: row.updated_at,
     }
@@ -130,6 +183,29 @@ pub(crate) fn reconcile(
     root: &Path,
 ) -> Result<Vec<CommentRow>, KilnError> {
     let mut rows = store.comments(project_id).map_err(db_err)?;
+    // Time-pinned comments follow their animation track.
+    for row in rows.iter_mut() {
+        let Some(m) = motion_of(row) else { continue };
+        let Some(exists) = track_exists(root, &m.track_id) else {
+            continue;
+        };
+        let before = (row.status, row.note.clone());
+        if !exists
+            && matches!(
+                row.status,
+                CommentStatus::Open | CommentStatus::Sent | CommentStatus::Review
+            )
+        {
+            row.status = CommentStatus::Orphaned;
+            row.note = Some("Its animation track was removed.".into());
+        } else if exists && row.status == CommentStatus::Orphaned && targets_of(row).is_empty() {
+            row.status = CommentStatus::Open;
+            row.note = None;
+        }
+        if before != (row.status, row.note.clone()) {
+            store.update_comment(row).map_err(db_err)?;
+        }
+    }
     let mut by_file: BTreeMap<String, Vec<usize>> = BTreeMap::new();
     for (i, r) in rows.iter().enumerate() {
         by_file.entry(r.file.clone()).or_default().push(i);
@@ -318,10 +394,21 @@ pub struct NewComment {
     /// The text selected in the element, when the comment is about part of it.
     #[serde(default)]
     pub quote: Option<String>,
+    /// Pinned to a moment of an animation (then `targets` may be empty).
+    #[serde(default)]
+    pub motion: Option<MotionAnchor>,
 }
 
 /// Anchors for the new comment's elements.
-fn new_targets(root: &Path, file: &str, req: &[NewTarget]) -> Result<Vec<StoredTarget>, KilnError> {
+fn new_targets(
+    root: &Path,
+    file: &str,
+    req: &[NewTarget],
+    motion: bool,
+) -> Result<Vec<StoredTarget>, KilnError> {
+    if req.is_empty() && motion {
+        return Ok(vec![]);
+    }
     if req.is_empty() {
         return Err(KilnError::Invalid("select an element to comment on".into()));
     }
@@ -411,7 +498,16 @@ pub fn comment_add(
     let root = project_root(&store, &project_id)?;
     let body = clean_body(&comment.body)?;
     kiln_preview::resolve_file(&root, &comment.file).map_err(preview_err)?;
-    let targets = new_targets(&root, &comment.file, &comment.targets)?;
+    let motion = comment.motion.map(MotionAnchor::clean).transpose()?;
+    if let Some(m) = &motion
+        && track_exists(&root, &m.track_id) != Some(true)
+    {
+        return Err(KilnError::NotFound(format!(
+            "animation track {}",
+            m.track_id
+        )));
+    }
+    let targets = new_targets(&root, &comment.file, &comment.targets, motion.is_some())?;
     let quote = comment
         .quote
         .map(|q| q.split_whitespace().collect::<Vec<_>>().join(" "))
@@ -424,6 +520,10 @@ pub fn comment_add(
         quote,
         serde_json::to_string(&targets).map_err(|e| KilnError::Internal(e.to_string()))?,
     );
+    row.motion = motion
+        .map(|m| serde_json::to_string(&m))
+        .transpose()
+        .map_err(|e| KilnError::Internal(e.to_string()))?;
     store.insert_comment(&mut row).map_err(db_err)?;
     tracing::info!(project = %project_id, n = row.n, targets = targets.len(), "comment added");
     Ok(to_view(&row))
@@ -487,6 +587,7 @@ mod tests {
                 runtime: None,
                 label: None,
             }],
+            false,
         )
         .unwrap();
         assert_eq!(targets[0].label, "p.lead");
@@ -555,6 +656,7 @@ mod tests {
                     runtime: None,
                     label: None,
                 }],
+                false,
             )
             .unwrap();
             let mut row = CommentRow::new(
@@ -616,5 +718,85 @@ mod tests {
         )
         .unwrap();
         assert_eq!(store.comment(&ids[2]).unwrap().status, CommentStatus::Open);
+    }
+
+    #[test]
+    fn time_pinned_comments_follow_their_track() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("index.html"), "<body><h1>Hi</h1></body>").unwrap();
+        let spec = r#"{"version":1,"scenes":[{"id":"load","trigger":{"type":"load"},"tracks":[{"id":"title","selector":"h1","duration":0.5,"keyframes":[]}]}]}"#;
+        std::fs::write(dir.path().join("motion.json"), spec).unwrap();
+        let store = Store::open_in_memory().unwrap();
+        let p = kiln_store::ProjectRow::new(
+            None,
+            "P",
+            kiln_store::ProjectKind::Landing,
+            &dir.path().to_string_lossy(),
+        );
+        store.insert_project(&p).unwrap();
+        assert!(
+            new_targets(dir.path(), "index.html", &[], true)
+                .unwrap()
+                .is_empty()
+        );
+        assert!(new_targets(dir.path(), "index.html", &[], false).is_err());
+        let anchor = MotionAnchor {
+            scene_id: "load".into(),
+            track_id: "title".into(),
+            at: 0.4004,
+            selector: "h1".into(),
+        }
+        .clean()
+        .unwrap();
+        assert_eq!(anchor.at, 0.4);
+        assert!(
+            MotionAnchor {
+                at: f64::NAN,
+                ..anchor.clone()
+            }
+            .clean()
+            .is_err()
+        );
+        let mut row = CommentRow::new(&p.id, "index.html", "Overshoots", None, "[]".into());
+        row.motion = Some(serde_json::to_string(&anchor).unwrap());
+        store.insert_comment(&mut row).unwrap();
+        let rows = reconcile(&store, &p.id, dir.path()).unwrap();
+        assert_eq!(rows[0].status, CommentStatus::Open);
+        assert_eq!(to_view(&rows[0]).motion, Some(anchor));
+        assert!(motion_track_json_for_test(dir.path()).contains("\"selector\": \"h1\""));
+
+        // The track goes: orphaned. It comes back: open again.
+        std::fs::write(
+            dir.path().join("motion.json"),
+            spec.replace("\"title\"", "\"other\""),
+        )
+        .unwrap();
+        let rows = reconcile(&store, &p.id, dir.path()).unwrap();
+        assert_eq!(rows[0].status, CommentStatus::Orphaned);
+        std::fs::write(dir.path().join("motion.json"), spec).unwrap();
+        let rows = reconcile(&store, &p.id, dir.path()).unwrap();
+        assert_eq!(rows[0].status, CommentStatus::Open);
+    }
+
+    fn motion_track_json_for_test(root: &Path) -> String {
+        let row = CommentRow {
+            motion: Some(r#"{"sceneId":"load","trackId":"title","at":0.4,"selector":"h1"}"#.into()),
+            ..CommentRow::new("p", "index.html", "Overshoots", None, "[]".into())
+        };
+        let c = ForAgent {
+            row,
+            targets: vec![],
+        };
+        let shots = std::collections::HashMap::from([(c.row.id.as_str(), vec![2, 3, 4])]);
+        let text = super::super::agent::with_comments(
+            root,
+            std::slice::from_ref(&c),
+            &Default::default(),
+            &shots,
+            true,
+        );
+        assert!(text.contains("pinned to 0.40s on the animation track `title`"));
+        assert!(text.contains("(images 2, 3, 4)"));
+        text
     }
 }

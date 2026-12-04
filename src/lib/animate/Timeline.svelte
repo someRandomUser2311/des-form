@@ -24,8 +24,23 @@
 		selector: string | null;
 		onAdd: () => void;
 		onInfo: (message: string) => void;
+		/** Comments pinned to moments of this project's tracks (AN-15). */
+		pins?: { id: string; n: number; trackId: string; at: number; status: string }[];
+		/** Double-click on a lane: pin a comment there. */
+		onPinAt?: (trackId: string, at: number, x: number, y: number) => void;
+		onOpenPin?: (id: string, x: number, y: number) => void;
 	}
-	let { anim, selector, onAdd, onInfo }: Props = $props();
+	let { anim, selector, onAdd, onInfo, pins = [], onPinAt, onOpenPin }: Props = $props();
+
+	function laneDbl(e: MouseEvent, t: Track) {
+		if (!onPinAt) return;
+		const lane = (e.currentTarget as HTMLElement).getBoundingClientRect();
+		const at = Math.round(Math.min(anim.length, Math.max(0, (e.clientX - lane.left) / anim.pps)) * 100) / 100;
+		anim.pause();
+		anim.selectTrack(t.id);
+		anim.seek(at);
+		onPinAt(t.id, at, e.clientX, e.clientY);
+	}
 
 	const LABEL = 200;
 	let height = $state(280);
@@ -38,6 +53,12 @@
 	const width = $derived(anim.length * anim.pps + 80);
 	const ticks = $derived(Array.from({ length: Math.round(anim.length * 10) + 1 }, (_, i) => ({ t: i / 10, major: i % 5 === 0 })));
 	const info = $derived(triggerInfo(scene?.trigger.type ?? 'load'));
+	/** Performance warnings about this scene's tracks (AN-13), or about page-load motion. */
+	const warnings = $derived(
+		(anim.state?.perf.warnings ?? []).filter(
+			(w) => tracks.some((t) => w.startsWith(`${t.id} `)) || (scene?.trigger.type === 'load' && w.includes('start on page load'))
+		)
+	);
 
 	// Fit the scene to the panel when it changes.
 	let fitted: string | null = null;
@@ -190,6 +211,13 @@
 		</div>
 	{/if}
 
+	{#if warnings.length}
+		<div class="callout warning small tl-error" data-testid="perf-warn">
+			<span class="icon-sm"><TriangleAlert /></span>
+			<span>{warnings[0]}{#if warnings.length > 1}<span class="subtle" data-tip={warnings.slice(1).join('\n')}> · +{warnings.length - 1} more</span>{/if}</span>
+		</div>
+	{/if}
+
 	<div class="tl-body" bind:this={body}>
 		<div class="tl-grid" style:width="{LABEL + width}px">
 			<div class="tl-ruler">
@@ -242,7 +270,27 @@
 						{#if anim.custom.has(t.id)}<span class="icon-sm subtle" data-tip="Custom code: edited by hand in the generated file, so it's read-only here"><Lock /></span>{/if}
 						<svg class="glyph" width="22" height="14" viewBox="0 0 22 14" aria-label={easeLabel(t.easing)}><polyline fill="none" stroke="currentColor" stroke-width="1.5" points={glyphPoints(t.easing)} /></svg>
 					</div>
-					<div class="tl-lane" style:width="{width}px" style:background-size="{anim.pps * 0.5}px 100%">
+					<!-- svelte-ignore a11y_no_static_element_interactions -->
+					<div class="tl-lane" style:width="{width}px" style:background-size="{anim.pps * 0.5}px 100%" ondblclick={(e) => laneDbl(e, t)}>
+						{#each pins.filter((p) => p.trackId === t.id) as p (p.id)}
+							<button
+								class="cmark"
+								class:sent={p.status === 'sent'}
+								data-cm={p.n}
+								style:left="{p.at * anim.pps}px"
+								aria-label="Comment {p.n} at {p.at.toFixed(2)}s"
+								data-tip="Comment #{p.n} · {p.at.toFixed(2)}s"
+								onpointerdown={(e) => e.stopPropagation()}
+								ondblclick={(e) => e.stopPropagation()}
+								onclick={(e) => {
+									e.stopPropagation();
+									anim.pause();
+									anim.selectTrack(t.id);
+									anim.seek(p.at);
+									onOpenPin?.(p.id, e.clientX, e.clientY);
+								}}>{p.n}</button
+							>
+						{/each}
 						<!-- svelte-ignore a11y_no_static_element_interactions -->
 						<div
 							class="tl-bar {pc}"
@@ -292,7 +340,7 @@
 				</div>
 			{/each}
 			{#if tracks.length}
-				<div class="tl-foot"><span class="icon-sm"><Info /></span>{info.note}<span class="subtle">· Drag bars to move, diamonds to retime</span></div>
+				<div class="tl-foot"><span class="icon-sm"><Info /></span>{info.note}<span class="subtle">· Drag bars to move, diamonds to retime{onPinAt ? ' · double-click a lane to pin a comment at that time' : ''}</span></div>
 			{/if}
 			<div class="playhead" style:left="{LABEL + anim.time * anim.pps}px"></div>
 		</div>
@@ -307,6 +355,29 @@
 </PopMenu>
 
 <style>
+	.cmark {
+		position: absolute;
+		top: 5px;
+		width: 22px;
+		height: 22px;
+		margin-left: -4px;
+		border: 0;
+		padding: 0;
+		border-radius: 50% 50% 50% 3px;
+		background: var(--comment);
+		color: #fff;
+		display: grid;
+		place-items: center;
+		font: 700 10.5px var(--font);
+		z-index: 3;
+		cursor: pointer;
+		box-shadow:
+			0 0 0 2px var(--surface),
+			0 2px 6px rgba(0, 0, 0, 0.2);
+	}
+	.cmark.sent {
+		opacity: 0.6;
+	}
 	.tl {
 		flex: none;
 		display: flex;

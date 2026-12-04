@@ -171,6 +171,9 @@ pub struct CommentInput {
     /// A screenshot of the element, `data:image/png;base64,…`.
     #[serde(default)]
     pub crop: Option<String>,
+    /// For a time-pinned comment: frames just before, at and just after its time.
+    #[serde(default)]
+    pub frames: Vec<String>,
 }
 
 /// What to do about manual edits the agent wants to change.
@@ -304,7 +307,7 @@ pub(crate) fn with_comments(
     root: &Path,
     comments: &[super::comments::ForAgent],
     styles: &HashMap<&str, &[(String, String)]>,
-    shots: &HashMap<&str, usize>,
+    shots: &HashMap<&str, Vec<usize>>,
     use_tools: bool,
 ) -> String {
     let n = comments.len();
@@ -337,6 +340,18 @@ Change only the commented elements unless a comment asks for more.{}\n",
         }
         if let Some(q) = &row.quote {
             s.push_str(&format!("It is about this text in the element: \"{q}\"\n"));
+        }
+        let motion = super::comments::motion_of(row);
+        if let Some(m) = &motion {
+            s.push_str(&format!(
+                "It is pinned to {:.2}s on the animation track `{}` (`{}`, scene `{}`) in motion.json. \
+Change that track with read_motion and write_motion; its current spec:\n",
+                m.at, m.track_id, m.selector, m.scene_id
+            ));
+            match motion_track_json(root, &m.track_id) {
+                Some(t) => s.push_str(&format!("```json\n{t}\n```\n")),
+                None => s.push_str("(the track couldn't be read)\n"),
+            }
         }
         if c.targets.len() > 1 {
             s.push_str(&format!("It applies to {} elements:\n", c.targets.len()));
@@ -379,13 +394,38 @@ Change only the commented elements unless a comment asks for more.{}\n",
                 .collect();
             s.push_str(&format!("Computed styles: {}\n", list.join("; ")));
         }
-        if let Some(k) = shots.get(row.id.as_str()) {
-            s.push_str(&format!(
-                "A screenshot of the element is attached (image {k}).\n"
-            ));
+        match (shots.get(row.id.as_str()), &motion) {
+            (Some(nums), Some(m)) if !nums.is_empty() => s.push_str(&format!(
+                "Frames of the page around {:.2}s are attached (images {}), in time order.\n",
+                m.at,
+                nums.iter()
+                    .map(|n| n.to_string())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )),
+            (Some(nums), None) if !nums.is_empty() => s.push_str(&format!(
+                "A screenshot of the element is attached (image {}).\n",
+                nums[0]
+            )),
+            _ => {}
         }
     }
     s
+}
+
+/// One track of motion.json, pretty-printed (for a time-pinned comment).
+fn motion_track_json(root: &Path, track_id: &str) -> Option<String> {
+    let text = std::fs::read_to_string(root.join(kiln_motion::SPEC_FILE)).ok()?;
+    let spec: serde_json::Value = serde_json::from_str(&text).ok()?;
+    let track = spec
+        .get("scenes")?
+        .as_array()?
+        .iter()
+        .filter_map(|s| s.get("tracks")?.as_array())
+        .flatten()
+        .find(|t| t.get("id").and_then(|i| i.as_str()) == Some(track_id))?;
+    let out = serde_json::to_string_pretty(track).ok()?;
+    Some(out.chars().take(MAX_COMMENT_SOURCE).collect())
 }
 
 /// Longest runtime snapshot passed on (the preview already cuts it).
@@ -864,14 +904,16 @@ pub async fn agent_send(
         )));
     }
     // Element screenshots: only sent to a model that reads images.
-    let crops: Vec<Option<String>> = request
+    let crops: Vec<Vec<String>> = request
         .comments
         .iter()
         .map(|c| {
             c.crop
-                .as_deref()
+                .iter()
+                .chain(c.frames.iter().take(3))
                 .filter(|u| decode_image(u).is_ok())
-                .map(str::to_string)
+                .cloned()
+                .collect()
         })
         .collect();
     if prompt.len() > 100_000 {
@@ -917,6 +959,11 @@ pub async fn agent_send(
                 text: prompt.clone(),
                 selected: request.selection.len() as u32,
                 comments: request.comments.len() as u32,
+                motion_comments: request
+                    .comments
+                    .iter()
+                    .filter(|c| store.comment(&c.id).is_ok_and(|r| r.motion.is_some()))
+                    .count() as u32,
                 images: images.len() as u32,
                 pin: request.pin.clone(),
                 escalated: request.escalated_from.is_some(),
@@ -1122,14 +1169,20 @@ pub async fn agent_send(
             .map(|c| (c.id.as_str(), c.styles.as_slice()))
             .collect();
         let mut shot = 0;
-        let shots: HashMap<&str, usize> = request
+        let shots: HashMap<&str, Vec<usize>> = request
             .comments
             .iter()
             .zip(&crops)
-            .filter(|(_, c)| c.is_some() && !crop_urls.is_empty())
-            .map(|(c, _)| {
-                shot += 1;
-                (c.id.as_str(), shot)
+            .filter(|(_, c)| !c.is_empty() && !crop_urls.is_empty())
+            .map(|(c, imgs)| {
+                let nums = imgs
+                    .iter()
+                    .map(|_| {
+                        shot += 1;
+                        shot
+                    })
+                    .collect();
+                (c.id.as_str(), nums)
             })
             .collect();
         text_for_model.push_str(&with_comments(

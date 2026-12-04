@@ -32,6 +32,8 @@ export async function installFakeBackend(
 	await page.addInitScript(({ onboarded, seedProjects, agentModel, linked }: { onboarded: boolean; seedProjects: boolean; agentModel: boolean; linked: LinkedProject | null }) => {
 		if (window.top !== window) return;
 		type Row = Record<string, unknown>;
+		/** A revision: its files, plus what History shows about it. */
+		type FakeRev = { label: string; files: Record<string, string>; at: number; source?: string; checkpoint?: string | null; note?: string | null; prompt?: string };
 		const callbacks = new Map<number, (m: unknown) => void>();
 		let nextCb = 1;
 		const now = () => Date.now();
@@ -45,7 +47,7 @@ export async function installFakeBackend(
 			calls: [] as { cmd: string; args: Row }[],
 			projects: [] as Row[],
 			/** Per project: revisions (full file maps), HEAD index and the current files. */
-			repos: {} as Record<string, { revs: { label: string; files: Record<string, string>; at: number }[]; head: number; files: Record<string, string> }>,
+			repos: {} as Record<string, { revs: FakeRev[]; head: number; files: Record<string, string> }>,
 			defaultDs: 'editorial',
 			/** Role models per scope ('app' or a project id), the routing settings and chat pins. */
 			roles: { app: {} } as Record<string, Record<string, string>>,
@@ -74,6 +76,7 @@ export async function installFakeBackend(
 		const persist = () =>
 			sessionStorage.setItem('kiln-fake', JSON.stringify({ ...state, keys: [...state.keys], cancelled: [...state.cancelled] }));
 		(window as unknown as { __fake: typeof state }).__fake = state;
+		(window as unknown as { __fakePersist: () => void }).__fakePersist = () => persist();
 		let seq = state.providers.length + state.models.length + 100;
 		const id = () => `id${seq++}`;
 		const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -100,11 +103,39 @@ export async function installFakeBackend(
 			if (!p) throw { kind: 'notFound', message: `project ${pid}` };
 			return p;
 		};
+		/** A revision as the History commands return it (the fake history is a line, not a tree). */
+		const revRow = (pid: string, i: number) => {
+			const r = state.repos[pid];
+			const v = r.revs[i];
+			const prev = i > 0 ? r.revs[i - 1].files : {};
+			const paths = [...new Set([...Object.keys(prev), ...Object.keys(v.files)])].filter((k) => prev[k] !== v.files[k]).sort();
+			return {
+				id: `${pid}-r${i}`,
+				projectId: pid,
+				parentId: i > 0 ? `${pid}-r${i - 1}` : null,
+				seq: i + 1,
+				source: v.source ?? (i === 0 ? 'create' : 'manual'),
+				label: v.label,
+				checkpoint: v.checkpoint ?? null,
+				note: v.note ?? null,
+				runId: v.prompt ? `run-${pid}-${i}` : null,
+				filesAdded: paths.filter((k) => !(k in prev)).length,
+				filesChanged: paths.filter((k) => k in prev && k in v.files).length,
+				filesRemoved: paths.filter((k) => !(k in v.files)).length,
+				paths,
+				createdAt: v.at
+			};
+		};
+		const revIndex = (pid: string, revId: unknown) => {
+			const i = Number(String(revId).split('-r').pop());
+			if (!(String(revId).startsWith(`${pid}-r`)) || !state.repos[pid].revs[i]) throw { kind: 'notFound', message: `revision ${revId}` };
+			return i;
+		};
 		const historyOf = (pid: string) => {
 			const r = state.repos[pid];
 			const head = r.revs[r.head];
 			return {
-				head: { id: `${pid}-r${r.head}`, projectId: pid, parentId: null, seq: r.head + 1, source: 'manual', label: head.label, checkpoint: null, runId: null, filesAdded: 0, filesChanged: 1, filesRemoved: 0, paths: [], createdAt: head.at },
+				head: revRow(pid, r.head),
 				canUndo: r.head > 0,
 				canRedo: r.head < r.revs.length - 1,
 				undoLabel: r.head > 0 ? head.label : null,
@@ -199,6 +230,7 @@ export async function installFakeBackend(
 			let route: { role: string; reason: string; auto: boolean };
 			if (req.escalated) route = { role: 'lead', reason: 'escalated from the Editor', auto: false };
 			else if (pin?.kind === 'role') route = { role: pin.role as string, reason: 'pinned', auto: false };
+			else if (Number(req.motionComments) > 0) route = { role: 'motion', reason: `${req.motionComments} timeline comment${Number(req.motionComments) > 1 ? 's' : ''}`, auto: true };
 			else if (/animat|motion|stagger/i.test(text)) route = { role: 'motion', reason: 'motion request', auto: true };
 			else if (!chat?.messages.some((m) => m.role === 'user') && !(Number(req.selected) > 0)) route = { role: 'lead', reason: 'new brief', auto: true };
 			else if (/redesign|restyle/i.test(text)) route = { role: 'lead', reason: 'page-wide change', auto: true };
@@ -519,6 +551,41 @@ export async function installFakeBackend(
 				const pid = proj(a.id).id as string;
 				return restore(pid, Math.min(state.repos[pid].revs.length - 1, state.repos[pid].head + 1));
 			},
+			// ---- History ----
+			history_brief: (a) => {
+				const pid = proj(a.id).id as string;
+				const v = state.repos[pid].revs[revIndex(pid, a.revisionId)];
+				return { run: v.prompt ? { prompt: v.prompt, model: 'fake-agent', provider: 'Fake' } : null, comments: [] };
+			},
+			history_checkpoint: (a) => {
+				const pid = proj(a.id).id as string;
+				const r = state.repos[pid];
+				const i = a.revisionId ? revIndex(pid, a.revisionId) : r.head;
+				const name = String(a.name ?? '').trim();
+				r.revs[i].checkpoint = name || null;
+				r.revs[i].note = name ? ((a.note as string) ?? null) : null;
+				return revRow(pid, i);
+			},
+			history_restore: (a) => {
+				const pid = proj(a.id).id as string;
+				const r = state.repos[pid];
+				const i = revIndex(pid, a.revisionId);
+				if (a.checkpointFirst && !r.revs[r.head].checkpoint && i !== r.head) r.revs[r.head].checkpoint = `Before restoring r${i + 1}`;
+				const before = r.files;
+				r.revs = r.revs.slice(0, r.head + 1);
+				r.files = { ...r.revs[i].files };
+				const changed = [...new Set([...Object.keys(before), ...Object.keys(r.files)])].filter((k) => before[k] !== r.files[k]);
+				if (changed.length) {
+					r.revs.push({ label: `Restored revision ${i + 1}`, source: 'restore', files: { ...r.files }, at: now() });
+					r.head = r.revs.length - 1;
+				}
+				return { history: historyOf(pid), changed };
+			},
+			history_export: (a) => {
+				const pid = proj(a.id).id as string;
+				const files = state.repos[pid].revs[revIndex(pid, a.revisionId)].files;
+				return { path: a.path, files: Object.keys(files).length, bytes: Object.values(files).join('').length, warnings: [] };
+			},
 			export_project_html: (a) => ({ path: a.path, files: 2, bytes: 8_400, warnings: [] }),
 			export_project_zip: (a) => ({ path: a.path, files: Object.keys(state.repos[proj(a.id).id as string].files).length, bytes: 8_500, warnings: [] }),
 			'plugin:dialog|save': (a) => `/Users/test/Desktop/${((a.options as Row)?.defaultPath as string) ?? 'export'}`,
@@ -554,6 +621,26 @@ export async function installFakeBackend(
 			return v;
 		};
 		const asyncHandlers: Record<string, (a: Row) => Promise<unknown>> = {
+			// History: revision files go to preview-devserver so /p/<id>/~r/<revision>/ serves them,
+			// and diffs come from the real Rust code there.
+			history_list: async (a) => {
+				const pid = proj(a.id).id as string;
+				const r = state.repos[pid];
+				await Promise.all(r.revs.map((v, i) => post('/api/revision', { projectId: pid, revisionId: `${pid}-r${i}`, files: v.files })));
+				return { revisions: r.revs.map((_, i) => revRow(pid, i)).reverse(), head: `${pid}-r${r.head}` };
+			},
+			history_diff: (a) => {
+				const pid = proj(a.id).id as string;
+				const r = state.repos[pid];
+				const before = a.from ? r.revs[revIndex(pid, a.from)].files : {};
+				return post('/api/history-diff', { before, after: r.revs[revIndex(pid, a.to)].files });
+			},
+			history_marks: (a) => {
+				const pid = proj(a.id).id as string;
+				const r = state.repos[pid];
+				const f = a.file as string;
+				return post('/api/history-marks', { before: r.revs[revIndex(pid, a.from)].files[f] ?? '', after: r.revs[revIndex(pid, a.to)].files[f] ?? '' });
+			},
 			preview_element_map: (a) => devserver('/api/elements', { projectId: a.projectId, file: a.file }),
 			preview_element_html: (a) => devserver('/api/element', { projectId: a.projectId, file: a.file, elementId: a.elementId }),
 			preview_style_targets: (a) => devserver('/api/style-targets', { projectId: a.projectId, file: a.file, elementId: a.elementId }),
@@ -606,13 +693,15 @@ export async function installFakeBackend(
 				const list = (state.comments[pid] ??= []);
 				const ids = (req.targets as Row[]).map((t) => t.elementId as string);
 				let targets: Row[];
-				if (linked && pid === linked.id) {
+				if (!ids.length) {
+					targets = [];
+				} else if (linked && pid === linked.id) {
 					const got = (await post('/api/anchor', { projectId: pid, file: req.file, elementIds: ids })) as Row[];
 					targets = got.map((g) => ({ elementId: (g.at as Row).id, label: (g.at as Row).label, line: (g.at as Row).line, endLine: (g.at as Row).endLine, runtime: false, anchor: g.anchor }));
 				} else {
 					targets = ids.map((i) => ({ elementId: i, label: i, line: null, endLine: null, runtime: false, anchor: null }));
 				}
-				const c: Row = { id: id(), n: Math.max(0, ...list.map((x) => x.n as number)) + 1, file: req.file, body: String(req.body).trim(), quote: req.quote ?? null, targets, status: 'open', runId: null, note: null, createdAt: now(), updatedAt: now() };
+				const c: Row = { id: id(), n: Math.max(0, ...list.map((x) => x.n as number)) + 1, file: req.file, body: String(req.body).trim(), quote: req.quote ?? null, targets, status: 'open', runId: null, note: null, motion: req.motion ?? null, createdAt: now(), updatedAt: now() };
 				list.push(c);
 				return commentView(c);
 			},
@@ -650,7 +739,7 @@ export async function installFakeBackend(
 				const selection = (req.selection as Row[] | undefined) ?? [];
 				const imgs = (req.images as Row[] | undefined) ?? [];
 				if (req.keepPin) state.pins[pid] = (req.pin as Row) ?? null;
-				const routed = routeOf(pid, { text: prompt, selected: selection.length + sent.length, images: imgs.length, pin: req.pin ?? null, escalated: !!req.escalatedFrom });
+				const routed = routeOf(pid, { text: prompt, selected: selection.length + sent.length, motionComments: sent.filter((x) => x.motion).length, images: imgs.length, pin: req.pin ?? null, escalated: !!req.escalatedFrom });
 				const role = routed.role;
 				const modelName = (routed.model?.name as string) ?? 'fake-agent';
 				// Auto-compact past the threshold, before the run starts.

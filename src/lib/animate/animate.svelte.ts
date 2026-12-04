@@ -7,7 +7,7 @@
 import { SvelteSet } from 'svelte/reactivity';
 import { motionState, motionWrite, type MotionState, type PlanScene } from '#lib/ipc/motion.ts';
 import type { MotionPlayTrack } from '#lib/bridge/protocol.ts';
-import { applyPreset, easingCss, emptySpec, locate, sceneLength, type MotionSpec, type Preset, type Scene, type Track } from './spec.ts';
+import { applyPreset, easingCss, emptySpec, heldLabel, heldTime, locate, rootOf, sceneLength, stateScene, type HeldState, type MotionSpec, type Preset, type Scene, type Track } from './spec.ts';
 
 export interface AnimateHooks {
 	/** Files written by a save (to refresh the code view). */
@@ -56,6 +56,8 @@ export class Animate {
 	loadError = $state<string | null>(null);
 	/** Scroll the scene's first element into view on the next load (a scene switch). */
 	reveal = $state(true);
+	/** An interaction state held on an element (AN-9), until restart or another element. */
+	held = $state<{ selector: string; state: HeldState } | null>(null);
 
 	private edits = 0;
 	private saved = 0;
@@ -200,9 +202,39 @@ export class Animate {
 	}
 
 	selectTrack(id: string | null) {
+		if (this.held && id !== this.trackId) {
+			const at = id ? locate(this.spec, id) : null;
+			if (!at || rootOf(at.scene, at.track) !== this.held.selector) this.held = null;
+		}
 		this.trackId = id;
 		const at = id ? locate(this.spec, id) : null;
 		if (at && at.scene.id !== this.scene?.id) this.showScene(at.scene.id);
+	}
+
+	/**
+	 * Hold :hover, :active, :focus or a state class on the selected track's
+	 * element (again: release it). Shows the scene that animates that state,
+	 * paused where the state rests. Returns a note for the user.
+	 */
+	hold(state: HeldState): string | null {
+		const t = this.track;
+		const scene = this.scene;
+		if (!t || !scene) return null;
+		const label = heldLabel(state);
+		if (this.held && heldLabel(this.held.state) === label) {
+			this.held = null;
+			return null;
+		}
+		const selector = state.kind === 'class' ? state.target : rootOf(scene, t);
+		const found = stateScene(this.spec, selector, state) ?? stateScene(this.spec, t.selector, state);
+		this.held = { selector, state };
+		if (!found) return `No ${label} animation on ${selector} yet: use “＋ New scene”. Its ${label} styles show in the preview.`;
+		if (found.scene.id !== this.scene?.id) this.showScene(found.scene.id);
+		this.held = { selector, state };
+		this.trackId = found.track.id;
+		this.pause();
+		this.time = Math.min(this.length, heldTime(found.scene, found.track, this.counts));
+		return `Holding ${selector}${label}`;
 	}
 
 	// -------------------------------------------------------------- playback
@@ -247,6 +279,7 @@ export class Animate {
 	}
 
 	restart() {
+		this.held = null;
 		this.pause();
 		this.time = 0;
 		this.play();

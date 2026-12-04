@@ -339,6 +339,8 @@ pub struct RouteRequest {
     pub text: String,
     pub selected: u32,
     pub comments: u32,
+    /// Of those, comments pinned to an animation moment (they go to Motion).
+    pub motion_comments: u32,
     pub images: u32,
     /// This message's pin; the chat's pin applies when None.
     pub pin: Option<Pin>,
@@ -396,6 +398,7 @@ pub fn plan_route(store: &Store, project_id: &str, req: &RouteRequest) -> Result
                 text: &req.text,
                 selected: req.selected,
                 comments: req.comments,
+                motion_comments: req.motion_comments,
                 first_message,
                 pinned: pinned_role,
             },

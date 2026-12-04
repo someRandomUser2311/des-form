@@ -337,6 +337,7 @@ impl Ctx {
                 text: req.text.clone(),
                 selected: req.selection.len() as u32,
                 comments: 0,
+                motion_comments: 0,
                 images: req.images,
                 pin: req.pin.clone(),
                 escalated: req.escalated,

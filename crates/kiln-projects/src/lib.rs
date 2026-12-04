@@ -2,11 +2,13 @@
 //! history (snapshots, undo/redo). No Tauri dependency, so it is tested directly.
 
 mod blobs;
+mod diff;
 mod fsx;
 mod resources;
 mod workspace;
 
 pub use blobs::{BlobStore, hash_bytes};
+pub use diff::{DiffLine, FileDiff, FileStatus, LineKind, diff_file, diff_files};
 pub use fsx::{is_ignored_name, safe_rel, write_atomic};
 pub use resources::{
     DEFAULT_DESIGN_SYSTEM, DesignSystem, Fonts, Swatches, design_system, design_system_file,

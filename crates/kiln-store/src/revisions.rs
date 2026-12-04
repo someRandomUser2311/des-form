@@ -80,6 +80,8 @@ pub struct RevisionRow {
     pub source: RevisionSource,
     pub label: String,
     pub checkpoint: Option<String>,
+    /// What's in a checkpoint, in the user's words.
+    pub note: Option<String>,
     pub run_id: Option<String>,
     pub files_added: u32,
     pub files_changed: u32,
@@ -104,7 +106,7 @@ pub struct NewRevision {
     pub paths: Vec<String>,
 }
 
-const REV_COLS: &str = "id, project_id, parent_id, seq, source, label, checkpoint, run_id, files_added, files_changed, files_removed, paths, created_at";
+const REV_COLS: &str = "id, project_id, parent_id, seq, source, label, checkpoint, run_id, files_added, files_changed, files_removed, paths, created_at, checkpoint_note";
 
 fn rev_from_row(r: &Row<'_>) -> rusqlite::Result<RevisionRow> {
     let paths: String = r.get(11)?;
@@ -122,7 +124,18 @@ fn rev_from_row(r: &Row<'_>) -> rusqlite::Result<RevisionRow> {
         files_removed: r.get(10)?,
         paths: serde_json::from_str(&paths).unwrap_or_default(),
         created_at: r.get(12)?,
+        note: r.get(13)?,
     })
+}
+
+/// The message that started an agent run, and the model that ran it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+pub struct RunBrief {
+    pub prompt: String,
+    pub model: String,
+    pub provider: String,
 }
 
 impl Store {
@@ -133,6 +146,37 @@ impl Store {
             params![id, label],
         )?;
         Ok(())
+    }
+
+    /// Name a revision as a checkpoint (or clear the name with `None`).
+    pub fn set_checkpoint(&self, id: &str, name: Option<&str>, note: Option<&str>) -> Result<()> {
+        let n = self.conn().execute(
+            "UPDATE revisions SET checkpoint = ?2, checkpoint_note = ?3 WHERE id = ?1",
+            params![id, name, note],
+        )?;
+        if n == 0 {
+            return Err(StoreError::NotFound(format!("revision {id}")));
+        }
+        Ok(())
+    }
+
+    /// The prompt and model of an agent run, for History.
+    pub fn run_brief(&self, run_id: &str) -> Result<Option<RunBrief>> {
+        Ok(self
+            .conn()
+            .query_row(
+                "SELECT COALESCE((SELECT text FROM messages WHERE run_id = r.id AND role = 'user' ORDER BY seq LIMIT 1), ''), \
+                 r.model_name, r.provider_name FROM runs r WHERE r.id = ?1",
+                [run_id],
+                |r| {
+                    Ok(RunBrief {
+                        prompt: r.get(0)?,
+                        model: r.get(1)?,
+                        provider: r.get(2)?,
+                    })
+                },
+            )
+            .optional()?)
     }
 
     pub fn insert_revision(&self, rev: NewRevision, files: &[FileEntry]) -> Result<RevisionRow> {
@@ -152,6 +196,7 @@ impl Store {
             source: rev.source,
             label: rev.label,
             checkpoint: None,
+            note: None,
             run_id: rev.run_id,
             files_added: rev.files_added,
             files_changed: rev.files_changed,
@@ -160,7 +205,7 @@ impl Store {
             created_at: now_ms(),
         };
         tx.execute(
-            &format!("INSERT INTO revisions ({REV_COLS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)"),
+            &format!("INSERT INTO revisions ({REV_COLS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)"),
             params![
                 row.id,
                 row.project_id,
@@ -174,7 +219,8 @@ impl Store {
                 row.files_changed,
                 row.files_removed,
                 serde_json::to_string(&row.paths)?,
-                row.created_at
+                row.created_at,
+                row.note
             ],
         )?;
         {
