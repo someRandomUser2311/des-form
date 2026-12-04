@@ -65,6 +65,12 @@ export async function installFakeBackend(
 			comments: {} as Record<string, Row[]>,
 			/** Animate saves: label, spec and the files written. */
 			motionWrites: [] as Row[],
+			/** The library folder preview-devserver keeps for this test, and the craft guides chosen. */
+			libNs: `t${Math.random().toString(36).slice(2, 10)}`,
+			idBase: Math.floor(Math.random() * 900_000) * 1000,
+			craft: null as string[] | null,
+			/** What the next folder picker returns. */
+			nextFolder: null as string | null,
 			seeded: false
 		};
 		// Survive full page loads within a test (sessionStorage is per tab).
@@ -78,7 +84,8 @@ export async function installFakeBackend(
 		(window as unknown as { __fake: typeof state }).__fake = state;
 		(window as unknown as { __fakePersist: () => void }).__fakePersist = () => persist();
 		let seq = state.providers.length + state.models.length + 100;
-		const id = () => `id${seq++}`;
+		// A random base per test: preview-devserver serves projects by id, across parallel tests.
+		const id = () => `id${state.idBase + seq++}`;
 		const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 		// ---- projects -------------------------------------------------------
@@ -151,9 +158,10 @@ export async function installFakeBackend(
 			const kind = (input.kind as string) ?? 'prototype';
 			const p: Row = {
 				id: id(), name: (input.name as string) || titleOf(input.brief as string, kind), kind, designSystemId: input.designSystemId ?? state.defaultDs,
-				modelId: null, root: '/fake', entry: 'index.html', brief: input.brief ?? null, headRevisionId: null, createdAt: at, updatedAt: at, openedAt: null, trashedAt: null
+				modelId: null, root: '/fake', entry: 'index.html', brief: input.brief ?? null, headRevisionId: null, createdAt: at, updatedAt: at, openedAt: null, trashedAt: null,
+				skillId: input.skillId ?? null, dsDraft: input.dsDraft ?? null
 			};
-			const files = {
+			const files = (input.files as Record<string, string> | undefined) ?? {
 				'index.html': `<!doctype html>\n<html>\n<head><link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="styles.css"></head>\n<body>\n  <h1>${p.name}</h1>\n</body>\n</html>\n`,
 				'styles.css': 'body {\n  margin: 0;\n  color: var(--color-text);\n}\n',
 				'tokens.css': ':root {\n  --color-text: #222;\n}\n'
@@ -173,7 +181,7 @@ export async function installFakeBackend(
 			const at = now();
 			state.projects.unshift({
 				id: linked.id, name: linked.name, kind: 'landing', designSystemId: state.defaultDs, modelId: null, root: '/linked', entry: 'index.html',
-				brief: null, headRevisionId: null, createdAt: at, updatedAt: at, openedAt: null, trashedAt: null
+				brief: null, headRevisionId: null, createdAt: at, updatedAt: at, openedAt: null, trashedAt: null, skillId: null, dsDraft: null
 			});
 			state.repos[linked.id] = { revs: [{ label: 'Opened', files: { ...linked.files }, at }], head: 0, files: { ...linked.files } };
 		}
@@ -589,7 +597,11 @@ export async function installFakeBackend(
 			export_project_html: (a) => ({ path: a.path, files: 2, bytes: 8_400, warnings: [] }),
 			export_project_zip: (a) => ({ path: a.path, files: Object.keys(state.repos[proj(a.id).id as string].files).length, bytes: 8_500, warnings: [] }),
 			'plugin:dialog|save': (a) => `/Users/test/Desktop/${((a.options as Row)?.defaultPath as string) ?? 'export'}`,
-			'plugin:dialog|open': () => null,
+			'plugin:dialog|open': () => {
+				const f = state.nextFolder;
+				state.nextFolder = null;
+				return f;
+			},
 			'plugin:event|listen': (a) => {
 				const l = { event: a.event as string, handler: a.handler as number, id: nextCb++ };
 				listeners.push(l);
@@ -620,7 +632,126 @@ export async function installFakeBackend(
 			v.targets = (v.targets as Row[]).map((t) => ({ elementId: t.elementId, label: t.label, line: t.line, endLine: t.endLine, runtime: !!t.runtime }));
 			return v;
 		};
+		/** The content library: the real Rust code in preview-devserver, on a folder of this test's own. */
+		const lib = async (cmd: string, args: Row = {}) => {
+			const r = await fetch('http://127.0.0.1:4310/api/library', {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ ns: state.libNs, cmd, args })
+			});
+			const out = await r.json();
+			if (!r.ok) throw { kind: 'invalid', message: out.error ?? r.statusText };
+			return out;
+		};
+		const systems = async () => ((await lib('dsList')) as Row[]).filter((d) => d.id !== 'design-system');
+		const refOf = (p: Row) => ({ id: p.id, name: p.name, kind: p.kind, updatedAt: p.updatedAt });
+		const live = () => state.projects.filter((p) => !p.trashedAt);
+		/** Serve a project's files at /p/<id>/ so the preview shows them. */
+		const materialize = (pid: string) => lib('materialize', { id: pid, files: state.repos[pid].files });
+		const libraryHandlers: Record<string, (a: Row) => Promise<unknown>> = {
+			library_list: async () => {
+				const l = await lib('list');
+				return {
+					skills: l.skills,
+					templates: l.templates,
+					craft: (l.craft as Row[]).map((g) => ({ guide: g, enabled: state.craft ? state.craft.includes(g.id as string) : !!g.defaultOn })),
+					folder: '~/Library/Application Support/com.kiln.app/library'
+				};
+			},
+			library_skill: async (a) => {
+				const d = await lib('skill', { id: a.id });
+				if (!d.skill) throw { kind: 'notFound', message: `skill ${a.id}` };
+				return { doc: d.doc, files: d.files, folder: d.folder };
+			},
+			library_template: async (a) => {
+				const d = await lib('template', { id: a.id });
+				if (!d.template) throw { kind: 'notFound', message: `template ${a.id}` };
+				return { doc: d.doc, files: d.files, folder: null };
+			},
+			library_craft_text: (a) => lib('craftText', { id: a.id }),
+			library_set_craft: async (a) => ((state.craft = a.ids as string[]), null),
+			library_check_skill: (a) => lib('checkSkill', { path: a.path }),
+			library_import_skill: (a) => lib('importSkill', { path: a.path }),
+			library_write_skill: (a) => lib('writeSkill', { input: a.input }),
+			library_delete_skill: async () => null,
+			library_reveal: async () => null,
+			project_set_skill: async (a) => {
+				const p = proj(a.projectId);
+				p.skillId = a.skillId ?? null;
+				return a.skillId ? (await lib('skill', { id: a.skillId })).skill : null;
+			},
+			list_design_systems: async () => {
+				const used: Record<string, number> = {};
+				for (const p of live()) if (p.designSystemId) used[p.designSystemId as string] = (used[p.designSystemId as string] ?? 0) + 1;
+				return { items: await systems(), defaultId: state.defaultDs, used };
+			},
+			ds_detail: async (a) => {
+				const d = await lib('dsDetail', { id: a.id });
+				if (!d.system) throw { kind: 'notFound', message: `design system ${a.id}` };
+				const draft = live().find((p) => p.dsDraft === a.id);
+				return { ...d, usedBy: live().filter((p) => p.designSystemId === a.id).map(refOf), draft: draft ? refOf(draft) : null };
+			},
+			ds_check: (a) => lib('dsCheck', { path: a.path }),
+			ds_import: (a) => lib('dsImport', { path: a.path, name: a.name }),
+			ds_delete: async () => null,
+			ds_draft: async (a) => {
+				const input = a.input as Row;
+				const name = String(input.name ?? '').trim();
+				if (!name) throw { kind: 'invalid', message: 'Give the design system a name.' };
+				const all = await systems();
+				const editing = all.find((d) => d.id === input.editId);
+				const base = editing ?? all.find((d) => d.id === input.baseId);
+				const target = editing && !editing.builtin ? (editing.id as string) : ((await lib('dsNewId', { name })) as string);
+				const files: Record<string, string> = await lib('templateFiles', { id: 'design-system' });
+				if (base) {
+					const contents: Record<string, string> = await lib('dsContents', { id: base.id });
+					delete contents['manifest.json'];
+					Object.assign(files, contents);
+				} else {
+					files['tokens.css'] = await lib('dsFile', { id: 'editorial', name: 'tokens.css' });
+					files['DESIGN.md'] = `# ${name}\n\n(The agent writes this guide.)\n`;
+				}
+				const brief = String(input.brief ?? '').trim();
+				const request = editing
+					? `Revise the ${editing.name} design system${brief ? `: ${brief}` : '.'}`
+					: `Create the ${name} design system.${brief ? ` ${brief}` : ''}`;
+				const p = newProject({ name: `${name} (design system)`, kind: 'prototype', brief: request, designSystemId: null, skillId: 'design-system-author', dsDraft: target, files });
+				p.designSystemId = null;
+				await materialize(p.id as string);
+				return info(p);
+			},
+			ds_save: async (a) => {
+				const p = proj(a.projectId);
+				if (!p.dsDraft) throw { kind: 'invalid', message: "This project doesn't draft a design system." };
+				return lib('dsSave', { id: p.dsDraft, name: String(p.name).replace(/ \(design system\)$/, ''), files: state.repos[p.id as string].files });
+			},
+			// Projects started from a library template get its real files and the system's tokens.
+			create_project: async (a) => {
+				const input = a.input as Row;
+				const tid = (input.templateId as string | null) ?? (input.kind === 'deck' ? 'deck' : null);
+				if (!tid) return info(newProject(input));
+				const t = (await lib('template', { id: tid })).template as Row | null;
+				const kind = (t?.kind as string) ?? (input.kind as string);
+				const name = (input.name as string) || titleOf(input.brief as string, kind);
+				const files: Record<string, string> = {};
+				for (const [k, v] of Object.entries((await lib('templateFiles', { id: tid })) as Record<string, string>)) files[k] = v.replaceAll('{{title}}', name);
+				const tokens = await lib('dsFile', { id: input.designSystemId ?? state.defaultDs, name: 'tokens.css' });
+				if (tokens) files['tokens.css'] = tokens;
+				const p = newProject({ ...input, kind, name, files });
+				await materialize(p.id as string);
+				return info(p);
+			},
+			open_project: async (a) => {
+				const o = handlers.open_project(a) as Row;
+				const p = proj(a.id);
+				const all = await systems();
+				o.designSystem = all.find((d) => d.id === p.designSystemId) ?? null;
+				o.skill = p.skillId ? (await lib('skill', { id: p.skillId })).skill : null;
+				return o;
+			}
+		};
 		const asyncHandlers: Record<string, (a: Row) => Promise<unknown>> = {
+			...libraryHandlers,
 			// History: revision files go to preview-devserver so /p/<id>/~r/<revision>/ serves them,
 			// and diffs come from the real Rust code there.
 			history_list: async (a) => {

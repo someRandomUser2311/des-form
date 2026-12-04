@@ -35,6 +35,8 @@ struct AppState {
     projects: RwLock<HashMap<String, PathBuf>>,
     /// Revision files pushed by e2e tests (History): (project, revision) → path → contents.
     revisions: RwLock<HashMap<(String, String), RevisionFiles>>,
+    /// Library folders for e2e tests, one per namespace (so parallel tests don't see each other's skills).
+    libraries: RwLock<HashMap<String, PathBuf>>,
 }
 
 type Shared = Arc<AppState>;
@@ -62,6 +64,7 @@ async fn main() {
         asset_mode: RwLock::new(mode),
         projects: RwLock::new(HashMap::new()),
         revisions: RwLock::new(HashMap::new()),
+        libraries: RwLock::new(HashMap::new()),
     });
     for f in folders {
         let (id, root) = register(&state, &f).expect("folder not found");
@@ -109,6 +112,7 @@ async fn main() {
             "/api/history-marks",
             post(api_history_marks).options(preflight),
         )
+        .route("/api/library", post(api_library).options(preflight))
         .fallback(get(serve))
         .with_state(state);
     let addr = SocketAddr::from(([127, 0, 0, 1], port));
@@ -667,4 +671,171 @@ async fn api_history_marks(headers: HeaderMap, Json(req): Json<MarksReq>) -> Res
         &headers,
         Json(kiln_preview::changed_elements(&req.before, &req.after)).into_response(),
     )
+}
+
+#[derive(Deserialize)]
+struct LibraryReq {
+    /// Test namespace: each gets its own library folder.
+    ns: String,
+    cmd: String,
+    #[serde(default)]
+    args: serde_json::Value,
+}
+
+/// The library commands, run on a library folder per namespace (the app's
+/// `library_*` and `ds_*` commands call the same `kiln_projects::Library`).
+async fn api_library(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Json(req): Json<LibraryReq>,
+) -> Response {
+    let ns: String = req
+        .ns
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
+        .take(64)
+        .collect();
+    let dir = state
+        .libraries
+        .write()
+        .unwrap()
+        .entry(ns.clone())
+        .or_insert_with(|| {
+            std::env::temp_dir()
+                .join(format!("kiln-devserver-library-{}", std::process::id()))
+                .join(if ns.is_empty() { "default" } else { &ns })
+        })
+        .clone();
+    let lib = kiln_projects::Library::new(dir);
+    let s = |k: &str| {
+        req.args
+            .get(k)
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string()
+    };
+    let path = || PathBuf::from(s("path"));
+    let out: Result<serde_json::Value, String> = (|| {
+        let e = |e: kiln_projects::ProjectError| e.to_string();
+        let v = |x: serde_json::Result<serde_json::Value>| x.map_err(|e| e.to_string());
+        Ok(match req.cmd.as_str() {
+            "list" => json!({
+                "skills": lib.skills().into_iter().filter(|x| !x.hidden).collect::<Vec<_>>(),
+                "templates": lib.templates().into_iter().filter(|x| !x.hidden).collect::<Vec<_>>(),
+                "craft": lib.craft_guides(),
+            }),
+            "skill" => json!({
+                "skill": lib.skill(&s("id")),
+                "doc": lib.skill_doc(&s("id")),
+                "files": lib.skill_files(&s("id")),
+                "folder": lib.skill_folder(&s("id")).map(|p| p.to_string_lossy().to_string()),
+            }),
+            "template" => json!({
+                "template": lib.template(&s("id")),
+                "doc": lib.template_doc(&s("id")),
+                "files": lib.template_listing(&s("id")),
+            }),
+            "templateFiles" => json!(
+                lib.template_files(&s("id"))
+                    .into_iter()
+                    .map(|(p, b)| (p, String::from_utf8_lossy(&b).to_string()))
+                    .collect::<BTreeMap<_, _>>()
+            ),
+            "craftText" => json!(lib.craft_text(&s("id"))),
+            "checkSkill" => v(serde_json::to_value(
+                lib.check_skill_folder(&path()).map_err(e)?,
+            ))?,
+            "importSkill" => v(serde_json::to_value(lib.import_skill(&path()).map_err(e)?))?,
+            "writeSkill" => {
+                let input: kiln_projects::NewSkill =
+                    serde_json::from_value(req.args.get("input").cloned().unwrap_or_default())
+                        .map_err(|e| e.to_string())?;
+                v(serde_json::to_value(lib.write_skill(&input).map_err(e)?))?
+            }
+            "dsList" => json!(lib.design_systems()),
+            "dsDetail" => {
+                let id = s("id");
+                let tokens = lib.design_file(&id, "tokens.css").unwrap_or_default();
+                json!({
+                    "system": lib.design_system(&id),
+                    "guide": lib.design_file(&id, "DESIGN.md").unwrap_or_default(),
+                    "parsed": kiln_projects::parse_tokens(&tokens),
+                    "tokens": tokens,
+                    "files": lib.design_files(&id),
+                    "folder": lib.design_folder(&id).map(|p| p.to_string_lossy().to_string()),
+                })
+            }
+            "dsFile" => json!(lib.design_file(&s("id"), &s("name"))),
+            "dsContents" => json!(
+                lib.design_contents(&s("id"))
+                    .into_iter()
+                    .map(|(p, b)| (p, String::from_utf8_lossy(&b).to_string()))
+                    .collect::<BTreeMap<_, _>>()
+            ),
+            "dsCheck" => v(serde_json::to_value(
+                lib.check_design_folder(&path()).map_err(e)?,
+            ))?,
+            "dsImport" => v(serde_json::to_value(
+                lib.import_design_system(&path(), &s("name")).map_err(e)?,
+            ))?,
+            "dsNewId" => json!(lib.new_design_id(&s("name"))),
+            "dsSave" => {
+                // The draft's files arrive as a map; write them to a scratch folder first.
+                let files: BTreeMap<String, String> =
+                    serde_json::from_value(req.args.get("files").cloned().unwrap_or_default())
+                        .map_err(|e| e.to_string())?;
+                let scratch = std::env::temp_dir().join(format!(
+                    "kiln-devserver-draft-{}-{}",
+                    std::process::id(),
+                    kiln_sourcemap::doc_hash(&format!("{ns}{}", s("id")))
+                ));
+                let _ = std::fs::remove_dir_all(&scratch);
+                for (p, c) in &files {
+                    let Some(rel) = kiln_projects::safe_rel(p) else {
+                        continue;
+                    };
+                    kiln_projects::write_atomic(&scratch.join(rel), c.as_bytes())
+                        .map_err(|e| e.to_string())?;
+                }
+                let ds = lib
+                    .save_design_system(&s("id"), &scratch, &s("name"))
+                    .map_err(e)?;
+                let _ = std::fs::remove_dir_all(&scratch);
+                v(serde_json::to_value(ds))?
+            }
+            // A fake-backend project's files, written to a folder and served at /p/<id>/.
+            "materialize" => {
+                let files: BTreeMap<String, String> =
+                    serde_json::from_value(req.args.get("files").cloned().unwrap_or_default())
+                        .map_err(|e| e.to_string())?;
+                let id: String = s("id")
+                    .chars()
+                    .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
+                    .collect();
+                if id.is_empty() {
+                    return Err("missing id".into());
+                }
+                let dir = std::env::temp_dir()
+                    .join(format!("kiln-devserver-projects-{}", std::process::id()))
+                    .join(format!("{ns}-{id}"));
+                let _ = std::fs::remove_dir_all(&dir);
+                std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+                for (p, c) in &files {
+                    let Some(rel) = kiln_projects::safe_rel(p) else {
+                        continue;
+                    };
+                    kiln_projects::write_atomic(&dir.join(rel), c.as_bytes())
+                        .map_err(|e| e.to_string())?;
+                }
+                state.projects.write().unwrap().insert(id.clone(), dir);
+                json!({ "id": id })
+            }
+            other => return Err(format!("unknown library command {other}")),
+        })
+    })();
+    let res = match out {
+        Ok(v) => Json(v).into_response(),
+        Err(msg) => (StatusCode::BAD_REQUEST, Json(json!({ "error": msg }))).into_response(),
+    };
+    cors(&headers, res)
 }

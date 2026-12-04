@@ -87,7 +87,8 @@ impl AppState {
         let store = Store::open(&path).map_err(|e| format!("open {}: {e}", path.display()))?;
         tracing::info!(db = %path.display(), "database ready");
         let projects = projects_dir(app, &store)?;
-        let workspace = Workspace::new(dir.join("blobs"), &projects).map_err(|e| e.to_string())?;
+        let workspace = Workspace::new(dir.join("blobs"), &projects, dir.join("library"))
+            .map_err(|e| e.to_string())?;
         tracing::info!(projects = %projects.display(), "projects folder");
         Ok(Self {
             store: Mutex::new(store),

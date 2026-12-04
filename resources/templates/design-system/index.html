@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>{{title}} · Design system</title>
+	<link rel="stylesheet" href="tokens.css">
+	<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+	<header class="spec-head">
+		<p class="eyebrow">Design system</p>
+		<h1>{{title}}</h1>
+		<p class="lead">Every sample on this page is drawn from the custom properties in tokens.css.</p>
+		<nav class="toc" aria-label="Sections">
+			<a href="#color">Color</a>
+			<a href="#type">Typography</a>
+			<a href="#space">Spacing</a>
+			<a href="#radius">Radius</a>
+			<a href="#shadow">Shadows</a>
+			<a href="#components">Components</a>
+		</nav>
+	</header>
+
+	<main class="spec">
+		<section id="color" aria-labelledby="color-title">
+			<h2 id="color-title">Color</h2>
+			<ul class="swatches">
+				<li class="swatch sw-bg"><span class="chip"></span><code>--color-bg</code></li>
+				<li class="swatch sw-surface"><span class="chip"></span><code>--color-surface</code></li>
+				<li class="swatch sw-surface-2"><span class="chip"></span><code>--color-surface-2</code></li>
+				<li class="swatch sw-text"><span class="chip"></span><code>--color-text</code></li>
+				<li class="swatch sw-muted"><span class="chip"></span><code>--color-muted</code></li>
+				<li class="swatch sw-border"><span class="chip"></span><code>--color-border</code></li>
+				<li class="swatch sw-accent"><span class="chip"></span><code>--color-accent</code></li>
+				<li class="swatch sw-accent-contrast"><span class="chip"></span><code>--color-accent-contrast</code></li>
+				<li class="swatch sw-accent-soft"><span class="chip"></span><code>--color-accent-soft</code></li>
+				<li class="swatch sw-success"><span class="chip"></span><code>--color-success</code></li>
+				<li class="swatch sw-warning"><span class="chip"></span><code>--color-warning</code></li>
+				<li class="swatch sw-danger"><span class="chip"></span><code>--color-danger</code></li>
+			</ul>
+		</section>
+
+		<section id="type" aria-labelledby="type-title">
+			<h2 id="type-title">Typography</h2>
+			<div class="type-rows">
+				<div class="type-row"><code>--text-4xl</code><p class="display t-4xl">Display headline</p></div>
+				<div class="type-row"><code>--text-3xl</code><p class="display t-3xl">Section title</p></div>
+				<div class="type-row"><code>--text-2xl</code><p class="display t-2xl">Card or slide title</p></div>
+				<div class="type-row"><code>--text-xl</code><p class="t-xl">Large body for intros and leads.</p></div>
+				<div class="type-row"><code>--text-lg</code><p class="t-lg">Emphasised body text and subtitles.</p></div>
+				<div class="type-row"><code>--text-base</code><p class="t-base">Body text for paragraphs. The quick brown fox jumps over the lazy dog.</p></div>
+				<div class="type-row"><code>--text-sm</code><p class="t-sm">Secondary text, table cells and buttons.</p></div>
+				<div class="type-row"><code>--text-xs</code><p class="t-xs">Captions, labels and metadata.</p></div>
+				<div class="type-row"><code>--font-mono</code><p class="mono">const ready = tokens.every(Boolean);</p></div>
+			</div>
+		</section>
+
+		<section id="space" aria-labelledby="space-title">
+			<h2 id="space-title">Spacing</h2>
+			<ul class="spaces">
+				<li><code>--space-1</code><span class="bar s-1"></span></li>
+				<li><code>--space-2</code><span class="bar s-2"></span></li>
+				<li><code>--space-3</code><span class="bar s-3"></span></li>
+				<li><code>--space-4</code><span class="bar s-4"></span></li>
+				<li><code>--space-5</code><span class="bar s-5"></span></li>
+				<li><code>--space-6</code><span class="bar s-6"></span></li>
+				<li><code>--space-7</code><span class="bar s-7"></span></li>
+				<li><code>--space-8</code><span class="bar s-8"></span></li>
+				<li><code>--space-9</code><span class="bar s-9"></span></li>
+			</ul>
+		</section>
+
+		<section id="radius" aria-labelledby="radius-title">
+			<h2 id="radius-title">Radius</h2>
+			<ul class="tiles">
+				<li><span class="box r-sm"></span><code>--radius-sm</code></li>
+				<li><span class="box r-md"></span><code>--radius-md</code></li>
+				<li><span class="box r-lg"></span><code>--radius-lg</code></li>
+				<li><span class="box r-pill"></span><code>--radius-pill</code></li>
+			</ul>
+		</section>
+
+		<section id="shadow" aria-labelledby="shadow-title">
+			<h2 id="shadow-title">Shadows</h2>
+			<ul class="tiles">
+				<li><span class="box sh-none"></span><code>none</code></li>
+				<li><span class="box sh-sm"></span><code>--shadow-sm</code></li>
+				<li><span class="box sh-md"></span><code>--shadow-md</code></li>
+			</ul>
+		</section>
+
+		<section id="components" aria-labelledby="components-title">
+			<h2 id="components-title">Components</h2>
+			<div class="components">
+				<div class="demo">
+					<h3>Buttons</h3>
+					<div class="row">
+						<button class="button button-primary" type="button">Primary</button>
+						<button class="button button-secondary" type="button">Secondary</button>
+						<button class="button button-ghost" type="button">Ghost</button>
+					</div>
+				</div>
+
+				<div class="demo">
+					<h3>Form fields</h3>
+					<label class="field">
+						<span class="field-label">Email address</span>
+						<input type="email" placeholder="you@example.com" aria-describedby="email-hint">
+						<span class="hint" id="email-hint">We only use this to send receipts.</span>
+					</label>
+					<label class="field">
+						<span class="field-label">Plan</span>
+						<select>
+							<option>Starter</option>
+							<option selected>Studio</option>
+							<option>Company</option>
+						</select>
+					</label>
+				</div>
+
+				<article class="card">
+					<h3>Card title</h3>
+					<p>Cards group a short piece of content with one action. Keep them to two type sizes.</p>
+					<button class="button button-primary" type="button">Open</button>
+				</article>
+
+				<div class="demo">
+					<h3>Badges</h3>
+					<div class="row">
+						<span class="badge badge-success">Success</span>
+						<span class="badge badge-warning">Warning</span>
+						<span class="badge badge-danger">Danger</span>
+						<span class="badge badge-accent">Accent</span>
+					</div>
+					<div class="callout" role="note">
+						<strong>Heads up.</strong>
+						<p>Callouts draw attention to one important note without interrupting the flow.</p>
+					</div>
+				</div>
+			</div>
+		</section>
+	</main>
+</body>
+</html>

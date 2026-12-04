@@ -1,9 +1,12 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
-	import { ArrowRight, ArrowUp, BookOpen, ChevronDown, LoaderCircle, Lock, Mail, Palette, Paperclip } from '@lucide/svelte';
+	import { ArrowRight, ArrowUp, BookOpen, ChevronDown, LayoutTemplate, LoaderCircle, Lock, Mail, Palette, Paperclip, X } from '@lucide/svelte';
 	import { isTauri } from '@tauri-apps/api/core';
 	import { onMount } from 'svelte';
+	import { page } from '$app/state';
+	import { libraryList, type Skill, type Template } from '#lib/ipc/library.ts';
 	import { createProject, setDefaultDesignSystem, type ProjectKind } from '#lib/ipc/projects.ts';
+	import { iconFor } from '#lib/library/icons.ts';
 	import { EXAMPLES, KINDS, kindMeta, recentProjects } from '#lib/projects/meta.ts';
 	import { projects } from '#lib/projects/store.svelte.ts';
 	import Thumb from '#lib/projects/Thumb.svelte';
@@ -17,14 +20,40 @@
 	let dsId = $state<string | null>(null);
 	let dsAnchor = $state<DOMRect | null>(null);
 	let creating = $state(false);
+	/** From the library's "Use": the agent follows this skill / the project starts from this template. */
+	let skill = $state<Skill | null>(null);
+	let template = $state<Template | null>(null);
 	let textarea: HTMLTextAreaElement | undefined = $state();
 
 	const inApp = isTauri();
 	const ds = $derived(projects.system(dsId ?? projects.defaultSystem) ?? projects.systems[0]);
 	const recent = $derived(recentProjects(projects.items, 4));
 
+	async function fromLibrary() {
+		const q = page.url.searchParams;
+		const sid = q.get('skill');
+		const tid = q.get('template');
+		const ds = q.get('ds');
+		if (ds) dsId = ds;
+		if (!sid && !tid) return;
+		try {
+			const lib = await libraryList();
+			skill = lib.skills.find((s) => s.id === sid) ?? null;
+			template = lib.templates.find((t) => t.id === tid) ?? null;
+			if (template) kind = template.kind;
+		} catch {
+			// Outside the app: nothing to preselect.
+		}
+	}
+
+	function pickKind(k: ProjectKind) {
+		kind = k;
+		if (template && template.kind !== k) template = null;
+	}
+
 	onMount(() => {
 		void projects.refresh();
+		void fromLibrary();
 		textarea?.focus();
 		// First visit: the Kiln tour (after a first-launch redirect has had its chance).
 		const t = setTimeout(() => help.maybeStart('app'), 500);
@@ -35,7 +64,13 @@
 		if (creating || !inApp) return;
 		creating = true;
 		try {
-			const info = await createProject({ kind, designSystemId: ds?.id ?? null, brief: brief.trim() || null });
+			const info = await createProject({
+				kind,
+				designSystemId: ds?.id ?? null,
+				brief: brief.trim() || null,
+				skillId: skill?.id ?? null,
+				templateId: template?.id ?? null
+			});
 			projects.upsert(info);
 			await goto(`/studio/${info.project.id}`);
 		} catch (e) {
@@ -61,7 +96,7 @@
 
 	function useExample(ex: (typeof EXAMPLES)[number]) {
 		brief = ex.brief;
-		kind = ex.kind;
+		pickKind(ex.kind);
 		textarea?.focus();
 	}
 </script>
@@ -85,6 +120,23 @@
 				{#if creating}
 					<div class="creating"><span class="spin"><LoaderCircle /></span>Creating project…</div>
 				{/if}
+				{#if skill || template}
+					<div class="using" data-testid="home-using">
+						{#if skill}
+							{@const Icon = iconFor(skill.icon)}
+							<span class="chip sm on" data-tip="The agent follows this skill on every run in the project">
+								<span class="icon-sm"><Icon /></span>Skill: {skill.name}
+								<button class="x" aria-label="Don't use {skill.name}" onclick={() => (skill = null)}><X /></button>
+							</span>
+						{/if}
+						{#if template}
+							<span class="chip sm on" data-tip="The project starts from this template">
+								<span class="icon-sm"><LayoutTemplate /></span>Template: {template.name}
+								<button class="x" aria-label="Don't use {template.name}" onclick={() => (template = null)}><X /></button>
+							</span>
+						{/if}
+					</div>
+				{/if}
 				<textarea
 					bind:this={textarea}
 					bind:value={brief}
@@ -94,7 +146,7 @@
 				></textarea>
 				<div class="types" role="radiogroup" aria-label="Project type" data-tour="home.types">
 					{#each KINDS as k (k.kind)}
-						<button class="chip" class:on={kind === k.kind} role="radio" aria-checked={kind === k.kind} data-tip={k.tip} onclick={() => (kind = k.kind)}>
+						<button class="chip" class:on={kind === k.kind} role="radio" aria-checked={kind === k.kind} data-tip={k.tip} onclick={() => pickKind(k.kind)}>
 							<span class="icon-sm"><k.icon /></span>{k.label}
 						</button>
 					{/each}
@@ -370,5 +422,31 @@
 		.recent {
 			grid-template-columns: 1fr 1fr;
 		}
+	}
+	.using {
+		display: flex;
+		gap: 6px;
+		flex-wrap: wrap;
+		padding: 12px 14px 0;
+	}
+	.using .x {
+		display: inline-grid;
+		place-items: center;
+		width: 16px;
+		height: 16px;
+		margin-left: 2px;
+		padding: 0;
+		border: 0;
+		background: none;
+		color: inherit;
+		cursor: pointer;
+		opacity: 0.7;
+	}
+	.using .x:hover {
+		opacity: 1;
+	}
+	.using .x :global(svg) {
+		width: 12px;
+		height: 12px;
 	}
 </style>

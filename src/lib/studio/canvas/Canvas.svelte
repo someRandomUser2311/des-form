@@ -3,6 +3,7 @@
 		BRIDGE_VERSION,
 		parseFromBridge,
 		type ForcedState,
+		type SlideInfo,
 		type FromBridge,
 		type MotionPlayTrack,
 		type PreviewMode,
@@ -65,6 +66,8 @@
 		onMotionPicked?: (tracks: string[]) => void;
 		/** Hold an interaction state (or a state class) on these elements. */
 		forced?: { selector: string; state: ForcedState | null; cls: string | null } | null;
+		/** Decks: the page's slides and the one in view. */
+		onSlides?: (slides: SlideInfo[], current: number) => void;
 	}
 
 
@@ -95,7 +98,8 @@
 		motionFocus = null,
 		onMotionLoaded,
 		onMotionPicked,
-		forced = null
+		forced = null,
+		onSlides
 	}: Props = $props();
 
 	const own = new Inspection();
@@ -182,6 +186,11 @@
 
 	const timeline = $derived(motion !== null);
 	const src = $derived(`${origin}/p/${projectId}/${timeline ? '~t/' : ''}${encodeURI(srcFile)}?r=${reloadToken}.${localReload}`);
+
+	/** Decks: bring slide `index` (0-based) to the top of the preview. */
+	export function goSlide(index: number) {
+		post({ type: 'goSlide', index });
+	}
 
 	function post(msg: ToBridge) {
 		port?.postMessage(msg);
@@ -351,6 +360,9 @@
 				break;
 			case 'motionPicked':
 				onMotionPicked?.(msg.tracks);
+				break;
+			case 'slides':
+				onSlides?.(msg.slides, msg.current);
 				break;
 			case 'stylesReloaded': {
 				const waiters = styleWaiters;

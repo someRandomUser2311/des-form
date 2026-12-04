@@ -109,7 +109,15 @@ export type ToBridge =
 	 * Hold :hover, :active or :focus on the elements (the page's own rules for it
 	 * apply), and/or add a state class; null selector releases it (AN-9).
 	 */
-	| { type: 'forceState'; selector: string | null; state: ForcedState | null; cls: string | null };
+	| { type: 'forceState'; selector: string | null; state: ForcedState | null; cls: string | null }
+	/** Decks: scroll slide `index` (0-based) to the top. */
+	| { type: 'goSlide'; index: number };
+
+/** A deck slide (`<section class="slide">`): its element id and title (first heading). */
+export interface SlideInfo {
+	id: string | null;
+	title: string;
+}
 
 export type ForcedState = 'hover' | 'active' | 'focus';
 
@@ -168,7 +176,9 @@ export type FromBridge =
 	/** Where the focused track's elements are. */
 	| { type: 'motionRects'; id: string; rects: Rect[] }
 	/** After a click in Animate mode: tracks animating that element, nearest first. */
-	| { type: 'motionPicked'; tracks: string[] };
+	| { type: 'motionPicked'; tracks: string[] }
+	/** The page's slides and the one in view (-1: none), sent when either changes. */
+	| { type: 'slides'; slides: SlideInfo[]; current: number };
 
 const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const str = (v: unknown, max = 256): v is string => typeof v === 'string' && v.length <= max;
@@ -245,6 +255,15 @@ export function parseFromBridge(data: unknown): FromBridge | null {
 			return num(m.matched) && m.matched >= 0 && num(m.ms) ? (m as FromBridge) : null;
 		case 'motionRects':
 			return str(m.id, 64) && Array.isArray(m.rects) && m.rects.length <= 100 && m.rects.every((r) => r !== null && rectOrNull(r)) ? (m as FromBridge) : null;
+		case 'slides':
+			return Array.isArray(m.slides) &&
+				m.slides.length <= 300 &&
+				m.slides.every((x) => x && typeof x === 'object' && idOrNull((x as Record<string, unknown>).id) && str((x as Record<string, unknown>).title, 200)) &&
+				num(m.current) &&
+				m.current >= -1 &&
+				m.current < 300
+				? (m as FromBridge)
+				: null;
 		case 'motionPicked':
 			return strArray(m.tracks, 20, 64) ? (m as FromBridge) : null;
 		case 'motionLoaded': {

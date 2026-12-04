@@ -4,19 +4,21 @@
 mod blobs;
 mod diff;
 mod fsx;
+mod library;
 mod resources;
 mod workspace;
 
 pub use blobs::{BlobStore, hash_bytes};
 pub use diff::{DiffLine, FileDiff, FileStatus, LineKind, diff_file, diff_files};
 pub use fsx::{is_ignored_name, safe_rel, write_atomic};
-pub use resources::{
-    DEFAULT_DESIGN_SYSTEM, DesignSystem, Fonts, Swatches, design_system, design_system_file,
-    design_systems, template_files,
+pub use library::{
+    CheckRow, CraftGuide, DS_AUTHOR_SKILL, DS_TEMPLATE, FolderCheck, LibFile, Library, NewSkill,
+    Skill, Template, Token, front_matter, manifest_from, parse_tokens,
 };
+pub use resources::{DEFAULT_DESIGN_SYSTEM, DesignSystem, Fonts, Swatches};
 pub use workspace::{
-    FileKind, FileText, HistoryMove, HistoryState, MAX_TEXT_BYTES, NewProject, ProjectFile,
-    Workspace, Written, slugify, title_from_brief,
+    DesignDraft, FileKind, FileText, HistoryMove, HistoryState, MAX_TEXT_BYTES, NewProject,
+    ProjectFile, Workspace, Written, slugify, title_from_brief,
 };
 
 #[derive(Debug, thiserror::Error)]

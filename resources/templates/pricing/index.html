@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>{{title}} pricing</title>
+	<link rel="stylesheet" href="tokens.css">
+	<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+	<header class="site-header">
+		<a class="logo" href="#">{{title}}</a>
+		<nav class="nav" aria-label="Main">
+			<a href="#plans">Plans</a>
+			<a href="#compare">Compare</a>
+			<a href="#faq">FAQ</a>
+		</nav>
+		<a class="button button-ghost" href="#">Sign in</a>
+	</header>
+
+	<main class="pricing">
+		<section class="intro" aria-labelledby="intro-title">
+			<p class="eyebrow">Pricing</p>
+			<h1 id="intro-title">Simple plans that grow with you.</h1>
+			<p class="lead">Start free, upgrade when your team does. Every plan includes unlimited projects and a 30-day trial of the next tier.</p>
+			<fieldset class="billing">
+				<legend class="visually-hidden">Billing period</legend>
+				<label><input type="radio" name="billing" value="monthly" checked> Monthly</label>
+				<label><input type="radio" name="billing" value="annual"> Annual <span class="save">Save 20%</span></label>
+			</fieldset>
+		</section>
+
+		<section class="plans" id="plans" aria-label="Plans">
+			<article class="plan">
+				<h2>Starter</h2>
+				<p class="plan-blurb">For individuals trying things out.</p>
+				<p class="price"><span class="amount monthly">$0</span><span class="amount annual">$0</span><span class="per">/ month</span></p>
+				<a class="button button-ghost" href="#">Start for free</a>
+				<ul class="perks">
+					<li>3 active projects</li>
+					<li>Basic templates</li>
+					<li>Community support</li>
+				</ul>
+			</article>
+
+			<article class="plan plan-featured">
+				<p class="tag">Most popular</p>
+				<h2>Studio</h2>
+				<p class="plan-blurb">For small teams shipping every week.</p>
+				<p class="price"><span class="amount monthly">$18</span><span class="amount annual">$14</span><span class="per">/ seat / month</span></p>
+				<a class="button button-accent" href="#">Start 30-day trial</a>
+				<ul class="perks">
+					<li>Unlimited projects</li>
+					<li>Shared libraries</li>
+					<li>Version history</li>
+					<li>Priority email support</li>
+				</ul>
+			</article>
+
+			<article class="plan">
+				<h2>Company</h2>
+				<p class="plan-blurb">For organizations with many teams.</p>
+				<p class="price"><span class="amount monthly">$36</span><span class="amount annual">$29</span><span class="per">/ seat / month</span></p>
+				<a class="button button-primary" href="#">Talk to us</a>
+				<ul class="perks">
+					<li>Everything in Studio</li>
+					<li>Single sign-on</li>
+					<li>Audit log</li>
+					<li>Dedicated onboarding</li>
+				</ul>
+			</article>
+		</section>
+
+		<section class="compare" id="compare" aria-labelledby="compare-title">
+			<h2 id="compare-title" class="section-title">Compare plans</h2>
+			<div class="table-wrap">
+				<table class="table">
+					<thead>
+						<tr><th scope="col">Feature</th><th scope="col">Starter</th><th scope="col" class="col-featured">Studio</th><th scope="col">Company</th></tr>
+					</thead>
+					<tbody>
+						<tr><th scope="row">Projects</th><td>3</td><td class="col-featured">Unlimited</td><td>Unlimited</td></tr>
+						<tr><th scope="row">Team members</th><td>1</td><td class="col-featured">Up to 20</td><td>Unlimited</td></tr>
+						<tr><th scope="row">Version history</th><td>7 days</td><td class="col-featured">1 year</td><td>Forever</td></tr>
+						<tr><th scope="row">Shared libraries</th><td><span class="no">No</span></td><td class="col-featured"><span class="yes">Yes</span></td><td><span class="yes">Yes</span></td></tr>
+						<tr><th scope="row">Single sign-on</th><td><span class="no">No</span></td><td class="col-featured"><span class="no">No</span></td><td><span class="yes">Yes</span></td></tr>
+						<tr><th scope="row">Support</th><td>Community</td><td class="col-featured">Priority email</td><td>Dedicated manager</td></tr>
+					</tbody>
+				</table>
+			</div>
+		</section>
+
+		<section class="faq" id="faq" aria-labelledby="faq-title">
+			<h2 id="faq-title" class="section-title">Questions, answered</h2>
+			<details>
+				<summary>Can I change plans later?</summary>
+				<p>Yes. Upgrade or downgrade at any time; we prorate the difference on your next invoice.</p>
+			</details>
+			<details>
+				<summary>What happens when my trial ends?</summary>
+				<p>You keep everything you made. If you don't add a payment method, the workspace moves back to Starter.</p>
+			</details>
+			<details>
+				<summary>Do you offer discounts for schools and nonprofits?</summary>
+				<p>We do. Write to us with a little about your organization and we'll set you up.</p>
+			</details>
+			<details>
+				<summary>How does annual billing work?</summary>
+				<p>You pay for twelve months up front at the lower rate. Seats added mid-year are billed for the remaining months.</p>
+			</details>
+		</section>
+
+		<section class="cta" aria-labelledby="cta-title">
+			<h2 id="cta-title" class="section-title">Still deciding?</h2>
+			<p>Try Studio free for 30 days. No card needed.</p>
+			<a class="button button-accent" href="#">Start your trial</a>
+		</section>
+	</main>
+
+	<footer class="site-footer">
+		<p>© 2026 {{title}}</p>
+		<nav class="nav" aria-label="Footer"><a href="#">Privacy</a><a href="#">Terms</a><a href="#">Contact</a></nav>
+	</footer>
+</body>
+</html>

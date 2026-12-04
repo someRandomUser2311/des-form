@@ -20,6 +20,8 @@ function info(name: string, over: Partial<ProjectInfo['project']> = {}): Project
 			updatedAt: 0,
 			openedAt: null,
 			trashedAt: null,
+			skillId: null,
+			dsDraft: null,
 			...over
 		}
 	};

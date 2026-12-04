@@ -209,6 +209,27 @@ The **Design / Animate** switch in the Studio top bar opens the timeline. It edi
 - **Commands:** `history_list`, `history_brief`, `history_diff`, `history_marks`, `history_checkpoint`, `history_restore` and `history_export`.
 - **Testing.** preview-devserver serves revisions pushed through `/api/revision`, so e2e tests use the real diff code.
 
+### Content and decks (M13)
+
+**Library** (`/library`)
+- Skills, templates and craft guides are plain folders. Bundled ones are embedded in the app; yours live in `<app data>/library/{skills,templates,design-systems}`.
+- All bundled content is original Kiln content with no brand names. Open Design skill and design-system folders can be imported.
+- Skills and templates have category chips, search, a details drawer (the SKILL.md or TEMPLATE.md and its files) and **Use**, which opens Home with that skill or template chosen.
+- **Add skill** imports a folder (after checking it has a `SKILL.md`) or writes a new one.
+- A project's skill is added to the agent's system prompt on every run. The Studio top bar shows it as a chip you can remove.
+- **Craft guides** (typography, color, accessibility, anti-slop, and more) are switched on or off for every run. The page shows the token cost.
+
+**Design systems** (`/design-systems`)
+- Filters (Bundled/Mine/Light/Dark), search and sort. Each system has a detail page with an Overview drawn from its tokens, DESIGN.md, Tokens (CSS/JSON), Files and Used by.
+- **Import folder** checks for `DESIGN.md` (required), `tokens.css` and `assets/`, then copies the folder and writes its `manifest.json` from the parsed tokens.
+- **Create with agent** opens a draft project: a specimen page, the base system's files (or neutral tokens), any reference stylesheets, and the hidden `design-system-author` skill. The brief is sent automatically. **Save to library** writes DESIGN.md, tokens.css and assets back as a design system. Editing your own system saves over it; bundled ones are copied.
+
+**Decks**
+- Deck projects use `<main class="deck">` with one `<section class="slide">` per slide (the deck rules are in the prompt, and there are deck skills).
+- The bridge reports the slides and the one in view. The Studio shows a slide list, previous/next buttons, `n / N`, and ←/→ or Page Up/Down.
+
+**Testing.** preview-devserver's `/api/library` runs the real library code on a folder per test, and serves fake-backend projects from their files.
+
 ### Tooltips and tours
 
 Every button and control has a short tooltip on hover or keyboard focus. Add one to a new control with `data-tip="What it does"`; text after two spaces is shown as a shortcut (`data-tip="Undo  ⌘Z"`), and `data-tip-side` picks a side. One layer (`src/lib/ui/Tooltip.svelte`) draws them all and flips them to stay on screen.

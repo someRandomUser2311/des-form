@@ -1,12 +1,7 @@
-//! Content bundled into the app binary: design systems and starter templates
-//! (from `resources/` at the repo root).
+//! Design-system types and defaults. The content itself (bundled and the
+//! user's) is read through [`crate::Library`].
 
-use include_dir::{Dir, include_dir};
-use kiln_store::ProjectKind;
 use serde::{Deserialize, Serialize};
-
-static DESIGN_SYSTEMS: Dir<'_> = include_dir!("$CARGO_MANIFEST_DIR/../../resources/design-systems");
-static TEMPLATES: Dir<'_> = include_dir!("$CARGO_MANIFEST_DIR/../../resources/templates");
 
 /// Used when a project has no design system.
 pub const DEFAULT_DESIGN_SYSTEM: &str = "editorial";
@@ -49,76 +44,21 @@ pub struct DesignSystem {
     pub builtin: bool,
 }
 
-/// Bundled design systems, by name.
-pub fn design_systems() -> Vec<DesignSystem> {
-    let mut out: Vec<DesignSystem> = DESIGN_SYSTEMS
-        .dirs()
-        .filter_map(|d| {
-            let manifest = d.get_file(d.path().join("manifest.json"))?;
-            match serde_json::from_slice::<DesignSystem>(manifest.contents()) {
-                Ok(mut ds) => {
-                    ds.builtin = true;
-                    Some(ds)
-                }
-                Err(e) => {
-                    tracing::error!(dir = %d.path().display(), %e, "bad design system manifest");
-                    None
-                }
-            }
-        })
-        .collect();
-    out.sort_by(|a, b| a.name.cmp(&b.name));
-    out
-}
-
-pub fn design_system(id: &str) -> Option<DesignSystem> {
-    design_systems().into_iter().find(|d| d.id == id)
-}
-
-/// A bundled design system's file (`tokens.css`, `DESIGN.md`).
-pub fn design_system_file(id: &str, name: &str) -> Option<&'static str> {
-    DESIGN_SYSTEMS
-        .get_file(format!("{id}/{name}"))
-        .and_then(|f| f.contents_utf8())
-}
-
-/// The starter files for a project kind: (relative path, contents).
-pub fn template_files(kind: ProjectKind) -> Vec<(String, &'static [u8])> {
-    let Some(dir) = TEMPLATES.get_dir(kind.as_str()) else {
-        return Vec::new();
-    };
-    let mut out = Vec::new();
-    collect(dir, dir.path(), &mut out);
-    out.sort_by(|a, b| a.0.cmp(&b.0));
-    out
-}
-
-fn collect(
-    dir: &'static Dir<'static>,
-    base: &std::path::Path,
-    out: &mut Vec<(String, &'static [u8])>,
-) {
-    for f in dir.files() {
-        if let Ok(rel) = f.path().strip_prefix(base) {
-            out.push((rel.to_string_lossy().replace('\\', "/"), f.contents()));
-        }
-    }
-    for d in dir.dirs() {
-        collect(d, base, out);
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Library;
 
     #[test]
     fn bundled_design_systems_are_complete() {
-        let all = design_systems();
-        assert!(all.len() >= 3);
+        let dir = tempfile::tempdir().unwrap();
+        let lib = Library::new(dir.path());
+        let all = lib.design_systems();
+        assert!(all.len() >= 5);
+        assert!(all.iter().any(|d| d.mode == "dark"));
         for ds in &all {
             assert!(ds.builtin);
-            let tokens = design_system_file(&ds.id, "tokens.css").unwrap();
+            let tokens = lib.design_file(&ds.id, "tokens.css").unwrap();
             // Every system defines the shared token vocabulary the templates use.
             for var in [
                 "--color-bg:",
@@ -147,22 +87,32 @@ mod tests {
                 assert!(tokens.contains(var), "{} lacks {var}", ds.id);
             }
             assert!(
-                design_system_file(&ds.id, "DESIGN.md")
+                lib.design_file(&ds.id, "DESIGN.md")
                     .unwrap()
                     .starts_with("# ")
             );
         }
-        assert!(design_system(DEFAULT_DESIGN_SYSTEM).is_some());
+        assert!(lib.design_system(DEFAULT_DESIGN_SYSTEM).is_some());
     }
 
     #[test]
-    fn every_kind_has_a_template_using_only_defined_tokens() {
-        let tokens = design_system_file(DEFAULT_DESIGN_SYSTEM, "tokens.css").unwrap();
-        for kind in ProjectKind::ALL {
-            let files = template_files(kind);
+    fn every_template_uses_only_defined_tokens() {
+        let dir = tempfile::tempdir().unwrap();
+        let lib = Library::new(dir.path());
+        let tokens = lib
+            .design_file(DEFAULT_DESIGN_SYSTEM, "tokens.css")
+            .unwrap();
+        for kind in kiln_store::ProjectKind::ALL {
+            assert!(
+                lib.template(kind.as_str()).is_some_and(|t| t.kind == kind),
+                "{kind:?}"
+            );
+        }
+        for t in lib.templates() {
+            let files = lib.template_files(&t.id);
             let names: Vec<_> = files.iter().map(|(p, _)| p.as_str()).collect();
-            assert!(names.contains(&"index.html"), "{kind:?}");
-            assert!(names.contains(&"styles.css"), "{kind:?}");
+            assert!(names.contains(&"index.html"), "{}", t.id);
+            assert!(names.contains(&"styles.css"), "{}", t.id);
             let all: String = files
                 .iter()
                 .map(|(_, b)| std::str::from_utf8(b).unwrap())
@@ -178,7 +128,8 @@ mod tests {
                     let def = format!("--{name}:");
                     assert!(
                         tokens.contains(&def) || all.replace(": ", ":").contains(&def),
-                        "{kind:?}/{path} uses undefined --{name}"
+                        "{}/{path} uses undefined --{name}",
+                        t.id
                     );
                 }
             }

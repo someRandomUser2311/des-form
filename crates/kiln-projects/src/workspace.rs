@@ -18,7 +18,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::blobs::{BlobStore, hash_bytes};
 use crate::fsx::{prune_empty_dirs, safe_rel, walk, write_atomic};
-use crate::resources::{DEFAULT_DESIGN_SYSTEM, design_system, design_system_file, template_files};
+use crate::library::{DS_AUTHOR_SKILL, DS_TEMPLATE, Library};
+use crate::resources::DEFAULT_DESIGN_SYSTEM;
 use crate::{ProjectError, Result};
 
 /// Most files a project may track; more are left out of revisions.
@@ -38,6 +39,29 @@ pub struct NewProject {
     pub kind: ProjectKind,
     pub design_system_id: Option<String>,
     pub brief: Option<String>,
+    /// Start from this library template instead of the kind's own.
+    #[serde(default)]
+    pub template_id: Option<String>,
+    /// The agent follows this library skill on every run.
+    #[serde(default)]
+    pub skill_id: Option<String>,
+}
+
+/// A project that drafts a design system with the agent: a new one from a
+/// brief, or a revision of one already in the library.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+pub struct DesignDraft {
+    pub name: String,
+    /// What the user asked for; sent to the agent as the first message.
+    pub brief: String,
+    /// Start from this system's files (a new system based on it).
+    pub base_id: Option<String>,
+    /// Revise this user system (saving replaces it). Bundled systems are copied instead.
+    pub edit_id: Option<String>,
+    /// Copy this folder's stylesheets into `reference/` for the agent to read.
+    pub reference_dir: Option<String>,
 }
 
 /// Undo/redo state for the Studio toolbar.
@@ -147,6 +171,7 @@ type HashCache = Mutex<HashMap<PathBuf, (u64, SystemTime, String)>>;
 
 pub struct Workspace {
     blobs: BlobStore,
+    library: Library,
     projects_dir: PathBuf,
     cache: HashCache,
     locks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
@@ -161,10 +186,16 @@ fn manifest_map(files: &[FileEntry]) -> BTreeMap<&str, &FileEntry> {
 }
 
 impl Workspace {
-    /// `blob_dir` holds revision contents; new projects go in `projects_dir`.
-    pub fn new(blob_dir: impl Into<PathBuf>, projects_dir: impl Into<PathBuf>) -> Result<Self> {
+    /// `blob_dir` holds revision contents; new projects go in `projects_dir`;
+    /// the user's skills, templates and design systems live in `library_dir`.
+    pub fn new(
+        blob_dir: impl Into<PathBuf>,
+        projects_dir: impl Into<PathBuf>,
+        library_dir: impl Into<PathBuf>,
+    ) -> Result<Self> {
         Ok(Self {
             blobs: BlobStore::new(blob_dir)?,
+            library: Library::new(library_dir),
             projects_dir: projects_dir.into(),
             cache: Mutex::new(HashMap::new()),
             locks: Mutex::new(HashMap::new()),
@@ -182,6 +213,10 @@ impl Workspace {
         Ok(self.projects_dir.canonicalize()?)
     }
 
+    pub fn library(&self) -> &Library {
+        &self.library
+    }
+
     pub fn blobs(&self) -> &BlobStore {
         &self.blobs
     }
@@ -194,44 +229,166 @@ impl Workspace {
 
     // ---------------------------------------------------------------- create
 
-    /// Create a project folder from the kind's template and the design system's
-    /// tokens, and record the first revision.
+    /// Create a project folder from a template (the kind's own unless one is
+    /// picked) and the design system's tokens, and record the first revision.
     pub fn create(&self, db: &Mutex<Store>, input: NewProject) -> Result<ProjectRow> {
-        let brief = input
+        let template = input
+            .template_id
+            .as_deref()
+            .and_then(|id| self.library.template(id))
+            .filter(|t| !t.hidden);
+        let kind = template.as_ref().map(|t| t.kind).unwrap_or(input.kind);
+        let ds_id = input
+            .design_system_id
+            .filter(|id| self.library.design_system(id).is_some())
+            .unwrap_or_else(|| DEFAULT_DESIGN_SYSTEM.to_string());
+        let skill_id = input
+            .skill_id
+            .filter(|id| self.library.skill(id).is_some_and(|s| !s.hidden));
+        let template_id = template
+            .as_ref()
+            .map(|t| t.id.clone())
+            .unwrap_or_else(|| kind.as_str().to_string());
+        let label = match &template {
+            Some(t) => format!("Created from the {} template", t.name),
+            None => format!("Created from the {} template", kind.label().to_lowercase()),
+        };
+        let tokens = self.library.design_file(&ds_id, "tokens.css");
+        self.create_from(
+            db,
+            Seed {
+                name: input.name,
+                brief: input.brief,
+                kind,
+                template_id: &template_id,
+                extra: tokens
+                    .map(|t| ("tokens.css".to_string(), t.into_bytes()))
+                    .into_iter()
+                    .collect(),
+                design_system_id: Some(ds_id),
+                skill_id,
+                ds_draft: None,
+                label,
+            },
+        )
+    }
+
+    /// Create a project that drafts a design system with the agent. It starts
+    /// from a specimen page and the base system's files (or the one being
+    /// revised), follows the design-system skill, and its brief is the request.
+    pub fn create_design_draft(&self, db: &Mutex<Store>, input: DesignDraft) -> Result<ProjectRow> {
+        let name = input.name.trim();
+        if name.is_empty() {
+            return Err(ProjectError::Invalid(
+                "Give the design system a name.".into(),
+            ));
+        }
+        let editing = input
+            .edit_id
+            .as_deref()
+            .and_then(|id| self.library.design_system(id));
+        let base = editing.clone().or_else(|| {
+            input
+                .base_id
+                .as_deref()
+                .and_then(|id| self.library.design_system(id))
+        });
+        // Revising a user system saves over it; anything else is a new system.
+        let target = match &editing {
+            Some(ds) if !ds.builtin => ds.id.clone(),
+            _ => self.library.new_design_id(name),
+        };
+        let mut extra: Vec<(String, Vec<u8>)> = match &base {
+            Some(b) => self
+                .library
+                .design_contents(&b.id)
+                .into_iter()
+                .filter(|(p, _)| p != "manifest.json")
+                .collect(),
+            None => Vec::new(),
+        };
+        if base.is_none() {
+            // A neutral starting point the agent rewrites.
+            if let Some(t) = self
+                .library
+                .design_file(DEFAULT_DESIGN_SYSTEM, "tokens.css")
+            {
+                extra.push(("tokens.css".into(), t.into_bytes()));
+            }
+            extra.push((
+                "DESIGN.md".into(),
+                format!("# {name}\n\n(The agent writes this guide.)\n").into_bytes(),
+            ));
+        }
+        if let Some(dir) = input
+            .reference_dir
+            .as_deref()
+            .filter(|d| !d.trim().is_empty())
+        {
+            extra.extend(reference_styles(Path::new(dir))?);
+        }
+        let brief = input.brief.trim();
+        let request = match (&editing, brief.is_empty()) {
+            (Some(ds), true) => format!("Revise the {} design system.", ds.name),
+            (Some(ds), false) => format!("Revise the {} design system: {brief}", ds.name),
+            (None, true) => format!("Create the {name} design system."),
+            (None, false) => format!("Create the {name} design system. {brief}"),
+        };
+        let label = match &editing {
+            Some(ds) => format!("Draft of {}", ds.name),
+            None => format!("Draft of {name}"),
+        };
+        self.create_from(
+            db,
+            Seed {
+                name: Some(format!("{name} (design system)")),
+                brief: Some(request),
+                kind: ProjectKind::Prototype,
+                template_id: DS_TEMPLATE,
+                extra,
+                design_system_id: None,
+                skill_id: Some(DS_AUTHOR_SKILL.to_string()),
+                ds_draft: Some(target),
+                label,
+            },
+        )
+    }
+
+    fn create_from(&self, db: &Mutex<Store>, seed: Seed<'_>) -> Result<ProjectRow> {
+        let brief = seed
             .brief
             .map(|b| b.trim().to_string())
             .filter(|b| !b.is_empty());
-        let name = input
+        let name = seed
             .name
             .map(|n| n.trim().to_string())
             .filter(|n| !n.is_empty())
             .or_else(|| brief.as_deref().and_then(title_from_brief))
-            .unwrap_or_else(|| format!("Untitled {}", input.kind.label().to_lowercase()));
+            .unwrap_or_else(|| format!("Untitled {}", seed.kind.label().to_lowercase()));
         let name = clip(&name, 120);
-        let ds_id = input
-            .design_system_id
-            .filter(|id| design_system(id).is_some())
-            .unwrap_or_else(|| DEFAULT_DESIGN_SYSTEM.to_string());
 
         let root = unique_dir(&self.base_dir()?, &slugify(&name));
         std::fs::create_dir(&root)?;
         let result = (|| -> Result<ProjectRow> {
             let title = escape_html(&name);
-            for (rel, bytes) in template_files(input.kind) {
+            for (rel, bytes) in self.library.template_files(seed.template_id) {
                 let path = root.join(&rel);
                 if FileKind::of(&rel).is_text() {
-                    let text = String::from_utf8_lossy(bytes).replace("{{title}}", &title);
+                    let text = String::from_utf8_lossy(&bytes).replace("{{title}}", &title);
                     write_atomic(&path, text.as_bytes())?;
                 } else {
-                    write_atomic(&path, bytes)?;
+                    write_atomic(&path, &bytes)?;
                 }
             }
-            if let Some(tokens) = design_system_file(&ds_id, "tokens.css") {
-                write_atomic(&root.join("tokens.css"), tokens.as_bytes())?;
+            for (rel, bytes) in &seed.extra {
+                let Some(rel) = safe_rel(rel) else { continue };
+                write_atomic(&root.join(rel), bytes)?;
             }
-            let mut row = ProjectRow::new(None, &name, input.kind, &root.to_string_lossy());
-            row.design_system_id = Some(ds_id.clone());
+            let mut row = ProjectRow::new(None, &name, seed.kind, &root.to_string_lossy());
+            row.design_system_id = seed.design_system_id.clone();
             row.brief = brief.clone();
+            row.skill_id = seed.skill_id.clone();
+            row.ds_draft = seed.ds_draft.clone();
             write_marker(&root, &row.id)?;
             lock(db).insert_project(&row)?;
             Ok(row)
@@ -243,11 +400,7 @@ impl Workspace {
                 return Err(e);
             }
         };
-        let label = format!(
-            "Created from the {} template",
-            input.kind.label().to_lowercase()
-        );
-        self.snapshot(db, &row.id, RevisionSource::Create, &label)?;
+        self.snapshot(db, &row.id, RevisionSource::Create, &seed.label)?;
         tracing::info!(id = %row.id, root = %row.root, "project created");
         Ok(lock(db).project(&row.id)?)
     }
@@ -348,6 +501,7 @@ impl Workspace {
             }
             let mut row = ProjectRow::new(None, &name, src.kind, &root.to_string_lossy());
             row.design_system_id = src.design_system_id.clone();
+            row.skill_id = src.skill_id.clone();
             row.model_id = src.model_id.clone();
             row.entry = src.entry.clone();
             row.brief = src.brief.clone();
@@ -991,6 +1145,53 @@ fn find_entry(root: &Path) -> Option<String> {
 }
 
 /// `My Landing Page!` → `my-landing-page`.
+/// What a new project folder starts with.
+struct Seed<'a> {
+    name: Option<String>,
+    brief: Option<String>,
+    kind: ProjectKind,
+    template_id: &'a str,
+    /// Written after the template (design-system files, references).
+    extra: Vec<(String, Vec<u8>)>,
+    design_system_id: Option<String>,
+    skill_id: Option<String>,
+    ds_draft: Option<String>,
+    label: String,
+}
+
+/// Most stylesheets copied from a reference folder.
+const MAX_REFERENCE_FILES: usize = 20;
+/// Most bytes copied from a reference folder.
+const MAX_REFERENCE_BYTES: u64 = 1024 * 1024;
+
+/// Stylesheets from a codebase, as `reference/<path>` files for the agent.
+fn reference_styles(dir: &Path) -> Result<Vec<(String, Vec<u8>)>> {
+    if !dir.is_dir() {
+        return Err(ProjectError::NotFound(dir.display().to_string()));
+    }
+    let (walked, _) = walk(dir, MAX_FILES)?;
+    let mut out = Vec::new();
+    let mut total = 0;
+    for w in walked {
+        let ext = w.rel.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase());
+        if !matches!(ext.as_deref(), Some("css" | "scss" | "less")) || w.rel.contains(".min.") {
+            continue;
+        }
+        let size = w.meta.len();
+        if out.len() >= MAX_REFERENCE_FILES || total + size > MAX_REFERENCE_BYTES {
+            break;
+        }
+        total += size;
+        out.push((format!("reference/{}", w.rel), std::fs::read(&w.abs)?));
+    }
+    if out.is_empty() {
+        return Err(ProjectError::Invalid(
+            "No stylesheets found in that folder.".into(),
+        ));
+    }
+    Ok(out)
+}
+
 pub fn slugify(name: &str) -> String {
     let mut out = String::new();
     for c in name.chars().flat_map(char::to_lowercase) {
@@ -1111,7 +1312,12 @@ mod tests {
     fn env() -> Env {
         let dir = tempfile::tempdir().unwrap();
         let projects = dir.path().join("Kiln Projects");
-        let ws = Workspace::new(dir.path().join("blobs"), &projects).unwrap();
+        let ws = Workspace::new(
+            dir.path().join("blobs"),
+            &projects,
+            dir.path().join("library"),
+        )
+        .unwrap();
         Env {
             ws,
             db: Mutex::new(Store::open_in_memory().unwrap()),
@@ -1152,6 +1358,125 @@ mod tests {
             "fieldnote-landing-page"
         );
         assert_eq!(slugify("???"), "project");
+    }
+
+    #[test]
+    fn create_from_a_library_template_and_skill() {
+        let e = env();
+        let p =
+            e.ws.create(
+                &e.db,
+                NewProject {
+                    name: Some("Plans".into()),
+                    kind: ProjectKind::Prototype,
+                    template_id: Some("pricing".into()),
+                    skill_id: Some("pricing-page".into()),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        // The template decides the kind; TEMPLATE.md stays in the library.
+        assert_eq!(p.kind, ProjectKind::Landing);
+        assert_eq!(p.skill_id.as_deref(), Some("pricing-page"));
+        assert!(
+            read(&p.root, "index.html").contains("<title>Plans</title>")
+                || read(&p.root, "index.html").contains("Plans")
+        );
+        assert!(!Path::new(&p.root).join("TEMPLATE.md").exists());
+        assert!(Path::new(&p.root).join("tokens.css").exists());
+        // Hidden skills and unknown templates are ignored.
+        let q =
+            e.ws.create(
+                &e.db,
+                NewProject {
+                    name: Some("Other".into()),
+                    kind: ProjectKind::Deck,
+                    template_id: Some("design-system".into()),
+                    skill_id: Some(DS_AUTHOR_SKILL.into()),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        assert_eq!((q.kind, q.skill_id), (ProjectKind::Deck, None));
+    }
+
+    #[test]
+    fn design_drafts_start_from_a_specimen_and_save_to_the_library() {
+        let e = env();
+        let p =
+            e.ws.create_design_draft(
+                &e.db,
+                DesignDraft {
+                    name: "Harbor Health".into(),
+                    brief: "Calm teal.".into(),
+                    base_id: Some("paper".into()),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(p.ds_draft.as_deref(), Some("harbor-health"));
+        assert_eq!(p.skill_id.as_deref(), Some(DS_AUTHOR_SKILL));
+        assert_eq!(p.design_system_id, None);
+        assert_eq!(
+            p.brief.as_deref(),
+            Some("Create the Harbor Health design system. Calm teal.")
+        );
+        // The base system's guide and tokens, and the specimen page.
+        assert!(read(&p.root, "DESIGN.md").starts_with("# Paper"));
+        assert!(read(&p.root, "tokens.css").contains("--color-accent:"));
+        assert!(read(&p.root, "index.html").contains("tokens.css"));
+        assert!(!Path::new(&p.root).join("manifest.json").exists());
+        // Save: a new user system named by the guide's heading.
+        std::fs::write(
+            Path::new(&p.root).join("DESIGN.md"),
+            "# Harbor Health\n\nCalm.\n",
+        )
+        .unwrap();
+        let ds =
+            e.ws.library()
+                .save_design_system("harbor-health", Path::new(&p.root), "x")
+                .unwrap();
+        assert_eq!((ds.name.as_str(), ds.builtin), ("Harbor Health", false));
+        // Revising it keeps its id; revising a bundled one makes a copy.
+        let edit =
+            e.ws.create_design_draft(
+                &e.db,
+                DesignDraft {
+                    name: "Harbor Health".into(),
+                    edit_id: Some("harbor-health".into()),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(edit.ds_draft.as_deref(), Some("harbor-health"));
+        assert_eq!(
+            edit.brief.as_deref(),
+            Some("Revise the Harbor Health design system.")
+        );
+        let copy =
+            e.ws.create_design_draft(
+                &e.db,
+                DesignDraft {
+                    name: "Mono copy".into(),
+                    edit_id: Some("mono".into()),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(copy.ds_draft.as_deref(), Some("mono-copy"));
+        // A reference folder without stylesheets is refused.
+        let empty = tempfile::tempdir().unwrap();
+        assert!(
+            e.ws.create_design_draft(
+                &e.db,
+                DesignDraft {
+                    name: "X".into(),
+                    reference_dir: Some(empty.path().to_string_lossy().into()),
+                    ..Default::default()
+                }
+            )
+            .is_err()
+        );
     }
 
     #[test]

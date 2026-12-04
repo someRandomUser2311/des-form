@@ -5,9 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use kiln_core::KilnError;
-use kiln_projects::{
-    DesignSystem, FileText, HistoryState, NewProject, ProjectFile, design_system, design_systems,
-};
+use kiln_projects::{DesignSystem, FileText, HistoryState, NewProject, ProjectFile, Skill};
 use kiln_store::{ChatRow, ProjectRow, RevisionSource};
 use serde::Serialize;
 use specta::Type;
@@ -38,6 +36,8 @@ pub struct OpenedProject {
     pub history: HistoryState,
     pub chat: ChatRow,
     pub design_system: Option<DesignSystem>,
+    /// The library skill the agent follows in this project.
+    pub skill: Option<Skill>,
 }
 
 #[derive(Debug, Clone, Serialize, Type)]
@@ -65,6 +65,8 @@ pub struct HistoryChange {
 pub struct DesignSystems {
     pub items: Vec<DesignSystem>,
     pub default_id: String,
+    /// Projects using each system (not trashed), by id.
+    pub used: std::collections::HashMap<String, u32>,
 }
 
 #[derive(Debug, Clone, Serialize, Type)]
@@ -77,7 +79,7 @@ pub struct ExportOutcome {
     pub warnings: Vec<String>,
 }
 
-fn tilde(path: &str) -> String {
+pub(crate) fn tilde(path: &str) -> String {
     match std::env::var("HOME") {
         Ok(home) if !home.is_empty() && path.starts_with(&home) => {
             format!("~{}", &path[home.len()..])
@@ -86,7 +88,7 @@ fn tilde(path: &str) -> String {
     }
 }
 
-fn info(project: ProjectRow) -> ProjectInfo {
+pub(crate) fn info(project: ProjectRow) -> ProjectInfo {
     ProjectInfo {
         missing: !Path::new(&project.root).is_dir(),
         folder: tilde(&project.root),
@@ -236,8 +238,13 @@ pub fn open_project(
         store.ensure_chat(&id).map_err(db_err)?
     };
     let p = project(&state, &id)?;
+    let lib = state.workspace.library();
     Ok(OpenedProject {
-        design_system: p.design_system_id.as_deref().and_then(design_system),
+        design_system: p
+            .design_system_id
+            .as_deref()
+            .and_then(|d| lib.design_system(d)),
+        skill: p.skill_id.as_deref().and_then(|s| lib.skill(s)),
         files: state.workspace.list_files(&root).map_err(project_err)?,
         history: state
             .workspace
@@ -373,21 +380,31 @@ pub fn redo_project(
 #[tauri::command]
 #[specta::specta]
 pub fn list_design_systems(state: State<'_, AppState>) -> Result<DesignSystems, KilnError> {
-    let items = design_systems();
-    let saved: Option<String> = state
-        .store()
-        .setting(DEFAULT_DESIGN_SYSTEM)
-        .map_err(db_err)?;
+    let items = state.workspace.library().design_systems();
+    let store = state.store();
+    let saved: Option<String> = store.setting(DEFAULT_DESIGN_SYSTEM).map_err(db_err)?;
     let default_id = saved
         .filter(|id| items.iter().any(|d| &d.id == id))
         .unwrap_or_else(|| kiln_projects::DEFAULT_DESIGN_SYSTEM.to_string());
-    Ok(DesignSystems { items, default_id })
+    let mut used = std::collections::HashMap::new();
+    for p in store.list_projects().map_err(db_err)? {
+        if p.trashed_at.is_none()
+            && let Some(id) = p.design_system_id
+        {
+            *used.entry(id).or_insert(0) += 1;
+        }
+    }
+    Ok(DesignSystems {
+        items,
+        default_id,
+        used,
+    })
 }
 
 #[tauri::command]
 #[specta::specta]
 pub fn set_default_design_system(state: State<'_, AppState>, id: String) -> Result<(), KilnError> {
-    if design_system(&id).is_none() {
+    if state.workspace.library().design_system(&id).is_none() {
         return Err(KilnError::NotFound(format!("design system {id}")));
     }
     state

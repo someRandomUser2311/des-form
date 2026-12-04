@@ -11,9 +11,7 @@ use kiln_agent::{
     PromptInput, RunEndStatus, RunInput, RunLimits, RunOutcome, Scope, ToolSet, system_prompt,
 };
 use kiln_core::KilnError;
-use kiln_projects::{
-    HistoryState, Written, design_system, design_system_file, hash_bytes, write_atomic,
-};
+use kiln_projects::{HistoryState, Written, hash_bytes, write_atomic};
 use kiln_providers::{
     CallOutcome, ChatRequest, Client, Content, ImageUrl, Message, Part, Role, ToolCall,
 };
@@ -540,17 +538,13 @@ pub(crate) fn history(messages: &[MessageRow], summary: Option<&str>) -> Vec<Mes
     out
 }
 
-pub(crate) fn design_doc(id: Option<&str>) -> Option<DesignDoc> {
+pub(crate) fn design_doc(lib: &kiln_projects::Library, id: Option<&str>) -> Option<DesignDoc> {
     let id = id?;
-    let ds = design_system(id)?;
+    let ds = lib.design_system(id)?;
     Some(DesignDoc {
         name: ds.name,
-        guide: design_system_file(id, "DESIGN.md")
-            .unwrap_or_default()
-            .to_string(),
-        tokens: design_system_file(id, "tokens.css")
-            .unwrap_or_default()
-            .to_string(),
+        guide: lib.design_file(id, "DESIGN.md").unwrap_or_default(),
+        tokens: lib.design_file(id, "tokens.css").unwrap_or_default(),
     })
 }
 
@@ -1142,7 +1136,11 @@ pub async fn agent_send(
         state.workspace.project_lock(&project_id),
         rt.inner().clone(),
     );
-    let design = design_doc(project.design_system_id.as_deref());
+    let design = design_doc(
+        state.workspace.library(),
+        project.design_system_id.as_deref(),
+    );
+    let extras = super::library::prompt_extras(&state, &project);
     let limits = settings.limits();
     let keep = match request.manual_edits {
         Some(ManualEditsChoice::Allow) => {
@@ -1346,12 +1344,15 @@ pub async fn agent_send(
             let files = fs.list().unwrap_or_default();
             let system = system_prompt(&PromptInput {
                 project_name: &project.name,
-                kind: project.kind.label(),
+                kind: extras.kind,
                 design_system: design.as_ref().map(|d| d.name.as_str()),
                 files: &files,
                 use_tools: acting.model.tools() != Some(false),
                 role: AgentRole::Lead,
                 plan_only: true,
+                skill: extras.skill(),
+                craft: &extras.craft,
+                deck: extras.deck,
             });
             let mut urls = if send_images && acting.model.vision() == Some(true) {
                 data_urls.clone()
@@ -1412,12 +1413,15 @@ pub async fn agent_send(
         let files = fs.list().unwrap_or_default();
         let system = system_prompt(&PromptInput {
             project_name: &project.name,
-            kind: project.kind.label(),
+            kind: extras.kind,
             design_system: design.as_ref().map(|d| d.name.as_str()),
             files: &files,
             use_tools,
             role: actor_role,
             plan_only: false,
+            skill: extras.skill(),
+            craft: &extras.craft,
+            deck: extras.deck,
         });
         let mut urls = if send_images && actor.model.vision() != Some(false) {
             data_urls.clone()

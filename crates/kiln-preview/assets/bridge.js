@@ -670,6 +670,54 @@
 		if (motionFocus) scheduleRects();
 	};
 
+	// ---- slides (decks: <section class="slide">) -------------------------------
+
+	const slideEls = () => [...document.querySelectorAll('.slide')].slice(0, 300);
+	let slideSig = '';
+	let slideCur = -1;
+	/** @type {{ index: number, y: number } | null} */
+	let slideHold = null;
+	/** @type {ReturnType<typeof setTimeout> | undefined} */
+	let slideTimer;
+	/** @param {Element} el @param {number} i */
+	const slideTitle = (el, i) =>
+		(el.querySelector('h1, h2, h3')?.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 120) || `Slide ${i + 1}`;
+	/** The slide under the top third of the viewport (or the nearest one). @param {Element[]} els */
+	const currentSlide = (els) => {
+		let best = -1;
+		let bestD = Infinity;
+		const line = innerHeight / 3;
+		els.forEach((el, i) => {
+			const r = el.getBoundingClientRect();
+			const d = r.top <= line && r.bottom >= line ? 0 : Math.min(Math.abs(r.top - line), Math.abs(r.bottom - line));
+			if (d < bestD) {
+				bestD = d;
+				best = i;
+			}
+		});
+		return best;
+	};
+	/** Tell the parent the slide list and the current slide when either changes. @param {boolean} [force] */
+	const reportSlides = (force = false) => {
+		if (!port) return;
+		const els = slideEls();
+		const slides = els.map((el, i) => ({ id: el.getAttribute(ID_ATTR), title: slideTitle(el, i) }));
+		const sig = JSON.stringify(slides);
+		// After goSlide the asked-for slide stays current until the page scrolls on:
+		// the last slides of a short deck can't reach the top of the viewport.
+		if (slideHold && (Math.abs(scrollY - slideHold.y) > 2 || slideHold.index >= els.length)) slideHold = null;
+		const current = slideHold ? slideHold.index : currentSlide(els);
+		if (!force && sig === slideSig && current === slideCur) return;
+		slideSig = sig;
+		slideCur = current;
+		send({ type: 'slides', slides, current });
+	};
+	const scheduleSlides = () => {
+		clearTimeout(slideTimer);
+		slideTimer = setTimeout(() => reportSlides(), 120);
+	};
+	new MutationObserver(scheduleSlides).observe(document.documentElement, { childList: true, subtree: true, characterData: true });
+
 	/** @param {MessageEvent} e */
 	const onParent = (e) => {
 		/** @type {ToBridge} */
@@ -751,6 +799,17 @@
 				void forceState(typeof msg.selector === 'string' ? msg.selector : null, state, cls);
 				break;
 			}
+			case 'goSlide': {
+				const els = slideEls();
+				const index = Math.max(0, Math.min(els.length - 1, Math.floor(Number(msg.index) || 0)));
+				const el = els[index];
+				if (!el) break;
+				pendingScroll = null;
+				el.scrollIntoView({ block: 'start', inline: 'nearest', behavior: 'instant' });
+				slideHold = { index, y: scrollY };
+				reportSlides(true);
+				break;
+			}
 			case 'restoreScroll':
 				pendingScroll = { x: Number(msg.x) || 0, y: Number(msg.y) || 0, until: performance.now() + 2000 };
 				if (document.readyState === 'complete') applyScroll();
@@ -788,9 +847,13 @@
 		port = e.ports[0];
 		port.onmessage = onParent;
 		send({ type: 'ready', path: location.pathname, title: document.title, scroll: { x: scrollX, y: scrollY } });
+		reportSlides(true);
 	});
 
-	addEventListener('load', applyScroll);
+	addEventListener('load', () => {
+		applyScroll();
+		reportSlides();
+	});
 	document.addEventListener('mousemove', onMove, true);
 	document.addEventListener('mouseleave', () => {
 		if (hoverId === null || !port) return;
@@ -809,6 +872,7 @@
 			if (!port) return;
 			send({ type: 'scroll', x: scrollX, y: scrollY });
 			scheduleRects();
+			scheduleSlides();
 		},
 		{ passive: true, capture: true }
 	);

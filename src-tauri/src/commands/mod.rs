@@ -5,6 +5,7 @@ pub mod comments;
 pub mod context;
 pub mod dev;
 pub mod history;
+pub mod library;
 pub mod motion;
 pub mod preview;
 pub mod projects;

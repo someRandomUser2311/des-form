@@ -162,6 +162,31 @@ export const commands = {
 	 *  current files are not touched.
 	 */
 	historyExport: (id: string, revisionId: string, format: RevisionExport, path: string, options?: InvokeOptions) => __TAURI_INVOKE<ExportOutcome>("history_export", { id, revisionId, format, path }, options),
+	libraryList: (options?: InvokeOptions) => __TAURI_INVOKE<LibraryList>("library_list", undefined, options),
+	librarySkill: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<LibraryItem_Serialize>("library_skill", { id }, options),
+	libraryTemplate: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<LibraryItem_Serialize>("library_template", { id }, options),
+	/**  A craft guide's rules, as the agent reads them. */
+	libraryCraftText: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("library_craft_text", { id }, options),
+	librarySetCraft: (ids: string[], options?: InvokeOptions) => __TAURI_INVOKE<null>("library_set_craft", { ids }, options),
+	libraryCheckSkill: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<FolderCheck>("library_check_skill", { path }, options),
+	libraryImportSkill: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<Skill>("library_import_skill", { path }, options),
+	libraryWriteSkill: (input: NewSkill, options?: InvokeOptions) => __TAURI_INVOKE<Skill>("library_write_skill", { input }, options),
+	libraryDeleteSkill: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("library_delete_skill", { id }, options),
+	/**  Show a library folder in Finder: the library itself, or one item's folder. */
+	libraryReveal: (shelf: string, id: string | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("library_reveal", { shelf, id }, options),
+	/**  The library skill the agent follows in a project (None: none). */
+	projectSetSkill: (projectId: string, skillId: string | null, options?: InvokeOptions) => __TAURI_INVOKE<Skill | null>("project_set_skill", { projectId, skillId }, options),
+	dsDetail: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<DesignDetail_Serialize>("ds_detail", { id }, options),
+	dsCheck: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<FolderCheck>("ds_check", { path }, options),
+	dsImport: (path: string, name: string, options?: InvokeOptions) => __TAURI_INVOKE<DesignSystem_Serialize>("ds_import", { path, name }, options),
+	dsDelete: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("ds_delete", { id }, options),
+	/**
+	 *  Start a project that drafts a design system with the agent (create, or
+	 *  revise one). Its brief is sent to the agent when the Studio opens.
+	 */
+	dsDraft: (input: DesignDraft_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<ProjectInfo_Serialize>("ds_draft", { input }, options),
+	/**  Save a draft project to the library as its design system. */
+	dsSave: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<DesignSystem_Serialize>("ds_save", { projectId }, options),
 	motionState: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<MotionState_Serialize>("motion_state", { id }, options),
 	/**
 	 *  Save a spec edited on the timeline. `regenerate` lists custom-code tracks to
@@ -445,6 +470,13 @@ export type CheckKind =
 /**  Reachable and the key is accepted (`/models`). */
 "auth" | "stream" | "tools" | "vision";
 
+export type CheckRow = {
+	path: string,
+	found: boolean,
+	required: boolean,
+	note: string,
+};
+
 export type Check_Deserialize = {
 	kind: CheckKind,
 	/**  `None` = skipped (not applicable or an earlier check failed). */
@@ -715,6 +747,88 @@ export type ContextRequest_Serialize = {
 	escalated: boolean,
 };
 
+export type CraftGuide = {
+	id: string,
+	name: string,
+	description: string,
+	icon: string,
+	/**  Rough size added to every run (characters / 4). */
+	tokens: number,
+	/**  On when the user hasn't chosen. */
+	defaultOn: boolean,
+};
+
+export type CraftItem = {
+	guide: CraftGuide,
+	enabled: boolean,
+};
+
+export type DesignDetail = DesignDetail_Serialize | DesignDetail_Deserialize;
+
+export type DesignDetail_Deserialize = {
+	system: DesignSystem_Deserialize,
+	guide: string,
+	tokens: string,
+	parsed: Token[],
+	files: LibFile[],
+	/**  The user's folder (their own systems only). */
+	folder?: string | null,
+	usedBy: ProjectRef[],
+	/**  A draft project revising this system, if one is open. */
+	draft?: ProjectRef | null,
+};
+
+export type DesignDetail_Serialize = {
+	system: DesignSystem_Serialize,
+	guide: string,
+	tokens: string,
+	parsed: Token[],
+	files: LibFile[],
+	/**  The user's folder (their own systems only). */
+	folder: string | null,
+	usedBy: ProjectRef[],
+	/**  A draft project revising this system, if one is open. */
+	draft: ProjectRef | null,
+};
+
+/**
+ *  A project that drafts a design system with the agent: a new one from a
+ *  brief, or a revision of one already in the library.
+ */
+export type DesignDraft = DesignDraft_Serialize | DesignDraft_Deserialize;
+
+/**
+ *  A project that drafts a design system with the agent: a new one from a
+ *  brief, or a revision of one already in the library.
+ */
+export type DesignDraft_Deserialize = {
+	name: string,
+	/**  What the user asked for; sent to the agent as the first message. */
+	brief: string,
+	/**  Start from this system's files (a new system based on it). */
+	baseId?: string | null,
+	/**  Revise this user system (saving replaces it). Bundled systems are copied instead. */
+	editId?: string | null,
+	/**  Copy this folder's stylesheets into `reference/` for the agent to read. */
+	referenceDir?: string | null,
+};
+
+/**
+ *  A project that drafts a design system with the agent: a new one from a
+ *  brief, or a revision of one already in the library.
+ */
+export type DesignDraft_Serialize = {
+	name: string,
+	/**  What the user asked for; sent to the agent as the first message. */
+	brief: string,
+	/**  Start from this system's files (a new system based on it). */
+	baseId: string | null,
+	/**  Revise this user system (saving replaces it). Bundled systems are copied instead. */
+	editId: string | null,
+	/**  Copy this folder's stylesheets into `reference/` for the agent to read. */
+	referenceDir: string | null,
+};
+
 /**  A design system's manifest (`manifest.json`). `DESIGN.md` and `tokens.css` sit beside it. */
 export type DesignSystem = DesignSystem_Serialize | DesignSystem_Deserialize;
 
@@ -751,11 +865,15 @@ export type DesignSystems = DesignSystems_Serialize | DesignSystems_Deserialize;
 export type DesignSystems_Deserialize = {
 	items: DesignSystem_Deserialize[],
 	defaultId: string,
+	/**  Projects using each system (not trashed), by id. */
+	used: { [key in string]: number },
 };
 
 export type DesignSystems_Serialize = {
 	items: DesignSystem_Serialize[],
 	defaultId: string,
+	/**  Projects using each system (not trashed), by id. */
+	used: { [key in string]: number },
 };
 
 export type DevStartup = DevStartup_Serialize | DevStartup_Deserialize;
@@ -974,6 +1092,17 @@ export type FileText = {
 
 export type Fill = "both" | "none" | "forwards" | "backwards";
 
+/**  What a folder offered for import holds. */
+export type FolderCheck = {
+	/**  Folder name. */
+	folder: string,
+	/**  Suggested display name. */
+	name: string,
+	/**  Required files are there. */
+	ok: boolean,
+	rows: CheckRow[],
+};
+
 export type Fonts = {
 	display: string,
 	body: string,
@@ -1170,6 +1299,38 @@ export type Keyframe_Serialize = {
 export type KilnError = { kind: "notFound"; message: string } | { kind: "invalid"; message: string } | 
 /**  The target changed since it was read (e.g. a file edited in another app). */
 { kind: "conflict"; message: string } | { kind: "internal"; message: string };
+
+/**  A file in a library folder. */
+export type LibFile = {
+	path: string,
+	size: number,
+};
+
+export type LibraryItem = LibraryItem_Serialize | LibraryItem_Deserialize;
+
+export type LibraryItem_Deserialize = {
+	/**  SKILL.md or TEMPLATE.md as written. */
+	doc: string,
+	files: LibFile[],
+	/**  The user's folder (their own items only). */
+	folder?: string | null,
+};
+
+export type LibraryItem_Serialize = {
+	/**  SKILL.md or TEMPLATE.md as written. */
+	doc: string,
+	files: LibFile[],
+	/**  The user's folder (their own items only). */
+	folder: string | null,
+};
+
+export type LibraryList = {
+	skills: Skill[],
+	templates: Template[],
+	craft: CraftItem[],
+	/**  The user's library folder, `~`-shortened. */
+	folder: string,
+};
 
 export type LineKind = "context" | "add" | "del" | 
 /**  A `@@` separator between hunks. */
@@ -1438,6 +1599,10 @@ export type NewProject_Deserialize = {
 	kind: ProjectKind,
 	designSystemId?: string | null,
 	brief?: string | null,
+	/**  Start from this library template instead of the kind's own. */
+	templateId?: string | null,
+	/**  The agent follows this library skill on every run. */
+	skillId?: string | null,
 };
 
 /**  What the UI asks for when creating a project. */
@@ -1447,6 +1612,20 @@ export type NewProject_Serialize = {
 	kind: ProjectKind,
 	designSystemId: string | null,
 	brief: string | null,
+	/**  Start from this library template instead of the kind's own. */
+	templateId: string | null,
+	/**  The agent follows this library skill on every run. */
+	skillId: string | null,
+};
+
+/**  A skill written in the library's "Write new" form. */
+export type NewSkill = {
+	name: string,
+	category: string,
+	/**  When the agent should use it (the description). */
+	when: string,
+	/**  SKILL.md text; front matter is added if it has none. */
+	body: string,
 };
 
 export type NewTarget = NewTarget_Serialize | NewTarget_Deserialize;
@@ -1493,6 +1672,8 @@ export type OpenedProject_Deserialize = {
 	history: HistoryState_Deserialize,
 	chat: ChatRow,
 	designSystem?: DesignSystem_Deserialize | null,
+	/**  The library skill the agent follows in this project. */
+	skill?: Skill | null,
 };
 
 export type OpenedProject_Serialize = {
@@ -1501,6 +1682,8 @@ export type OpenedProject_Serialize = {
 	history: HistoryState_Serialize,
 	chat: ChatRow,
 	designSystem: DesignSystem_Serialize | null,
+	/**  The library skill the agent follows in this project. */
+	skill: Skill | null,
 };
 
 export type Order = "first" | "last" | "center" | "random";
@@ -1674,6 +1857,13 @@ export type ProjectInfo_Serialize = {
 /**  What kind of design a project is. Picks the starter template. */
 export type ProjectKind = "prototype" | "landing" | "dashboard" | "deck" | "mobile";
 
+export type ProjectRef = {
+	id: string,
+	name: string,
+	kind: ProjectKind,
+	updatedAt: number,
+};
+
 /**  Roles as one project sees them, with its chat's pin. */
 export type ProjectRoles = ProjectRoles_Serialize | ProjectRoles_Deserialize;
 
@@ -1716,6 +1906,13 @@ export type ProjectRow_Deserialize = {
 	updatedAt: number,
 	openedAt?: number | null,
 	trashedAt?: number | null,
+	/**  Library skill the agent follows on every run in this project. */
+	skillId?: string | null,
+	/**
+	 *  The project drafts this design system (created or edited with the agent);
+	 *  "Save to library" writes it back.
+	 */
+	dsDraft?: string | null,
 };
 
 export type ProjectRow_Serialize = {
@@ -1735,6 +1932,13 @@ export type ProjectRow_Serialize = {
 	updatedAt: number,
 	openedAt: number | null,
 	trashedAt: number | null,
+	/**  Library skill the agent follows on every run in this project. */
+	skillId: string | null,
+	/**
+	 *  The project drafts this design system (created or edited with the agent);
+	 *  "Save to library" writes it back.
+	 */
+	dsDraft: string | null,
 };
 
 /**  A failed model call. Messages never contain the API key. */
@@ -2301,6 +2505,28 @@ export type SendRequest_Serialize = {
 	comments: CommentInput_Serialize[],
 };
 
+export type Skill = {
+	id: string,
+	name: string,
+	description: string,
+	/**  Library category, e.g. "Landing page", "Slides". */
+	category: string,
+	/**  Lucide icon name. */
+	icon: string,
+	/**  What the skill asks the user for. */
+	inputs: string[],
+	/**  Project types it works with. */
+	types: string[],
+	/**  Works best with a model that reads images. */
+	vision: boolean,
+	/**  Thumbnail sketch for the library card. */
+	sketch: string,
+	/**  Shipped with Kiln (read-only). */
+	builtin: boolean,
+	/**  Used by Kiln itself; not listed in the library. */
+	hidden: boolean,
+};
+
 /**  A rectangle in the main webview, in CSS pixels. */
 export type SnapRect = {
 	x: number | null,
@@ -2405,6 +2631,18 @@ export type Swatches = {
 	soft: string,
 };
 
+export type Template = {
+	id: string,
+	name: string,
+	description: string,
+	category: string,
+	/**  Project type created from it. */
+	kind: ProjectKind,
+	sketch: string,
+	builtin: boolean,
+	hidden: boolean,
+};
+
 export type TestOutcome = TestOutcome_Serialize | TestOutcome_Deserialize;
 
 export type TestOutcome_Deserialize = {
@@ -2457,6 +2695,12 @@ export type TextEditOutcome_Serialize = {
 	changed: boolean,
 	/**  Byte range of the source that was replaced, in the old file. */
 	replaced: [number, number] | null,
+};
+
+/**  A CSS custom property from tokens.css. */
+export type Token = {
+	name: string,
+	value: string,
 };
 
 /**

@@ -9,6 +9,8 @@ class ProjectsStore {
 	items = $state<ProjectInfo[]>([]);
 	systems = $state<DesignSystem[]>([]);
 	defaultSystem = $state('editorial');
+	/** Projects using each design system. */
+	used = $state<Record<string, number>>({});
 	loaded = $state(false);
 	error = $state<string | null>(null);
 	#systemsLoaded = false;
@@ -34,6 +36,7 @@ class ProjectsStore {
 		const ds = await listDesignSystems();
 		this.systems = ds.items;
 		this.defaultSystem = ds.defaultId;
+		this.used = (ds.used ?? {}) as Record<string, number>;
 		this.#systemsLoaded = true;
 	}
 

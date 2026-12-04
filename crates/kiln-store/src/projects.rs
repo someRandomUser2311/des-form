@@ -83,6 +83,11 @@ pub struct ProjectRow {
     pub opened_at: Option<i64>,
     #[cfg_attr(feature = "specta", specta(type = Option<specta_typescript::Number>))]
     pub trashed_at: Option<i64>,
+    /// Library skill the agent follows on every run in this project.
+    pub skill_id: Option<String>,
+    /// The project drafts this design system (created or edited with the agent);
+    /// "Save to library" writes it back.
+    pub ds_draft: Option<String>,
 }
 
 impl ProjectRow {
@@ -103,6 +108,8 @@ impl ProjectRow {
             updated_at: now,
             opened_at: None,
             trashed_at: None,
+            skill_id: None,
+            ds_draft: None,
         }
     }
 }
@@ -120,7 +127,7 @@ pub struct ChatRow {
     pub updated_at: i64,
 }
 
-const PROJECT_COLS: &str = "id, name, kind, design_system_id, model_id, root, entry, brief, head_revision_id, created_at, updated_at, opened_at, trashed_at";
+const PROJECT_COLS: &str = "id, name, kind, design_system_id, model_id, root, entry, brief, head_revision_id, created_at, updated_at, opened_at, trashed_at, skill_id, ds_draft";
 
 fn project_from_row(r: &Row<'_>) -> rusqlite::Result<ProjectRow> {
     Ok(ProjectRow {
@@ -137,6 +144,8 @@ fn project_from_row(r: &Row<'_>) -> rusqlite::Result<ProjectRow> {
         updated_at: r.get(10)?,
         opened_at: r.get(11)?,
         trashed_at: r.get(12)?,
+        skill_id: r.get(13)?,
+        ds_draft: r.get(14)?,
     })
 }
 
@@ -151,9 +160,38 @@ fn chat_from_row(r: &Row<'_>) -> rusqlite::Result<ChatRow> {
 }
 
 impl Store {
+    /// The library skill the project follows (None: none).
+    pub fn set_project_skill(&self, id: &str, skill_id: Option<&str>) -> Result<()> {
+        self.conn().execute(
+            "UPDATE projects SET skill_id = ?2 WHERE id = ?1",
+            params![id, skill_id],
+        )?;
+        Ok(())
+    }
+
+    /// Mark the project as drafting this design system (None: an ordinary project).
+    pub fn set_project_ds_draft(&self, id: &str, ds: Option<&str>) -> Result<()> {
+        self.conn().execute(
+            "UPDATE projects SET ds_draft = ?2 WHERE id = ?1",
+            params![id, ds],
+        )?;
+        Ok(())
+    }
+
+    /// Projects (not trashed) that use a design system.
+    pub fn projects_using(&self, design_system_id: &str) -> Result<Vec<ProjectRow>> {
+        let mut st = self.conn().prepare(&format!(
+            "SELECT {PROJECT_COLS} FROM projects WHERE design_system_id = ?1 AND trashed_at IS NULL ORDER BY updated_at DESC"
+        ))?;
+        let rows = st
+            .query_map(params![design_system_id], project_from_row)?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows)
+    }
+
     pub fn insert_project(&self, p: &ProjectRow) -> Result<()> {
         self.conn().execute(
-            &format!("INSERT INTO projects ({PROJECT_COLS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)"),
+            &format!("INSERT INTO projects ({PROJECT_COLS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)"),
             params![
                 p.id,
                 p.name,
@@ -167,7 +205,9 @@ impl Store {
                 p.created_at,
                 p.updated_at,
                 p.opened_at,
-                p.trashed_at
+                p.trashed_at,
+                p.skill_id,
+                p.ds_draft
             ],
         )?;
         Ok(())

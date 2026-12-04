@@ -19,7 +19,21 @@ pub struct PromptInput<'a> {
     pub role: AgentRole,
     /// The Design lead writes a plan for the Editor instead of editing.
     pub plan_only: bool,
+    /// The library skill the project follows: (name, instructions).
+    pub skill: Option<(&'a str, &'a str)>,
+    /// Enabled craft guides: (name, rules).
+    pub craft: &'a [(String, String)],
+    /// The project is a slide deck (slide conventions apply).
+    pub deck: bool,
 }
+
+/// How decks are built, so Kiln's slide navigator and PDF export can find slides.
+pub const DECK_RULES: &str = "## Slide decks\n\
+- One index.html with <main class=\"deck\"> holding one <section class=\"slide\"> per slide, in order.\n\
+- Slides are 16:9 (aspect-ratio: 16 / 9), stack vertically on screen, and each prints on its own page (@media print { .slide { break-after: page; } }).\n\
+- The first heading (h1 or h2) in a slide is its title; Kiln's slide list shows it. Give every slide one.\n\
+- One idea per slide. Large type, few words; put detail in speaker notes as <aside class=\"notes\"> inside the slide (hidden on screen).\n\
+- Keep the same grid and type scale on every slide. Don't add slide-switching scripts; Kiln navigates the deck.\n\n";
 
 /// Files listed in the prompt; the model can call list_files for the rest.
 const LISTED: usize = 60;
@@ -59,6 +73,27 @@ pub fn system_prompt(p: &PromptInput<'_>) -> String {
                 ""
             }
         );
+    }
+
+    if p.deck {
+        s.push_str(DECK_RULES);
+    }
+
+    if let Some((name, body)) = p.skill.filter(|_| p.role != AgentRole::Motion) {
+        let _ = write!(
+            s,
+            "## Skill: {name}\nThe user picked this skill for the project. Follow it.\n\n{}\n\n",
+            body.trim()
+        );
+    }
+
+    if !p.craft.is_empty() {
+        s.push_str(
+            "## Craft guides\nRules the user turned on. Apply them to everything you make.\n\n",
+        );
+        for (name, rules) in p.craft {
+            let _ = write!(s, "### {name}\n{}\n\n", rules.trim());
+        }
     }
 
     match (p.role, p.plan_only) {
@@ -153,8 +188,33 @@ mod tests {
             use_tools: true,
             role: AgentRole::Lead,
             plan_only: false,
+            skill: None,
+            craft: &[],
+            deck: false,
         };
         let t = system_prompt(&base);
+        assert!(
+            !t.contains("## Skill") && !t.contains("## Craft") && !t.contains("## Slide decks")
+        );
+        let craft = vec![("Color".to_string(), "- 4.5:1 for text.".to_string())];
+        let sk = system_prompt(&PromptInput {
+            skill: Some(("Pitch deck", "# Pitch deck\n1. Ten slides.")),
+            craft: &craft,
+            deck: true,
+            ..base
+        });
+        assert!(
+            sk.contains("## Skill: Pitch deck\n")
+                && sk.contains("1. Ten slides.")
+                && sk.contains("### Color\n- 4.5:1 for text.")
+                && sk.contains("<section class=\"slide\">")
+        );
+        let motion_skill = system_prompt(&PromptInput {
+            skill: Some(("Pitch deck", "x")),
+            role: AgentRole::Motion,
+            ..base
+        });
+        assert!(!motion_skill.contains("## Skill"));
         assert!(
             t.contains("\"Coffee\"")
                 && t.contains("read_design_system")

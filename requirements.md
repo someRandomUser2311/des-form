@@ -333,11 +333,12 @@ Designing UI motion is a first-class part of the Studio: entrance animations, sc
 | 2026-12-02 | The preview has two asset modes: Fully local, and Allow https images & fonts (PV-1a). |
 | 2026-12-02 | PDF/PNG export uses the native webview, plus optional Chrome/Edge when installed (EX-3). |
 | 2026-12-02 | Revisions live in app data as content-addressed blobs, not in the project folder (HV-1). |
+| 2026-12-04 | Bundled skills, templates, craft guides and design systems are original Kiln content with no brand names; nothing is copied from Open Design. Open Design folders can still be imported by the user (PJ-6, open question 2). |
 
 ## 13. Open questions
 
 1. **LiteLLM extras:** any custom headers or virtual-key conventions to support beyond a base URL + key?
-2. **Bundled content:** which of the original design systems and skills should ship in the app? Some are named after real brands.
+2. ~~**Bundled content:** which of the original design systems and skills should ship in the app?~~ Decided 2026-12-04: original content only; Open Design content can be imported.
 3. **Comments with images:** is attaching a screenshot crop required, or only when the model supports vision?
 4. **Sharing:** is any sharing needed (e.g. exporting a review bundle), or is the app single-user only?
 5. **Animation video export:** needed early, or fine as a later phase?

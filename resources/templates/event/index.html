@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>{{title}}</title>
+	<link rel="stylesheet" href="tokens.css">
+	<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+	<header class="poster">
+		<nav class="poster-nav" aria-label="Main">
+			<a class="logo" href="#">{{title}}</a>
+			<a href="#schedule">Schedule</a>
+			<a href="#speakers">Speakers</a>
+			<a href="#rsvp">Venue</a>
+		</nav>
+		<div class="poster-body">
+			<p class="kicker">Third annual gathering · One day only</p>
+			<h1 class="poster-title">{{title}}</h1>
+			<p class="poster-sub">A day of short talks and long conversations about making things by hand in a fast world.</p>
+			<dl class="facts">
+				<div><dt>Date</dt><dd><time datetime="2027-05-14">Friday, 14 May 2027</time></dd></div>
+				<div><dt>Time</dt><dd>09:30 – 18:00</dd></div>
+				<div><dt>Venue</dt><dd>The Old Ropeworks, Harbour Row</dd></div>
+			</dl>
+			<a class="button button-light" href="#rsvp">RSVP now</a>
+		</div>
+	</header>
+
+	<main>
+		<section class="about" aria-labelledby="about-title">
+			<h2 id="about-title" class="section-title">Why come</h2>
+			<ul class="highlights">
+				<li><strong>12 talks</strong><span>Twenty minutes each, no slides over ten words.</span></li>
+				<li><strong>4 workshops</strong><span>Small groups, real materials, take-home results.</span></li>
+				<li><strong>300 seats</strong><span>Small on purpose, so you meet everyone.</span></li>
+			</ul>
+		</section>
+
+		<section class="schedule" id="schedule" aria-labelledby="schedule-title">
+			<h2 id="schedule-title" class="section-title">Schedule</h2>
+			<ol class="timeline">
+				<li><time datetime="09:30">09:30</time><div><h3>Doors and coffee</h3><p>Pick up your badge in the main hall.</p></div></li>
+				<li><time datetime="10:00">10:00</time><div><h3>Opening talk: Slow tools</h3><p>Why the best instruments take years to learn.</p></div></li>
+				<li><time datetime="11:15">11:15</time><div><h3>Workshops, round one</h3><p>Choose one of four rooms on the day.</p></div></li>
+				<li><time datetime="13:00">13:00</time><div><h3>Long lunch</h3><p>Served in the courtyard, weather permitting.</p></div></li>
+				<li><time datetime="14:30">14:30</time><div><h3>Lightning talks</h3><p>Six short stories from the community.</p></div></li>
+				<li><time datetime="17:00">17:00</time><div><h3>Closing and drinks</h3><p>Stay as long as the conversation lasts.</p></div></li>
+			</ol>
+		</section>
+
+		<section class="speakers" id="speakers" aria-labelledby="speakers-title">
+			<h2 id="speakers-title" class="section-title">Speakers</h2>
+			<ul class="speaker-grid">
+				<li class="speaker"><span class="avatar" aria-hidden="true">MO</span><h3>Mira Okafor</h3><p>Furniture maker</p></li>
+				<li class="speaker"><span class="avatar" aria-hidden="true">TL</span><h3>Tomas Lindqvist</h3><p>Type designer</p></li>
+				<li class="speaker"><span class="avatar" aria-hidden="true">RS</span><h3>Rina Sato</h3><p>Ceramicist</p></li>
+				<li class="speaker"><span class="avatar" aria-hidden="true">DA</span><h3>Dev Arora</h3><p>Bookbinder</p></li>
+				<li class="speaker"><span class="avatar" aria-hidden="true">CV</span><h3>Clara Vidal</h3><p>Textile artist</p></li>
+				<li class="speaker"><span class="avatar" aria-hidden="true">JB</span><h3>Jonah Brandt</h3><p>Luthier</p></li>
+			</ul>
+		</section>
+
+		<section class="rsvp" id="rsvp" aria-labelledby="rsvp-title">
+			<div class="rsvp-copy">
+				<h2 id="rsvp-title" class="section-title">Save your seat</h2>
+				<p>Tickets include lunch, workshop materials and an evening drink. Student tickets are half price.</p>
+				<a class="button button-accent" href="#">RSVP for £40</a>
+			</div>
+			<address class="venue">
+				<strong>The Old Ropeworks</strong>
+				<span>14 Harbour Row</span>
+				<span>Step-free access from the east gate</span>
+				<span>Ten minutes' walk from Central station</span>
+			</address>
+		</section>
+	</main>
+
+	<footer class="site-footer">
+		<p>© 2027 {{title}}</p>
+		<nav class="nav" aria-label="Footer"><a href="#">Code of conduct</a><a href="#">Accessibility</a><a href="#">Contact</a></nav>
+	</footer>
+</body>
+</html>

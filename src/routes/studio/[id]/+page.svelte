@@ -26,14 +26,21 @@
 		Type,
 		Undo2,
 		Accessibility,
-		WandSparkles
+		WandSparkles,
+		ChevronLeft,
+		ChevronRight,
+		PanelLeft,
+		LibraryBig,
+		X,
+		Save
 	} from '@lucide/svelte';
 	import { Animate } from '#lib/animate/animate.svelte.ts';
 	import MotionInspector from '#lib/animate/MotionInspector.svelte';
 	import Timeline from '#lib/animate/Timeline.svelte';
 	import { PRESETS, locate, selectorFor } from '#lib/animate/spec.ts';
 	import { onDestroy, onMount, type Component } from 'svelte';
-	import type { PreviewMode } from '#lib/bridge/protocol.ts';
+	import type { PreviewMode, SlideInfo } from '#lib/bridge/protocol.ts';
+	import { saveDesignSystem, setProjectSkill } from '#lib/ipc/library.ts';
 	import { previewApi } from '#lib/ipc/preview.ts';
 	import { snapshot, type CommentInput, type Comment } from '#lib/ipc/comments.ts';
 	import CommentPopover from '#lib/studio/comments/CommentPopover.svelte';
@@ -90,6 +97,11 @@
 	const id = $derived(page.params.id ?? '');
 
 	let opened = $state<OpenedProject | null>(null);
+	/** Decks: the preview's slides, the one in view and whether the slide list shows. */
+	let slides = $state<SlideInfo[]>([]);
+	let slideCur = $state(-1);
+	let slideRail = $state(true);
+	let savingDs = $state(false);
 	let loadError = $state<string | null>(null);
 	let origin = $state('');
 	let layout = $state<StudioLayout>({ ...DEFAULT_LAYOUT });
@@ -490,6 +502,8 @@
 			if (openedId !== pid) return;
 			origin = org;
 			opened = o;
+			slides = [];
+			slideCur = -1;
 			shownFile = o.info.project.entry;
 			const first = o.files.find((f) => f.path === o.info.project.entry) ?? o.files.find((f) => f.kind === 'html');
 			codePath = first?.path ?? 'index.html';
@@ -604,6 +618,39 @@
 		return !!el?.closest?.('input, textarea, select, [contenteditable], .cm-editor');
 	}
 
+	function goSlide(i: number) {
+		if (!slides.length) return;
+		const n = Math.max(0, Math.min(slides.length - 1, i));
+		slideCur = n;
+		canvas?.goSlide(n);
+	}
+
+	async function removeSkill() {
+		if (!opened) return;
+		try {
+			await setProjectSkill(opened.info.project.id, null);
+			opened.skill = null;
+			opened.info.project.skillId = null;
+			toasts.show('The agent no longer follows a skill in this project');
+		} catch (e) {
+			toasts.show((e as Error).message, 'error');
+		}
+	}
+
+	async function saveDraft() {
+		if (!opened || savingDs) return;
+		savingDs = true;
+		try {
+			const ds = await saveDesignSystem(opened.info.project.id);
+			await projects.reloadSystems();
+			toasts.show(`Saved ${ds.name} to your design systems`, 'success');
+		} catch (e) {
+			toasts.show(`Couldn't save the design system: ${(e as Error).message}`, 'error');
+		} finally {
+			savingDs = false;
+		}
+	}
+
 	function onKey(e: KeyboardEvent) {
 		const mod = e.metaKey || e.ctrlKey;
 		if (mod && e.key.toLowerCase() === 'z' && !inTextField(e.target)) {
@@ -657,6 +704,12 @@
 			return;
 		}
 		if (animating && ['c', 'C', 'h', 'H', 't', 'T', ' ', 'ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+		// Decks: ←/→ and Page Up/Down move between slides when nothing has focus.
+		if (slides.length > 1 && showCanvas && !onControl && ['ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown'].includes(e.key)) {
+			e.preventDefault();
+			goSlide(slideCur + (e.key === 'ArrowLeft' || e.key === 'PageUp' ? -1 : 1));
+			return;
+		}
 		if ((e.key === 'c' || e.key === 'C') && showCanvas) mode = 'comment';
 		else if (e.key === 'v' || e.key === 'V') mode = 'select';
 		else if ((e.key === 'i' || e.key === 'I') && showCanvas) setLayout({ inspector: !layout.inspector });
@@ -784,10 +837,19 @@
 			<button class="proj-name" onclick={() => (renaming = info)} data-tip="Rename this project">
 				<span class="truncate">{info.project.name}</span><span class="icon-sm subtle"><Pencil /></span>
 			</button>
-			{#if ds}
+			{#if info.project.dsDraft}
+				<span class="chip sm ds-chip" data-tip="The agent writes DESIGN.md and tokens.css here; save them to your design systems when you're happy"><LibraryBig class="icon-sm" />Design system draft</span>
+			{:else if ds}
 				<span class="chip sm ds-chip" data-tip="Design system the agent follows in this project"><span class="swatch" style:background={ds.swatches.accent}></span>{ds.name}</span>
 			{/if}
+			{#if opened?.skill}
+				<span class="chip sm ds-chip skill-chip" data-tip="The agent follows this skill on every run in this project">
+					<span class="truncate">Skill: {opened.skill.name}</span>
+					<button class="chip-x" aria-label="Stop using {opened.skill.name}" onclick={removeSkill}><X /></button>
+				</span>
+			{/if}
 		{/if}
+		<span class="spacer"></span>
 		<div class="center-tools">
 			<div class="seg sm" role="radiogroup" aria-label="Studio mode" data-tour="studio.animate">
 				<button class:on={studioMode === 'design'} role="radio" aria-checked={studioMode === 'design'} data-tip="Design: edit the page" onclick={() => setStudioMode('design')}>
@@ -849,6 +911,9 @@
 				onclick={() => setLayout({ inspector: !layout.inspector })}><PanelRight /></button
 			>
 		{/if}
+		{#if info?.project.dsDraft}
+			<button class="btn primary sm" onclick={saveDraft} disabled={savingDs} data-tip="Save DESIGN.md, tokens.css and assets/ as a design system"><span class="icon-sm"><Save /></span>Save to library</button>
+		{/if}
 		<button class="btn ghost sm" disabled={!info} onclick={openHistory} data-tip="Every revision: compare, restore, checkpoints · {history?.revisions ?? 0} revisions"><span class="icon-sm"><History /></span>History</button>
 		<button class="btn sm" onclick={openExport} disabled={!info} data-tour="studio.export" data-tip="Save as one HTML file or a ZIP"><span class="icon-sm"><Download /></span>Export</button>
 		<button class="btn ghost icon sm" data-tour="studio.help" data-tip="Take the Studio tour" aria-label="Studio tour" onclick={() => help.start('studio')}><CircleHelp /></button>
@@ -900,8 +965,26 @@
 							<span class="icon-sm"><CodeXml /></span>{shownFile}<span class="spacer"></span>
 							<span class="mono xs subtle">{viewportLabel(layout.viewport, canvasWidth)}</span>
 						</div>
+						{#if slides.length && !animating}
+							<div class="slide-nav" role="group" aria-label="Slides">
+								<button class="btn ghost icon sm" class:active={slideRail} aria-pressed={slideRail} aria-label="Slide list" data-tip="{slideRail ? 'Hide' : 'Show'} the slide list" onclick={() => (slideRail = !slideRail)}><PanelLeft /></button>
+								<button class="btn ghost icon sm" aria-label="Previous slide" data-tip="Previous slide  ←" disabled={slideCur <= 0} onclick={() => goSlide(slideCur - 1)}><ChevronLeft /></button>
+								<span class="mono xs" data-testid="slide-count">{slideCur + 1} / {slides.length}</span>
+								<button class="btn ghost icon sm" aria-label="Next slide" data-tip="Next slide  →" disabled={slideCur >= slides.length - 1} onclick={() => goSlide(slideCur + 1)}><ChevronRight /></button>
+							</div>
+						{/if}
 						<span class="badge success" data-tip="The preview refreshes as soon as a file changes"><span class="dot success"></span>Live</span>
 					</div>
+					<div class="canvas-row">
+					{#if slides.length && slideRail && !animating}
+						<nav class="slide-rail" aria-label="Slide list">
+							{#each slides as sl, i (i)}
+								<button class="slide-item" class:on={i === slideCur} aria-current={i === slideCur ? 'true' : undefined} onclick={() => goSlide(i)}>
+									<span class="slide-n">{i + 1}</span><span class="slide-title">{sl.title}</span>
+								</button>
+							{/each}
+						</nav>
+					{/if}
 					<div class="canvas-host" bind:clientWidth={canvasWidth} data-tour="studio.canvas">
 						<Canvas
 							bind:this={canvas}
@@ -936,12 +1019,17 @@
 							onMotionPicked={(tracks) => {
 								if (anim) anim.trackId = tracks[0] ?? null;
 							}}
+							onSlides={(list, current) => {
+								slides = list;
+								slideCur = current;
+							}}
 							onEvent={(line, level) => {
 								if (level === 'error') toasts.show(line, 'error');
 								api.log(line);
 								devEmit({ type: 'event', line, level: level ?? 'info' });
 							}}
 						/>
+					</div>
 					</div>
 					{#if animating && anim}
 						{#if anim.reduced}
@@ -1089,10 +1177,9 @@
 		height: 12px;
 		border-radius: 3px;
 	}
+	/* In the bar's flow between two spacers (not absolutely centred), so long names and chips never sit under it. */
 	.center-tools {
-		position: absolute;
-		left: 50%;
-		transform: translateX(-50%);
+		flex: none;
 		display: flex;
 		align-items: center;
 		gap: 8px;
@@ -1184,11 +1271,94 @@
 		min-width: 0;
 		font-family: var(--font-mono);
 	}
-	.canvas-host {
+	.canvas-row {
 		flex: 1;
 		min-height: 0;
 		display: flex;
+	}
+	.canvas-host {
+		flex: 1;
+		min-width: 0;
+		min-height: 0;
+		display: flex;
 		padding-bottom: 56px;
+	}
+	.slide-nav {
+		display: flex;
+		align-items: center;
+		gap: 2px;
+		color: var(--text-2);
+	}
+	.slide-nav .mono {
+		min-width: 44px;
+		text-align: center;
+	}
+	.slide-rail {
+		width: 168px;
+		flex: none;
+		overflow: auto;
+		padding: 12px 0 64px 12px;
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+	}
+	.slide-item {
+		display: flex;
+		gap: 8px;
+		align-items: flex-start;
+		text-align: left;
+		padding: 8px 10px;
+		border: 1px solid var(--border);
+		border-radius: 8px;
+		background: var(--surface);
+		color: var(--text-2);
+		font: 12px/1.35 var(--font);
+		cursor: pointer;
+		aspect-ratio: 16 / 9;
+	}
+	.slide-item:hover {
+		border-color: var(--border-strong);
+		color: var(--text);
+	}
+	.slide-item.on {
+		border-color: var(--accent);
+		box-shadow: 0 0 0 2px var(--accent-soft);
+		color: var(--text);
+	}
+	.slide-n {
+		font: 600 10.5px var(--font-mono);
+		color: var(--text-3);
+		flex: none;
+	}
+	.slide-title {
+		display: -webkit-box;
+		line-clamp: 4;
+		-webkit-line-clamp: 4;
+		-webkit-box-orient: vertical;
+		overflow: hidden;
+		font-weight: 550;
+	}
+	.skill-chip {
+		gap: 4px;
+	}
+	.chip-x {
+		display: inline-grid;
+		place-items: center;
+		width: 16px;
+		height: 16px;
+		padding: 0;
+		border: 0;
+		background: none;
+		color: inherit;
+		opacity: 0.6;
+		cursor: pointer;
+	}
+	.chip-x:hover {
+		opacity: 1;
+	}
+	.chip-x :global(svg) {
+		width: 12px;
+		height: 12px;
 	}
 	.mode-banner {
 		position: absolute;

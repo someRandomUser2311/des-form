@@ -316,6 +316,7 @@ pub(crate) struct Ctx {
     pub acting: Resolved,
     vision: bool,
     design: Option<kiln_agent::DesignDoc>,
+    extras: super::library::PromptExtras,
     files: Vec<kiln_agent::FileInfo>,
     ratio: Option<f32>,
     settings: AgentSettings,
@@ -358,7 +359,11 @@ impl Ctx {
             .list()
             .unwrap_or_default();
         Ok(Some(Self {
-            design: design_doc(project.design_system_id.as_deref()),
+            design: design_doc(
+                state.workspace.library(),
+                project.design_system_id.as_deref(),
+            ),
+            extras: super::library::prompt_extras(state, &project),
             role: plan.routed.route.role,
             vision: plan.vision.is_some(),
             project,
@@ -394,12 +399,15 @@ impl Ctx {
         let use_tools = self.acting.model.tools() != Some(false);
         let system = system_prompt(&PromptInput {
             project_name: &self.project.name,
-            kind: self.project.kind.label(),
+            kind: self.extras.kind,
             design_system: self.design.as_ref().map(|d| d.name.as_str()),
             files: &self.files,
             use_tools,
             role: self.role,
             plan_only: false,
+            skill: self.extras.skill(),
+            craft: &self.extras.craft,
+            deck: self.extras.deck,
         });
         let tools = if use_tools {
             kiln_agent::tools::definitions_for(
