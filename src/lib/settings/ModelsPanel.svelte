@@ -183,10 +183,10 @@
 		<h2>Models</h2>
 		<p class="muted">Models from your providers. Capabilities are detected by the connection test; override them if detection is wrong.</p>
 	</div>
-	<button class="btn" onclick={() => providers.length && (adding = { providerId: providers[0].id, name: '', error: null })} disabled={!providers.length}>
+	<button class="btn" onclick={() => providers.length && (adding = { providerId: providers[0].id, name: '', error: null })} disabled={!providers.length} data-tip="Add a model or Azure deployment by name">
 		<Plus />Add model
 	</button>
-	<button class="btn" onclick={refresh} disabled={refreshing || !providers.length}><RefreshCw />{refreshing ? 'Refreshing…' : 'Refresh'}</button>
+	<button class="btn" onclick={refresh} disabled={refreshing || !providers.length} data-tip="Fetch each provider's model list again"><RefreshCw />{refreshing ? 'Refreshing…' : 'Refresh'}</button>
 </div>
 
 {#if loadError}
@@ -202,9 +202,9 @@
 		<div class="card-head">
 			<h3 class="grow">All models</h3>
 			<div class="seg sm">
-				<button class:on={filter === 'all'} onclick={() => (filter = 'all')}>All</button>
-				<button class:on={filter === 'tools'} onclick={() => (filter = 'tools')}>Tool calling</button>
-				<button class:on={filter === 'vision'} onclick={() => (filter = 'vision')}>Vision</button>
+				<button class:on={filter === 'all'} data-tip="Every model" onclick={() => (filter = 'all')}>All</button>
+				<button class:on={filter === 'tools'} data-tip="Models that can call tools (needed to edit files)" onclick={() => (filter = 'tools')}>Tool calling</button>
+				<button class:on={filter === 'vision'} data-tip="Models that can read images" onclick={() => (filter = 'vision')}>Vision</button>
 			</div>
 		</div>
 		<div class="scroll">
@@ -249,11 +249,11 @@
 								{#if m.priceIn != null && m.priceOut != null}${m.priceIn} · ${m.priceOut} · {m.priceCached != null ? `$${m.priceCached}` : '—'}{:else}<span class="subtle">— not set</span>{/if}
 							</td>
 							<td>
-								<button class="btn ghost icon sm" class:active={defaultId === m.id} aria-label="Make default" title={defaultId === m.id ? 'Default model' : 'Make default'} onclick={() => makeDefault(m)}>
+								<button class="btn ghost icon sm" class:active={defaultId === m.id} aria-label="Make default" data-tip={defaultId === m.id ? 'The default model: used when a role has none' : 'Make this the default model'} onclick={() => makeDefault(m)}>
 									<Star />
 								</button>
 							</td>
-							<td><button class="btn ghost sm" onclick={() => openEdit(m)}><SlidersHorizontal class="icon-sm" />Edit</button></td>
+							<td><button class="btn ghost sm" onclick={() => openEdit(m)} data-tip="Capabilities, context window, output limit and prices"><SlidersHorizontal class="icon-sm" />Edit</button></td>
 						</tr>
 					{/each}
 				</tbody>

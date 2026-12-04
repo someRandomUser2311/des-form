@@ -12,6 +12,9 @@
 	import { isFullBleed } from '#lib/shell/nav.ts';
 	import { theme } from '#lib/shell/theme.svelte.ts';
 	import Toasts from '#lib/ui/Toasts.svelte';
+	import Tooltip from '#lib/ui/Tooltip.svelte';
+	import TourLayer from '#lib/tour/TourLayer.svelte';
+	import { help } from '#lib/tour/tour.svelte.ts';
 
 	let { children } = $props();
 
@@ -34,8 +37,11 @@
 	const fullBleed = $derived(isFullBleed(page.url.pathname));
 </script>
 
-<div class="app" class:no-sidebar={fullBleed}>
+<!-- A running tour is modal: the app behind it is inert. -->
+<div class="app" class:no-sidebar={fullBleed} inert={!!help.active}>
 	{#if !fullBleed}<Sidebar />{/if}
 	{@render children()}
 </div>
 <Toasts />
+<Tooltip />
+<TourLayer />

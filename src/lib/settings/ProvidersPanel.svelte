@@ -211,7 +211,7 @@
 		<h2>Providers</h2>
 		<p class="muted">OpenAI-compatible endpoints (LiteLLM, vLLM, Ollama…) and Azure OpenAI. All calls use Chat Completions.</p>
 	</div>
-	<button class="btn primary" onclick={openAdd} disabled={!inApp()}><Plus />Add provider</button>
+	<button class="btn primary" onclick={openAdd} disabled={!inApp()} data-tip="Connect a LiteLLM, OpenAI-compatible or Azure OpenAI endpoint"><Plus />Add provider</button>
 </div>
 
 {#if loadError}
@@ -262,11 +262,11 @@
 						</div>
 					{/if}
 				</div>
-				<button class="btn sm" class:primary={status === 'error'} onclick={() => testCard(p)} disabled={t?.running}>
+				<button class="btn sm" class:primary={status === 'error'} onclick={() => testCard(p)} disabled={t?.running} data-tip="Check the key, streaming, tool calls and image input">
 					<Activity />Test
 				</button>
 				<div class="menu-wrap">
-					<button class="btn ghost icon sm" aria-label="More" onclick={() => (menuFor = menuFor === p.id ? null : p.id)}><Ellipsis /></button>
+					<button class="btn ghost icon sm" aria-label="More" data-tip="Test, edit or remove" onclick={() => (menuFor = menuFor === p.id ? null : p.id)}><Ellipsis /></button>
 					{#if menuFor === p.id}
 						<div class="menu">
 							<button onclick={() => testCard(p)}><Activity />Test connection</button>
@@ -307,8 +307,8 @@
 	{#if draft}
 		{#if !draft.id}
 			<div class="seg" style="align-self:flex-start">
-				<button class:on={draft.kind === 'openai'} onclick={() => draft && (draft.kind = 'openai')}><Server class="icon-sm" />OpenAI-compatible</button>
-				<button class:on={draft.kind === 'azure'} onclick={() => draft && (draft.kind = 'azure')}><Cloud class="icon-sm" />Azure OpenAI</button>
+				<button class:on={draft.kind === 'openai'} onclick={() => draft && (draft.kind = 'openai')} data-tip="LiteLLM, OpenAI, OpenRouter, Ollama and other /v1/chat/completions endpoints"><Server class="icon-sm" />OpenAI-compatible</button>
+				<button class:on={draft.kind === 'azure'} onclick={() => draft && (draft.kind = 'azure')} data-tip="An Azure OpenAI resource with deployments and an api-key"><Cloud class="icon-sm" />Azure OpenAI</button>
 			</div>
 		{/if}
 		<ProviderForm bind:draft {keychain} />

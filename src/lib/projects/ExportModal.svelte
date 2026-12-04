@@ -95,7 +95,7 @@
 	{/if}
 	{#snippet foot()}
 		{#if done}
-			<button class="btn" onclick={reveal}><FolderOpen />Reveal in Finder</button>
+			<button class="btn" onclick={reveal} data-tip="Show the exported file in Finder"><FolderOpen />Reveal in Finder</button>
 			<button class="btn primary" onclick={onclose}>Done</button>
 		{:else}
 			<button class="btn" onclick={onclose} disabled={busy}>Cancel</button>

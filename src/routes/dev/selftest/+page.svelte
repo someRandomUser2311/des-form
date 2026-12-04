@@ -124,6 +124,8 @@
 	}
 
 	onMount(async () => {
+		// Tours would cover the screens the self-tests drive.
+		(globalThis as { __kilnSelftest?: boolean }).__kilnSelftest = true;
 		const dev = await commands.devStartup();
 		if (dev?.selftest?.startsWith('projects:')) {
 			const { runProjectsSelftest } = await import('#lib/dev/projectsSelftest.ts');

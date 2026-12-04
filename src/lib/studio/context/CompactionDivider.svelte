@@ -31,13 +31,13 @@
 		Older messages above stay here for you but are no longer sent. The last {c.keptTurns} turn{c.keptTurns === 1 ? '' : 's'} stay word for word.
 	</span>
 	<details>
-		<summary>Summary sent instead<span class="icon-sm chev"><ChevronRight /></span></summary>
+		<summary data-tip="What the model now gets instead of the dimmed messages above">Summary sent instead<span class="icon-sm chev"><ChevronRight /></span></summary>
 		<!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitised by DOMPurify -->
 		<div class="md summary">{@html renderMarkdown(c.summary)}</div>
 	</details>
 	{#if latest}
 		<div class="row">
-			<button class="btn ghost sm" disabled={busy || !fits} onclick={onundo}><span class="icon-sm"><Undo2 /></span>Undo compaction</button>
+			<button class="btn ghost sm" disabled={busy || !fits} onclick={onundo} data-tip="Send the full history again instead of the summary"><span class="icon-sm"><Undo2 /></span>Undo compaction</button>
 			{#if !fits && undo}
 				<span class="xs subtle">The full history ({formatTokens(undo.tokens)} tokens) no longer fits this model's context window.</span>
 			{/if}

@@ -56,7 +56,7 @@
 <div class="drawer" class:open aria-hidden={!open} inert={!open} role="dialog" aria-label="Usage for this chat">
 	<div class="head">
 		<span class="icon-sm"><Activity /></span><h3>Usage · this chat</h3><span class="spacer"></span>
-		<button class="btn ghost icon sm" aria-label="Close" onclick={onclose}><X /></button>
+		<button class="btn ghost icon sm" aria-label="Close" data-tip="Close  Esc" onclick={onclose}><X /></button>
 	</div>
 	<div class="body">
 		{#if error}
@@ -133,7 +133,7 @@
 	</div>
 	<div class="card-foot">
 		<span class="xs subtle truncate">{info?.chat.title ?? ''} · this chat</span>
-		<a class="btn sm" href="/usage" onclick={onclose}>Open full usage<ArrowRight size={14} /></a>
+		<a class="btn sm" href="/usage" onclick={onclose} data-tip="Usage across every project, by day, model and role">Open full usage<ArrowRight size={14} /></a>
 	</div>
 </div>
 

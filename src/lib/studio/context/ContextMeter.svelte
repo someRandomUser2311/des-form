@@ -40,7 +40,8 @@
 	class="ctx-meter {level === 'ok' ? '' : level}"
 	aria-label="Context used by the next request: {percentLabel(pct)}"
 	aria-expanded={!!anchor}
-	title={tip}
+	data-tour="studio.meter"
+	data-tip="{tip} · click for the breakdown"
 	disabled={disabled || !info}
 	onclick={toggle}
 >
@@ -77,9 +78,9 @@
 			<div class="foot">
 				<span class="xs muted grow">
 					{info.settings.autoCompact ? `Auto-compact at ${info.settings.compactAt}%` : 'Auto-compact is off'} ·
-					<a href="/settings#agent"><Settings2 size={11} />Settings</a>
+					<a href="/settings#agent" data-tip="Change the threshold and turns kept"><Settings2 size={11} />Settings</a>
 				</span>
-				<button class="btn sm" disabled={!info.compactable || compacting} onclick={oncompact} title={info.compactable ? `Summarize older turns with ${info.utilityModel ?? 'the Utility model'}` : 'Nothing to compact yet'}>
+				<button class="btn sm" disabled={!info.compactable || compacting} onclick={oncompact} data-tip={info.compactable ? `Summarise older turns with ${info.utilityModel ?? 'the Utility model'} to free up room` : 'Nothing to compact yet: the chat needs at least two turns'}>
 					<FoldVertical size={14} />Compact now
 				</button>
 			</div>

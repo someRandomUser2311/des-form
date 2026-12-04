@@ -48,7 +48,16 @@
 	}
 </script>
 
-<button class="model-btn" aria-label="Who handles this message" aria-expanded={!!anchor} onclick={toggle} {disabled}>
+<button
+	class="model-btn"
+	aria-label="Who handles this message"
+	aria-expanded={!!anchor}
+	data-tour="studio.roles"
+	data-tip={routed && !current ? `Auto → ${roleName(routed.role)} (${routed.reason}) · click to pin a role or model` : 'Choose who handles this message'}
+	data-tip-side="top"
+	onclick={toggle}
+	{disabled}
+>
 	{#if !current}
 		<span class="role-chip auto">Auto</span>
 		{#if routed}<span class="route">→ {roleName(routed.role)}</span>{/if}
@@ -97,7 +106,7 @@
 					<div class="menu-label">{p.name}</div>
 					{#each list as m (m.id)}
 						{@const on = current?.kind === 'model' && current.modelId === m.id}
-						<button class="opt row-btn" class:cur={on} role="menuitemradio" aria-checked={on} onclick={() => choose({ kind: 'model', modelId: m.id })}>
+						<button class="opt row-btn" class:cur={on} role="menuitemradio" aria-checked={on} onclick={() => choose({ kind: 'model', modelId: m.id })} data-tip="Send this message straight to {m.name}" data-tip-side="left">
 							<span class="grow mono xs">{m.name}</span>
 							{#if on}<span class="icon-sm"><Check /></span>{/if}
 						</button>
@@ -107,17 +116,19 @@
 		</div>
 	{/if}
 	<div class="sep"></div>
-	<label class="toggle">
+	<label class="toggle" data-tip="The Design lead writes a numbered plan without touching files, then the Editor carries it out" data-tip-side="left">
 		<span class="switch"><input type="checkbox" checked={planApply} onchange={(e) => onplan((e.currentTarget as HTMLInputElement).checked)} /><span></span></span>
 		<span class="grow">Plan with Design lead, apply with Editor</span>
 	</label>
-	<label class="toggle">
+	<label class="toggle" data-tip="Use this choice for every message in this chat until you change it" data-tip-side="left">
 		<span class="switch"><input type="checkbox" checked={keepPin} onchange={(e) => onkeep((e.currentTarget as HTMLInputElement).checked)} /><span></span></span>
 		<span class="grow">Keep this choice for the rest of the chat</span>
 	</label>
 	<div class="sep"></div>
 	<button
 		class="opt row-btn"
+		data-tip="Use different models in this project only"
+		data-tip-side="left"
 		onclick={() => {
 			anchor = null;
 			onproject();
@@ -125,7 +136,7 @@
 	>
 		<span class="icon-sm"><SlidersHorizontal /></span><span class="grow">Model roles for this project…</span>
 	</button>
-	<a class="opt row-btn" href="/settings#roles" onclick={() => (anchor = null)}>
+	<a class="opt row-btn" href="/settings#roles" onclick={() => (anchor = null)} data-tip="Set each role's model for all projects" data-tip-side="left">
 		<span class="icon-sm"><Settings2 /></span><span class="grow">Edit role defaults</span>
 	</a>
 </PopMenu>

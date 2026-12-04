@@ -6,15 +6,17 @@ export interface KindMeta {
 	kind: ProjectKind;
 	label: string;
 	short: string;
+	/** What the type is for (tooltips). */
+	tip: string;
 	icon: Component;
 }
 
 export const KINDS: KindMeta[] = [
-	{ kind: 'prototype', label: 'Prototype', short: 'Prototype', icon: MousePointerClick },
-	{ kind: 'landing', label: 'Landing page', short: 'Landing', icon: PanelsTopLeft },
-	{ kind: 'dashboard', label: 'Dashboard', short: 'Dashboard', icon: ChartColumn },
-	{ kind: 'deck', label: 'Slide deck', short: 'Slides', icon: Presentation },
-	{ kind: 'mobile', label: 'Mobile app', short: 'Mobile', icon: Smartphone }
+	{ kind: 'prototype', label: 'Prototype', short: 'Prototype', tip: 'A clickable multi-screen flow to try an idea', icon: MousePointerClick },
+	{ kind: 'landing', label: 'Landing page', short: 'Landing', tip: 'A marketing page: hero, features, pricing, footer', icon: PanelsTopLeft },
+	{ kind: 'dashboard', label: 'Dashboard', short: 'Dashboard', tip: 'Data-heavy screens with charts, tables and filters', icon: ChartColumn },
+	{ kind: 'deck', label: 'Slide deck', short: 'Slides', tip: 'A presentation, one slide per section', icon: Presentation },
+	{ kind: 'mobile', label: 'Mobile app', short: 'Mobile', tip: 'Phone-sized app screens', icon: Smartphone }
 ];
 
 export const kindMeta = (k: ProjectKind): KindMeta => KINDS.find((m) => m.kind === k) ?? KINDS[0];

@@ -474,15 +474,15 @@
 	const SUGGESTIONS = ['Add a testimonials section', 'Make it darker', 'Tighten mobile spacing'];
 </script>
 
-<section class="chat">
+<section class="chat" data-tour="studio.chat">
 	<div class="chat-head">
 		<strong class="truncate" title={title}>{title}</strong>
 		<span class="spacer"></span>
 		{#if model}
-			<span class="mono xs subtle truncate model-name" title="Model for this project">{model.name}</span>
+			<span class="mono xs subtle truncate model-name" data-tip="This project's default model. The model menu by Send picks who answers each message.">{model.name}</span>
 		{/if}
 		<ContextMeter info={ctxInfo} compacting={!!compacting} disabled={running} oncompact={compactNow} />
-		<button class="btn ghost icon sm" aria-label="Usage for this chat" data-tip="Usage for this chat" onclick={() => (usageOpen = true)}><Activity /></button>
+		<button class="btn ghost icon sm" aria-label="Usage for this chat" data-tour="studio.usage" data-tip="Tokens, requests and cost for this chat" onclick={() => (usageOpen = true)}><Activity /></button>
 	</div>
 
 	<div class="msgs" bind:this={msgsEl} onscroll={onScroll}>
@@ -639,7 +639,7 @@
 										? `${formatTokens(run.promptTokens + run.completionTokens)} tokens`
 										: `${run.steps} steps`}).
 								</div>
-								<button class="btn sm retry" disabled={running} onclick={doContinue}><span class="icon-sm"><Play /></span>Continue</button>
+								<button class="btn sm retry" disabled={running} onclick={doContinue} data-tip="Carry on from where the run stopped, with fresh limits"><span class="icon-sm"><Play /></span>Continue</button>
 							</div>
 						</div>
 					{:else if run.status === 'cancelled'}
@@ -651,7 +651,7 @@
 							<div class="grow">
 								<div><b>The Editor stopped:</b> {run.escalation}</div>
 								{#if turn.user}
-									<button class="btn sm retry" disabled={running} onclick={() => send(turn.user!.text, { escalatedFrom: run.id })}>
+									<button class="btn sm retry" disabled={running} onclick={() => send(turn.user!.text, { escalatedFrom: run.id })} data-tip="Send the same request to the Design lead">
 										<span class="icon-sm"><ArrowUpRight /></span>Escalate to Design lead
 									</button>
 								{/if}
@@ -664,7 +664,7 @@
 						</span>
 						<span class="spacer"></span>
 						{#if lastText(turn)}
-							<button class="btn ghost icon sm" data-tip="Copy reply" aria-label="Copy reply" onclick={() => copy(displayText(lastText(turn)))}><Copy /></button>
+							<button class="btn ghost icon sm" data-tip="Copy the reply" aria-label="Copy reply" onclick={() => copy(displayText(lastText(turn)))}><Copy /></button>
 						{/if}
 						{#if run.revisionId}
 							{#if undone.includes(run.id)}
@@ -708,26 +708,26 @@
 		{:else if loaded && !turns.length}
 			<div class="suggest">
 				{#each SUGGESTIONS as s (s)}
-					<button class="chip sm" onclick={() => (draft = s)}>{s}</button>
+					<button class="chip sm" onclick={() => (draft = s)} data-tip="Use this suggestion">{s}</button>
 				{/each}
 			</div>
 		{/if}
-		<button class="btn ghost sm folder" onclick={onReveal}>
+		<button class="btn ghost sm folder" onclick={onReveal} data-tip="Show the project folder in Finder">
 			<span class="icon-sm"><FolderOpen /></span><span class="mono xs truncate">{folder}</span>
 		</button>
-		<div class="composer" role="group" aria-label="Message composer" ondragover={(e) => e.preventDefault()} ondrop={onDrop}>
+		<div class="composer" role="group" aria-label="Message composer" data-tour="studio.composer" ondragover={(e) => e.preventDefault()} ondrop={onDrop}>
 			{#if selection.length || images.length}
 				<div class="composer-ctx">
 					{#each selection as sel (sel.id)}
 						<span class="ctx-chip" title={sel.label}>
 							<MousePointer2 size={11} /><span>{sel.label.split(' · ')[0]}</span>
-							{#if onDeselect}<button aria-label="Remove {sel.label}" onclick={() => onDeselect(sel.id)}><X size={11} /></button>{/if}
+							{#if onDeselect}<button aria-label="Remove {sel.label}" data-tip="Don't send this element" onclick={() => onDeselect(sel.id)}><X size={11} /></button>{/if}
 						</span>
 					{/each}
 					{#each images as img, i (i)}
 						<span class="ctx-chip img" title={img.name}>
 							<img src={img.dataUrl} alt="" class="thumb" /><span>{img.name}</span>
-							<button aria-label="Remove {img.name}" onclick={() => (images = images.filter((_, j) => j !== i))}><X size={11} /></button>
+							<button aria-label="Remove {img.name}" data-tip="Remove this image" onclick={() => (images = images.filter((_, j) => j !== i))}><X size={11} /></button>
 						</span>
 					{/each}
 				</div>
@@ -742,7 +742,7 @@
 				disabled={!model}
 			></textarea>
 			<div class="bar">
-				<button class="btn ghost icon sm" aria-label="Attach images" data-tip="Attach images" disabled={!model} onclick={() => fileInput?.click()}><Paperclip /></button>
+				<button class="btn ghost icon sm" aria-label="Attach images" data-tip="Attach screenshots or images (you can also paste or drop them)" disabled={!model} onclick={() => fileInput?.click()}><Paperclip /></button>
 				<input
 					bind:this={fileInput}
 					type="file"
@@ -780,7 +780,7 @@
 					onproject={() => (showProjectRoles = true)}
 				/>
 				{#if running}
-					<button class="send stop" onclick={stop} aria-label="Stop" data-tip="Stop"><Square /></button>
+					<button class="send stop" onclick={stop} aria-label="Stop" data-tip="Stop the agent"><Square /></button>
 				{:else}
 					<button class="send" onclick={() => send(draft)} disabled={!draft.trim() || !model} aria-label="Send" data-tip="Send  ↵"><ArrowUp /></button>
 				{/if}

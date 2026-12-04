@@ -87,10 +87,10 @@
 <main class="main">
 	<div class="titlebar" data-tauri-drag-region>
 		<span class="spacer"></span>
-		<button class="btn ghost icon sm" data-tip="Import folder…" aria-label="Import folder" onclick={importFolder} disabled={!isTauri()}>
+		<button class="btn ghost icon sm" data-tip="Import a folder of HTML and CSS as a project" aria-label="Import folder" onclick={importFolder} disabled={!isTauri()}>
 			<FolderOpen />
 		</button>
-		<a class="btn sm primary" href="/"><Plus />New design</a>
+		<a class="btn sm primary" href="/" data-tip="Start a new design from a brief"><Plus />New design</a>
 	</div>
 	<div class="page">
 		<div class="page-inner">
@@ -126,24 +126,24 @@
 						<span class="addon"><span class="kbd">⌘F</span></span>
 					</div>
 					<div class="row chips" role="radiogroup" aria-label="Type">
-						<button class="chip sm" class:on={kind === 'all'} role="radio" aria-checked={kind === 'all'} onclick={() => (kind = 'all')}>All</button>
+						<button class="chip sm" class:on={kind === 'all'} role="radio" aria-checked={kind === 'all'} data-tip="Show every type" onclick={() => (kind = 'all')}>All</button>
 						{#each KINDS as k (k.kind)}
-							<button class="chip sm" class:on={kind === k.kind} role="radio" aria-checked={kind === k.kind} onclick={() => (kind = k.kind)}>
+							<button class="chip sm" class:on={kind === k.kind} role="radio" aria-checked={kind === k.kind} data-tip="Only {k.label.toLowerCase()}s" onclick={() => (kind = k.kind)}>
 								{k.short}
 							</button>
 						{/each}
 					</div>
 					<span class="spacer"></span>
-					<select class="select sort" bind:value={sort} aria-label="Sort">
+					<select class="select sort" bind:value={sort} aria-label="Sort" data-tip="Sort projects">
 						<option value="edited">Last edited</option>
 						<option value="name">Name</option>
 						<option value="created">Created</option>
 					</select>
 					<div class="seg sm" role="radiogroup" aria-label="View">
-						<button class:on={view === 'grid'} role="radio" aria-checked={view === 'grid'} data-tip="Grid" aria-label="Grid" onclick={() => setView('grid')}>
+						<button class:on={view === 'grid'} role="radio" aria-checked={view === 'grid'} data-tip="Show as cards" aria-label="Grid" onclick={() => setView('grid')}>
 							<span class="icon-sm"><LayoutGrid /></span>
 						</button>
-						<button class:on={view === 'list'} role="radio" aria-checked={view === 'list'} data-tip="List" aria-label="List" onclick={() => setView('list')}>
+						<button class:on={view === 'list'} role="radio" aria-checked={view === 'list'} data-tip="Show as a table" aria-label="List" onclick={() => setView('list')}>
 							<span class="icon-sm"><List /></span>
 						</button>
 					</div>
@@ -163,11 +163,11 @@
 							{@const K = kindMeta(p.kind)}
 							<div class="pcard" class:missing={info.missing} tabindex="0" role="link" aria-label={p.name} onclick={() => open(info)} onkeydown={(e) => cardKey(e, info)}>
 								<div class="thumb"><Thumb kind={p.kind} system={sys} /></div>
-								{#if info.missing}<span class="badge warning cbadge">Folder missing</span>{/if}
+								{#if info.missing}<span class="badge warning cbadge" data-tip="The folder was moved or deleted outside Kiln">Folder missing</span>{/if}
 								<button
 									class="btn icon sm more"
 									class:open={openMenuId === p.id}
-									aria-label="More actions for {p.name}"
+									aria-label="More actions for {p.name}" data-tip="Open, rename, duplicate, export or trash"
 									aria-haspopup="menu"
 									onclick={(e) => more(e, info)}
 								>
@@ -209,7 +209,7 @@
 										<td>{#if sys}<span class="row ds"><span class="swatch" style:background={sys.swatches.accent}></span>{sys.name}</span>{:else}<span class="subtle">—</span>{/if}</td>
 										<td class="muted small nowrap">{ago(p.updatedAt)}</td>
 										<td style="text-align:right">
-											<button class="btn ghost icon sm" aria-label="More actions for {p.name}" aria-haspopup="menu" onclick={(e) => more(e, info)}><Ellipsis /></button>
+											<button class="btn ghost icon sm" aria-label="More actions for {p.name}" data-tip="Open, rename, duplicate, export or trash" aria-haspopup="menu" onclick={(e) => more(e, info)}><Ellipsis /></button>
 										</td>
 									</tr>
 								{/each}

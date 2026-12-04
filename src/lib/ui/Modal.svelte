@@ -45,7 +45,7 @@
 					<h2>{title}</h2>
 					{#if subtitle}<div class="mono small muted">{subtitle}</div>{/if}
 				</div>
-				<button class="btn ghost icon sm" aria-label="Close" onclick={close} disabled={busy}><X /></button>
+				<button class="btn ghost icon sm" aria-label="Close" data-tip="Close  Esc" onclick={close} disabled={busy}><X /></button>
 			</div>
 			<div class="modal-body">{@render children()}</div>
 			{#if foot}<div class="modal-foot">{@render foot()}</div>{/if}

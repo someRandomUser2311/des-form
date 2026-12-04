@@ -6,7 +6,17 @@ import type { Page } from '@playwright/test';
  * like the real IPC does. The real commands are covered by Rust tests and the
  * native self-test (`/dev/selftest`).
  */
-export async function installFakeBackend(page: Page, opts: { onboarded?: boolean; seedProjects?: boolean; agentModel?: boolean } = {}) {
+export async function installFakeBackend(page: Page, opts: { onboarded?: boolean; seedProjects?: boolean; agentModel?: boolean; tours?: boolean } = {}) {
+	// Guided tours would cover the screens other suites drive: mark them seen
+	// once per test unless the test is about them.
+	if (!opts.tours) {
+		await page.addInitScript(() => {
+			if (!sessionStorage.getItem('fake.tours')) {
+				sessionStorage.setItem('fake.tours', '1');
+				localStorage.setItem('kiln.tours.v1', JSON.stringify({ seen: ['app', 'studio'] }));
+			}
+		});
+	}
 	await page.addInitScript(({ onboarded, seedProjects, agentModel }: { onboarded: boolean; seedProjects: boolean; agentModel: boolean }) => {
 		type Row = Record<string, unknown>;
 		const callbacks = new Map<number, (m: unknown) => void>();

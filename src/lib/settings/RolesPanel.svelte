@@ -83,7 +83,7 @@
 			message.
 		</p>
 	</div>
-	<button class="btn" onclick={reset} disabled={!settings}><RotateCcw />Reset</button>
+	<button class="btn" onclick={reset} disabled={!settings} data-tip="Clear role models and restore the default routing"><RotateCcw />Reset</button>
 </div>
 
 {#if loadError}

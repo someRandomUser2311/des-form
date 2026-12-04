@@ -47,8 +47,8 @@
 		Tokens come from the usage each provider reports. Calls where a provider reports nothing are estimated locally and marked est.
 		Prompts and replies are never stored here.
 		{#snippet actions()}
-			<button class="btn" onclick={load}><RefreshCw />Refresh</button>
-			<button class="btn" disabled title="Arrives in M14"><Download />Export CSV</button>
+			<button class="btn" onclick={load} data-tip="Reload the numbers"><RefreshCw />Refresh</button>
+			<button class="btn" disabled data-tip="Export the log as CSV · coming soon"><Download />Export CSV</button>
 		{/snippet}
 	</PageHead>
 

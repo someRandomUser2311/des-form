@@ -90,7 +90,7 @@
 			<div class="lbl"><b>Compaction runs on</b><span>Uses the Utility role. Change it in Model roles.</span></div>
 			<div class="ctl">
 				<span class="badge accent"><WandSparkles size={12} />Utility · {utility ?? 'no model'}</span>
-				<button class="btn ghost sm" onclick={() => ongo('roles')}>Change</button>
+				<button class="btn ghost sm" onclick={() => ongo('roles')} data-tip="Pick the Utility model in Model roles">Change</button>
 			</div>
 		</div>
 	</div>

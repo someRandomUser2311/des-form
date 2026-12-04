@@ -50,7 +50,7 @@
 			<div class="callout keyrow">
 				<KeyRound class="muted" />
 				<span class="small grow">Key stored in {store} · ••••{draft.keyHint}</span>
-				<button class="btn sm" type="button" onclick={() => (draft.keepKey = false)}>Replace</button>
+				<button class="btn sm" type="button" onclick={() => (draft.keepKey = false)} data-tip="Enter a new key; the old one is replaced when you save">Replace</button>
 			</div>
 		{:else}
 			<div class="input-group">
@@ -63,11 +63,11 @@
 					spellcheck="false"
 					data-secret
 				/>
-				<button class="btn ghost icon sm" type="button" aria-label={reveal ? 'Hide key' : 'Show key'} onclick={() => (reveal = !reveal)}>
+				<button class="btn ghost icon sm" type="button" aria-label={reveal ? 'Hide key' : 'Show key'} data-tip={reveal ? 'Hide the key' : 'Show the key'} onclick={() => (reveal = !reveal)}>
 					{#if reveal}<EyeOff />{:else}<Eye />{/if}
 				</button>
 				{#if draft.keyHint}
-					<button class="btn ghost sm" type="button" onclick={() => ((draft.keepKey = true), (draft.apiKey = ''))}>Keep stored</button>
+					<button class="btn ghost sm" type="button" onclick={() => ((draft.keepKey = true), (draft.apiKey = ''))} data-tip="Keep the key already in the Keychain">Keep stored</button>
 				{/if}
 			</div>
 			<span class="hint row" style="gap:5px"><Lock class="icon-sm" />Saved to {store}, never to project files, the database or logs.</span>
@@ -121,18 +121,18 @@
 							class="btn ghost icon"
 							class:active={h.secret}
 							type="button"
-							title={h.secret ? 'Secret: value kept in the keychain' : 'Not secret: value stored in settings'}
+							data-tip={h.secret ? 'Secret: the value is kept in the Keychain' : 'Not secret: the value is stored in settings'}
 							aria-label="Toggle secret"
 							onclick={() => (h.secret = !h.secret)}
 						>
 							{#if h.secret}<Lock />{:else}<LockOpen />{/if}
 						</button>
-						<button class="btn ghost icon" type="button" aria-label="Remove header" onclick={() => draft.headers.splice(i, 1)}><X /></button>
+						<button class="btn ghost icon" type="button" aria-label="Remove header" data-tip="Remove this header" onclick={() => draft.headers.splice(i, 1)}><X /></button>
 					</div>
 				{/each}
 			</div>
 		{/if}
-		<div><button class="btn sm" type="button" onclick={addHeader}><Plus />Add header</button></div>
+		<div><button class="btn sm" type="button" onclick={addHeader} data-tip="Send an extra HTTP header with every request"><Plus />Add header</button></div>
 	</div>
 
 	<div class="field full">

@@ -252,8 +252,8 @@
 		<div class="conflict" role="alert">
 			<span class="icon-sm"><TriangleAlert /></span>
 			<span class="grow small"><b>{conflictFor}</b> changed on disk while you were editing it.</span>
-			<button class="btn sm" onclick={useDisk}><RefreshCw />Load disk version</button>
-			<button class="btn sm" onclick={keepMine}>Overwrite with mine</button>
+			<button class="btn sm" onclick={useDisk} data-tip="Drop your unsaved edits and load the file as it is on disk"><RefreshCw />Load disk version</button>
+			<button class="btn sm" onclick={keepMine} data-tip="Save your version over the file on disk">Overwrite with mine</button>
 		</div>
 	{/if}
 	{#if !editable.length}

@@ -46,16 +46,16 @@
 <PopMenu {anchor} alignRight onclose={close}>
 	{#if menuFor}
 		{@const info = menuFor}
-		<button role="menuitem" onclick={() => goto(`/studio/${info.project.id}`)} disabled={info.missing}>
+		<button role="menuitem" onclick={() => goto(`/studio/${info.project.id}`)} disabled={info.missing} data-tip="Open in the Studio" data-tip-side="left">
 			<SquareArrowOutUpRight />Open
 		</button>
-		<button role="menuitem" onclick={() => (renaming = info)}><Pencil />Rename</button>
-		<button role="menuitem" onclick={() => duplicate(info)} disabled={info.missing}><Copy />Duplicate</button>
+		<button role="menuitem" onclick={() => (renaming = info)} data-tip="Give the project a new name" data-tip-side="left"><Pencil />Rename</button>
+		<button role="menuitem" onclick={() => duplicate(info)} disabled={info.missing} data-tip="Copy the project into a new folder" data-tip-side="left"><Copy />Duplicate</button>
 		<div class="sep"></div>
-		<button role="menuitem" onclick={() => reveal(info)} disabled={info.missing}><Folder />Reveal in Finder</button>
-		<button role="menuitem" onclick={() => (exporting = info)} disabled={info.missing}><Download />Export…</button>
+		<button role="menuitem" onclick={() => reveal(info)} disabled={info.missing} data-tip="Show the project folder in Finder" data-tip-side="left"><Folder />Reveal in Finder</button>
+		<button role="menuitem" onclick={() => (exporting = info)} disabled={info.missing} data-tip="Save as one HTML file or a ZIP" data-tip-side="left"><Download />Export…</button>
 		<div class="sep"></div>
-		<button role="menuitem" class="danger-item" onclick={() => (trashing = info)}><Trash2 />Move to Trash</button>
+		<button role="menuitem" class="danger-item" onclick={() => (trashing = info)} data-tip="Move the folder to the macOS Trash" data-tip-side="left"><Trash2 />Move to Trash</button>
 	{/if}
 </PopMenu>
 

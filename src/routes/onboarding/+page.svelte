@@ -133,7 +133,7 @@
 <main class="main">
 	<div class="titlebar has-traffic" data-tauri-drag-region>
 		<span class="spacer"></span>
-		<button class="btn ghost sm" onclick={skip}>Skip for now</button>
+		<button class="btn ghost sm" onclick={skip} data-tip="Explore first; add a provider later in Settings → Providers">Skip for now</button>
 	</div>
 
 	<div class="ob-wrap">
@@ -192,7 +192,7 @@
 							<h2>Test connection</h2>
 							<p class="muted">{defaultName(draft)} · <span class="mono small">{draft.baseUrl}</span></p>
 						</div>
-						<button class="btn sm" onclick={runTest} disabled={testing}><RotateCw />Run again</button>
+						<button class="btn sm" onclick={runTest} disabled={testing} data-tip="Check the key, streaming, tool calls and image input again"><RotateCw />Run again</button>
 					</div>
 					<CheckList {checks} running={testing} model={tested?.name} />
 					{#if authFailed}

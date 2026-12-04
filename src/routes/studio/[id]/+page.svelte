@@ -3,6 +3,7 @@
 	import { page } from '$app/state';
 	import {
 		ChevronDown,
+		CircleHelp,
 		CodeXml,
 		Columns2,
 		Download,
@@ -40,6 +41,7 @@
 		type ProjectInfo
 	} from '#lib/ipc/projects.ts';
 	import ExportModal from '#lib/projects/ExportModal.svelte';
+	import { help } from '#lib/tour/tour.svelte.ts';
 	import RenameModal from '#lib/projects/RenameModal.svelte';
 	import { projects } from '#lib/projects/store.svelte.ts';
 	import Canvas from '#lib/studio/canvas/Canvas.svelte';
@@ -140,6 +142,8 @@
 			const first = o.files.find((f) => f.path === o.info.project.entry) ?? o.files.find((f) => f.kind === 'html');
 			codePath = first?.path ?? 'index.html';
 			projects.upsert(o.info);
+			// First visit to the Studio (or asked for from Help): its tour, once the panes are up.
+			setTimeout(() => openedId === pid && help.maybeStart('studio'), 700);
 		} catch (e) {
 			loadError = (e as Error).message;
 		}
@@ -290,29 +294,29 @@
 
 <div class="studio">
 	<header class="topbar titlebar has-traffic" data-tauri-drag-region>
-		<a class="btn ghost icon sm" href="/" data-tip="Home" aria-label="Home"><House /></a>
+		<a class="btn ghost icon sm" href="/" data-tip="Back to Home" aria-label="Home"><House /></a>
 		{#if info}
-			<button class="proj-name" onclick={() => (renaming = info)} data-tip="Rename">
+			<button class="proj-name" onclick={() => (renaming = info)} data-tip="Rename this project">
 				<span class="truncate">{info.project.name}</span><span class="icon-sm subtle"><Pencil /></span>
 			</button>
 			{#if ds}
-				<span class="chip sm ds-chip" title="Design system"><span class="swatch" style:background={ds.swatches.accent}></span>{ds.name}</span>
+				<span class="chip sm ds-chip" data-tip="Design system the agent follows in this project"><span class="swatch" style:background={ds.swatches.accent}></span>{ds.name}</span>
 			{/if}
 		{/if}
 		<div class="center-tools">
-			<div class="seg sm" role="radiogroup" aria-label="View">
-				<button class:on={layout.view === 'preview'} role="radio" aria-checked={layout.view === 'preview'} onclick={() => setLayout({ view: 'preview' })}>
+			<div class="seg sm" role="radiogroup" aria-label="View" data-tour="studio.view">
+				<button class:on={layout.view === 'preview'} role="radio" aria-checked={layout.view === 'preview'} data-tip="Only the live preview" onclick={() => setLayout({ view: 'preview' })}>
 					<span class="icon-sm"><Eye /></span>Preview
 				</button>
-				<button class:on={layout.view === 'split'} role="radio" aria-checked={layout.view === 'split'} onclick={() => setLayout({ view: 'split' })}>
+				<button class:on={layout.view === 'split'} role="radio" aria-checked={layout.view === 'split'} data-tip="Code and preview side by side" onclick={() => setLayout({ view: 'split' })}>
 					<span class="icon-sm"><Columns2 /></span>Split
 				</button>
-				<button class:on={layout.view === 'code'} role="radio" aria-checked={layout.view === 'code'} onclick={() => setLayout({ view: 'code' })}>
+				<button class:on={layout.view === 'code'} role="radio" aria-checked={layout.view === 'code'} data-tip="Only the code editor" onclick={() => setLayout({ view: 'code' })}>
 					<span class="icon-sm"><CodeXml /></span>Code
 				</button>
 			</div>
 			{#if showCanvas}
-				<div class="seg sm" role="radiogroup" aria-label="Viewport">
+				<div class="seg sm" role="radiogroup" aria-label="Viewport" data-tour="studio.viewport">
 					{#each VIEWPORTS as v (v.width)}
 						{@const Icon = VP_ICONS[v.width]}
 						<button
@@ -320,7 +324,7 @@
 							role="radio"
 							aria-checked={layout.viewport === v.width}
 							aria-label="{v.label} · {v.width}"
-							data-tip="{v.label} · {v.width}"
+							data-tip="Preview at {v.label.toLowerCase()} width · {v.width}px"
 							onclick={() => setLayout({ viewport: v.width })}
 						>
 							<span class="icon-sm"><Icon /></span>
@@ -330,10 +334,13 @@
 			{/if}
 		</div>
 		<span class="spacer"></span>
-		<button class="btn ghost icon sm" data-tip={history?.canUndo ? `Undo ${history.undoLabel ?? ''}  ⌘Z` : 'Nothing to undo'} aria-label="Undo" disabled={!history?.canUndo || busy} onclick={undo}><Undo2 /></button>
-		<button class="btn ghost icon sm" data-tip={history?.canRedo ? `Redo ${history.redoLabel ?? ''}  ⇧⌘Z` : 'Nothing to redo'} aria-label="Redo" disabled={!history?.canRedo || busy} onclick={redo}><Redo2 /></button>
+		<div class="hist" data-tour="studio.history">
+			<button class="btn ghost icon sm" data-tip={history?.canUndo ? `Undo ${history.undoLabel ?? ''}  ⌘Z` : 'Nothing to undo'} aria-label="Undo" disabled={!history?.canUndo || busy} onclick={undo}><Undo2 /></button>
+			<button class="btn ghost icon sm" data-tip={history?.canRedo ? `Redo ${history.redoLabel ?? ''}  ⇧⌘Z` : 'Nothing to redo'} aria-label="Redo" disabled={!history?.canRedo || busy} onclick={redo}><Redo2 /></button>
+		</div>
 		<button class="btn ghost sm" disabled data-tip="Revision history view comes later · {history?.revisions ?? 0} revisions"><span class="icon-sm"><History /></span>History</button>
-		<button class="btn sm" onclick={openExport} disabled={!info}><span class="icon-sm"><Download /></span>Export</button>
+		<button class="btn sm" onclick={openExport} disabled={!info} data-tour="studio.export" data-tip="Save as one HTML file or a ZIP"><span class="icon-sm"><Download /></span>Export</button>
+		<button class="btn ghost icon sm" data-tour="studio.help" data-tip="Take the Studio tour" aria-label="Studio tour" onclick={() => help.start('studio')}><CircleHelp /></button>
 	</header>
 
 	{#if loadError}
@@ -371,14 +378,14 @@
 			{#if showCanvas}
 				<section class="canvas-col">
 					<div class="frame-bar">
-						<button class="btn ghost icon sm" data-tip="Reload" aria-label="Reload preview" onclick={() => canvas?.reloadNow()}><RotateCw /></button>
-						<div class="url">
+						<button class="btn ghost icon sm" data-tip="Reload the preview" aria-label="Reload preview" onclick={() => canvas?.reloadNow()}><RotateCw /></button>
+						<div class="url" data-tip="The page shown and the preview width">
 							<span class="icon-sm"><CodeXml /></span>{shownFile}<span class="spacer"></span>
 							<span class="mono xs subtle">{viewportLabel(layout.viewport, canvasWidth)}</span>
 						</div>
-						<span class="badge success"><span class="dot success"></span>Live</span>
+						<span class="badge success" data-tip="The preview refreshes as soon as a file changes"><span class="dot success"></span>Live</span>
 					</div>
-					<div class="canvas-host" bind:clientWidth={canvasWidth}>
+					<div class="canvas-host" bind:clientWidth={canvasWidth} data-tour="studio.canvas">
 						<Canvas
 							bind:this={canvas}
 							{api}
@@ -399,14 +406,16 @@
 							}}
 						/>
 					</div>
-					<div class="tool-dock">
-						<button class:on={mode === 'select'} data-tip="Select  V" aria-label="Select" onclick={() => (mode = 'select')}><MousePointer2 /></button>
-						<button class:on={mode === 'interact'} data-tip="Interact  H" aria-label="Interact" onclick={() => (mode = 'interact')}><Hand /></button>
-						<button disabled data-tip="Comments come later" aria-label="Comment"><MessageSquarePlus /></button>
+					<div class="tool-dock" data-tour="studio.tools">
+						<button class:on={mode === 'select'} data-tip="Select: hover to inspect, click to pick elements for the chat  V" aria-label="Select" onclick={() => (mode = 'select')}><MousePointer2 /></button>
+						<button class:on={mode === 'interact'} data-tip="Interact: use the page like a visitor  H" aria-label="Interact" onclick={() => (mode = 'interact')}><Hand /></button>
+						<button disabled data-tip="Comment on an element · coming soon" aria-label="Comment"><MessageSquarePlus /></button>
 						<button disabled data-tip="Double-click text in Select mode to edit it" aria-label="Edit text"><Type /></button>
 						<div class="vdivider"></div>
 						<button
 							class="zoom"
+							data-tip="Zoom and page width  ⌘0"
+							data-tip-side="top"
 							aria-haspopup="menu"
 							aria-expanded={!!zoomAnchor}
 							onclick={(e) => (zoomAnchor = zoomAnchor ? null : e.currentTarget.getBoundingClientRect())}
@@ -462,6 +471,10 @@
 		display: grid;
 		grid-template-rows: 46px 1fr;
 		background: var(--canvas);
+	}
+	.hist {
+		display: flex;
+		gap: 2px;
 	}
 	.topbar {
 		display: flex;

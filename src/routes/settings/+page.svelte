@@ -24,6 +24,7 @@
 	import AgentPanel from '#lib/settings/AgentPanel.svelte';
 	import { toasts } from '#lib/ui/toast.svelte.ts';
 	import { theme } from '#lib/shell/theme.svelte.ts';
+	import { help } from '#lib/tour/tour.svelte.ts';
 	import type { ThemeMode } from '#lib/shell/theme.ts';
 
 	type Section = {
@@ -42,7 +43,7 @@
 		{ key: 'agent', label: 'Agent', icon: Bot, group: 'Models', blurb: 'Step and token limits, context and compaction.' },
 		{ key: 'editor', label: 'Editor & preview', icon: MousePointer2, group: 'App', blurb: 'Selection, manual edits and preview behaviour.', milestone: 'M7' },
 		{ key: 'privacy', label: 'Privacy & network', icon: Shield, group: 'App', blurb: 'What the design preview may load from the internet.' },
-		{ key: 'appearance', label: 'Appearance', icon: SunMoon, group: 'App', blurb: 'Theme for the app window.' },
+		{ key: 'appearance', label: 'Appearance', icon: SunMoon, group: 'App', blurb: 'Theme, tooltips and guided tours.' },
 		{ key: 'storage', label: 'Storage', icon: HardDrive, group: 'App', blurb: 'Projects folder, revision storage and cleanup.', milestone: 'M14' },
 		{ key: 'about', label: 'About', icon: Info, group: 'App', blurb: 'Version and licences.' }
 	];
@@ -67,6 +68,7 @@
 		}
 	}
 
+	const THEME_TIPS: Record<ThemeMode, string> = { system: 'Follow macOS light and dark mode', light: 'Always light', dark: 'Always dark' };
 	const themes: [ThemeMode, string][] = [
 		['system', 'System'],
 		['light', 'Light'],
@@ -97,7 +99,7 @@
 			{#each ['Models', 'App'] as group (group)}
 				<div class="grp">{group}</div>
 				{#each sections.filter((s) => s.group === group) as s (s.key)}
-					<button class:on={current === s.key} onclick={() => go(s.key)}><s.icon />{s.label}</button>
+					<button class:on={current === s.key} onclick={() => go(s.key)} data-tip={s.blurb} data-tip-side="right"><s.icon />{s.label}</button>
 				{/each}
 			{/each}
 		</nav>
@@ -150,9 +152,33 @@
 							<div class="ctl">
 								<div class="seg">
 									{#each themes as [mode, label] (mode)}
-										<button class:on={theme.mode === mode} onclick={() => theme.set(mode)}>{label}</button>
+										<button class:on={theme.mode === mode} onclick={() => theme.set(mode)} data-tip={THEME_TIPS[mode]}>{label}</button>
 									{/each}
 								</div>
+							</div>
+						</div>
+					</div>
+					<div class="card">
+						<div class="set-row">
+							<div class="lbl"><b>Tooltips</b><span>A short note on what a button or control does, on hover or keyboard focus.</span></div>
+							<div class="ctl">
+								<label class="switch"><input type="checkbox" aria-label="Show tooltips" checked={help.tips} onchange={(e) => help.setTips(e.currentTarget.checked)} /><span></span></label>
+							</div>
+						</div>
+						<div class="set-row">
+							<div class="lbl">
+								<b>Guided tours</b><span>A short walk through Kiln and the Studio. Each plays once, the first time you open that screen; replay them from Help in the sidebar.</span>
+							</div>
+							<div class="ctl">
+								<button
+									class="btn sm"
+									disabled={!help.seen.length}
+									data-tip="Play each tour again the next time its screen opens"
+									onclick={() => {
+										help.resetTours();
+										toasts.show('Tours will play again', 'success');
+									}}>Show tours again</button
+								>
 							</div>
 						</div>
 					</div>

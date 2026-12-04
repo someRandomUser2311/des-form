@@ -94,6 +94,12 @@ The chat header shows how much of the acting model's context window the next req
 
 The agent self-test also covers the M6 exit criteria. It auto-compacts at a lowered threshold, undoes the compaction, compacts by hand, checks that the meter changes with the model, and checks that the chat's usage totals match the usage log.
 
+### Tooltips and tours
+
+Every button and control has a short tooltip on hover or keyboard focus. Add one to a new control with `data-tip="What it does"`; text after two spaces is shown as a shortcut (`data-tip="Undo  ⌘Z"`), and `data-tip-side` picks a side. One layer (`src/lib/ui/Tooltip.svelte`) draws them all and flips them to stay on screen.
+
+Two guided tours, the Kiln tour on Home and the Studio tour, each play once, the first time that screen opens. You can replay them from **Help** in the sidebar or the **?** button in the Studio. Steps point at `data-tour="…"` attributes (`src/lib/tour/tours.ts`), and a unit test checks that every target exists. Settings → Appearance turns tooltips off and can make the tours play again. The e2e fake backend marks tours as seen unless a test passes `tours: true`.
+
 Debug-build-only environment variables (release builds ignore them):
 
 | Variable | Effect |
@@ -117,7 +123,7 @@ cargo run -p preview-devserver -- tests/fixtures/spike-site   # then open http:/
 npm run e2e                                                    # Playwright, WebKit + Chromium
 ```
 
-First run of the e2e suite needs `npx playwright install webkit chromium`. The provider, onboarding, chat, projects, roles and context suites run against a fake in-page Tauri backend (`tests/e2e/fake-backend.ts`); set `KILN_SHOTS=<dir>` to save WebKit screenshots.
+First run of the e2e suite needs `npx playwright install webkit chromium`. The provider, onboarding, chat, projects, roles, context and help suites run against a fake in-page Tauri backend (`tests/e2e/fake-backend.ts`); set `KILN_SHOTS=<dir>` to save WebKit screenshots.
 
 ## Layout
 

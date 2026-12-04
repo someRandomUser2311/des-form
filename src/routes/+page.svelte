@@ -10,6 +10,7 @@
 	import { ago } from '#lib/settings/format.ts';
 	import PopMenu from '#lib/ui/PopMenu.svelte';
 	import { toasts } from '#lib/ui/toast.svelte.ts';
+	import { help } from '#lib/tour/tour.svelte.ts';
 
 	let brief = $state('');
 	let kind = $state<ProjectKind>('prototype');
@@ -25,6 +26,9 @@
 	onMount(() => {
 		void projects.refresh();
 		textarea?.focus();
+		// First visit: the Kiln tour (after a first-launch redirect has had its chance).
+		const t = setTimeout(() => help.maybeStart('app'), 500);
+		return () => clearTimeout(t);
 	});
 
 	async function create() {
@@ -65,7 +69,7 @@
 <main class="main">
 	<div class="titlebar" data-tauri-drag-region>
 		<span class="spacer"></span>
-		<a class="btn ghost sm" href="/library"><span class="icon-sm"><BookOpen /></span>Browse templates</a>
+		<a class="btn ghost sm" href="/library" data-tip="Start from a ready-made template instead"><span class="icon-sm"><BookOpen /></span>Browse templates</a>
 	</div>
 	<div class="page">
 		<div class="home">
@@ -77,7 +81,7 @@
 				</p>
 			</div>
 
-			<div class="composer">
+			<div class="composer" data-tour="home.brief">
 				{#if creating}
 					<div class="creating"><span class="spin"><LoaderCircle /></span>Creating project…</div>
 				{/if}
@@ -88,27 +92,29 @@
 					aria-label="Describe your design"
 					placeholder="e.g. A pricing page for a bike-repair subscription. Three tiers, FAQ, warm and friendly."
 				></textarea>
-				<div class="types" role="radiogroup" aria-label="Project type">
+				<div class="types" role="radiogroup" aria-label="Project type" data-tour="home.types">
 					{#each KINDS as k (k.kind)}
-						<button class="chip" class:on={kind === k.kind} role="radio" aria-checked={kind === k.kind} onclick={() => (kind = k.kind)}>
+						<button class="chip" class:on={kind === k.kind} role="radio" aria-checked={kind === k.kind} data-tip={k.tip} onclick={() => (kind = k.kind)}>
 							<span class="icon-sm"><k.icon /></span>{k.label}
 						</button>
 					{/each}
 				</div>
 				<div class="bar">
-					<button class="btn ghost icon sm" data-tip="Attachments arrive with the agent" aria-label="Attach" disabled><Paperclip /></button>
+					<button class="btn ghost icon sm" data-tip="Reference images for a new project · coming soon" aria-label="Attach" disabled><Paperclip /></button>
 					<button
 						class="pick"
 						aria-haspopup="menu"
 						aria-expanded={!!dsAnchor}
 						aria-label="Design system"
+						data-tour="home.ds"
+						data-tip="Design system the agent must follow"
 						onclick={(e) => (dsAnchor = dsAnchor ? null : e.currentTarget.getBoundingClientRect())}
 					>
 						{#if ds}<span class="swatch" style:background={ds.swatches.accent}></span>{ds.name}{:else}Design system{/if}
 						<span class="icon-sm"><ChevronDown /></span>
 					</button>
 					<span class="spacer"></span>
-					<button class="btn primary go" onclick={create} disabled={creating || !inApp} data-tip={inApp ? '⌘↵' : 'Open in the Kiln app'}>
+					<button class="btn primary go" onclick={create} disabled={creating || !inApp} data-tip={inApp ? 'Create the project and start the first draft  ⌘↵' : 'Open in the Kiln app'}>
 						<ArrowUp />Create
 					</button>
 				</div>
@@ -118,10 +124,10 @@
 				<span><span class="icon-sm lock"><Lock /></span> Files stay in ~/Documents/Kiln Projects</span>
 			</div>
 
-			<div class="examples">
+			<div class="examples" data-tour="home.examples">
 				{#each EXAMPLES as ex (ex.brief)}
 					{@const Icon = ex.title === 'Email' ? Mail : kindMeta(ex.kind).icon}
-					<button class="ex" onclick={() => useExample(ex)}>
+					<button class="ex" onclick={() => useExample(ex)} data-tip="Use this brief">
 						<span class="t"><span class="icon-sm"><Icon /></span>{ex.title}</span>
 						<p>{ex.brief}</p>
 					</button>
@@ -132,12 +138,12 @@
 				<div class="section-h">
 					<h3>Recent projects</h3>
 					<span class="spacer"></span>
-					<a class="btn ghost sm" href="/projects">View all<span class="icon-sm"><ArrowRight /></span></a>
+					<a class="btn ghost sm" href="/projects" data-tip="See every project">View all<span class="icon-sm"><ArrowRight /></span></a>
 				</div>
 				<div class="recent">
 					{#each recent as r (r.project.id)}
 						{@const sys = projects.system(r.project.designSystemId)}
-						<a class="rcard" href="/studio/{r.project.id}">
+						<a class="rcard" href="/studio/{r.project.id}" data-tip="Open in the Studio">
 							<div class="thumb"><Thumb kind={r.project.kind} system={sys} /></div>
 							<div>
 								<b class="small truncate" style="display:block">{r.project.name}</b>
@@ -166,7 +172,7 @@
 		</button>
 	{/each}
 	<div class="sep"></div>
-	<a href="/design-systems"><Palette />Browse design systems</a>
+	<a href="/design-systems" data-tip="See every design system and its tokens"><Palette />Browse design systems</a>
 </PopMenu>
 
 <style>
