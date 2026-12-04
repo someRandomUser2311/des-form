@@ -5,6 +5,7 @@
 //! keychain, keyed by provider id. Everything else about a provider is here.
 
 mod chat;
+mod compaction;
 mod migrations;
 mod models;
 mod projects;
@@ -23,13 +24,14 @@ pub use chat::{
     AgentRole, Attachment, MessageRole, MessageRow, RunEnd, RunRow, RunStatus, ToolCallRow,
     ToolStatus,
 };
+pub use compaction::CompactionRow;
 pub use models::{Detected, ModelPatch, ModelRow, ModelSource, TokenParam};
 pub use projects::{ChatRow, ProjectKind, ProjectRow};
 pub use providers::{HeaderRow, ProviderKind, ProviderRow, TestResult};
 pub use revisions::{FileEntry, NewRevision, RevisionRow, RevisionSource};
 pub use roles::{APP_SCOPE, RoleAssignment};
 pub use secrets::{KeychainStore, MemoryStore, SecretStore};
-pub use usage::{CallStatus, UsageFilter, UsageRow};
+pub use usage::{CallStatus, ChatUsage, RoleTokens, UsageFilter, UsageRow};
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
@@ -43,6 +45,8 @@ pub enum StoreError {
     NotFound(String),
     #[error("keychain error: {0}")]
     Secret(String),
+    #[error("{0}")]
+    Conflict(String),
 }
 
 pub type Result<T, E = StoreError> = std::result::Result<T, E>;

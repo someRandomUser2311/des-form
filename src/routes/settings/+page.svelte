@@ -21,6 +21,7 @@
 	import ProvidersPanel from '#lib/settings/ProvidersPanel.svelte';
 	import ModelsPanel from '#lib/settings/ModelsPanel.svelte';
 	import RolesPanel from '#lib/settings/RolesPanel.svelte';
+	import AgentPanel from '#lib/settings/AgentPanel.svelte';
 	import { toasts } from '#lib/ui/toast.svelte.ts';
 	import { theme } from '#lib/shell/theme.svelte.ts';
 	import type { ThemeMode } from '#lib/shell/theme.ts';
@@ -38,7 +39,7 @@
 		{ key: 'providers', label: 'Providers', icon: Plug, group: 'Models', blurb: 'LiteLLM / OpenAI-compatible and Azure OpenAI endpoints. Keys live in the macOS Keychain.' },
 		{ key: 'models', label: 'Models', icon: Cpu, group: 'Models', blurb: 'Capabilities, context windows and prices for each model.' },
 		{ key: 'roles', label: 'Model roles', icon: Route, group: 'Models', blurb: 'Which model leads design, makes small edits, reads images, writes motion and does utility work.' },
-		{ key: 'agent', label: 'Agent', icon: Bot, group: 'Models', blurb: 'Step and token limits, context and compaction.', milestone: 'M4' },
+		{ key: 'agent', label: 'Agent', icon: Bot, group: 'Models', blurb: 'Step and token limits, context and compaction.' },
 		{ key: 'editor', label: 'Editor & preview', icon: MousePointer2, group: 'App', blurb: 'Selection, manual edits and preview behaviour.', milestone: 'M7' },
 		{ key: 'privacy', label: 'Privacy & network', icon: Shield, group: 'App', blurb: 'What the design preview may load from the internet.' },
 		{ key: 'appearance', label: 'Appearance', icon: SunMoon, group: 'App', blurb: 'Theme for the app window.' },
@@ -108,6 +109,8 @@
 					<ModelsPanel />
 				{:else if section.key === 'roles'}
 					<RolesPanel />
+				{:else if section.key === 'agent'}
+					<AgentPanel ongo={go} />
 				{:else}
 					<div class="sec-head">
 						<div class="grow">
@@ -117,7 +120,7 @@
 					</div>
 				{/if}
 
-				{#if section.key === 'providers' || section.key === 'models' || section.key === 'roles'}
+				{#if section.key === 'providers' || section.key === 'models' || section.key === 'roles' || section.key === 'agent'}
 					<!-- rendered above -->
 				{:else if section.key === 'privacy'}
 					<div class="card">

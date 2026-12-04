@@ -175,6 +175,9 @@ pub struct MessageRow {
     pub agent_role: Option<AgentRole>,
     /// User messages: attached images.
     pub attachments: Vec<Attachment>,
+    /// The compaction that folded this message into a summary: it stays in
+    /// the chat (dimmed) but is no longer sent.
+    pub compacted_by: Option<String>,
     #[cfg_attr(feature = "specta", specta(type = specta_typescript::Number))]
     pub created_at: i64,
 }
@@ -195,6 +198,7 @@ impl MessageRow {
             model: None,
             agent_role: None,
             attachments: vec![],
+            compacted_by: None,
             created_at: now_ms(),
         }
     }
@@ -249,7 +253,7 @@ pub struct ToolCallRow {
 }
 
 const RUN_COLS: &str = "id, project_id, chat_id, status, model_id, model_name, provider_name, steps, prompt_tokens, completion_tokens, base_revision_id, revision_id, error, limit_reason, started_at, ended_at, role, route_reason, escalation";
-const MSG_COLS: &str = "id, chat_id, run_id, seq, role, text, reasoning, tool_calls, tool_call_id, notice, model, created_at, agent_role, attachments";
+const MSG_COLS: &str = "id, chat_id, run_id, seq, role, text, reasoning, tool_calls, tool_call_id, notice, model, created_at, agent_role, attachments, compacted_by";
 const TOOL_COLS: &str = "id, run_id, message_id, call_id, name, args, status, summary, path, added, removed, ms, created_at";
 
 fn run_from_row(r: &Row<'_>) -> rusqlite::Result<RunRow> {
@@ -294,6 +298,7 @@ fn msg_from_row(r: &Row<'_>) -> rusqlite::Result<MessageRow> {
             .get::<_, Option<String>>(12)?
             .and_then(|s| AgentRole::parse(&s)),
         attachments: serde_json::from_str(&r.get::<_, String>(13)?).unwrap_or_default(),
+        compacted_by: r.get(14)?,
     })
 }
 
@@ -469,7 +474,7 @@ impl Store {
             |r| r.get(0),
         )?;
         tx.execute(
-            &format!("INSERT INTO messages ({MSG_COLS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)"),
+            &format!("INSERT INTO messages ({MSG_COLS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)"),
             params![
                 m.id,
                 m.chat_id,
@@ -484,7 +489,8 @@ impl Store {
                 m.model,
                 m.created_at,
                 m.agent_role.map(AgentRole::as_str),
-                serde_json::to_string(&m.attachments)?
+                serde_json::to_string(&m.attachments)?,
+                m.compacted_by
             ],
         )?;
         tx.execute(

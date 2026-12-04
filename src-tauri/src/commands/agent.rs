@@ -18,8 +18,8 @@ use kiln_providers::{
     CallOutcome, ChatRequest, Client, Content, ImageUrl, Message, Part, Role, ToolCall,
 };
 use kiln_store::{
-    AgentRole, Attachment, ChatRow, MessageRole, MessageRow, ModelRow, ProviderRow, RunEnd, RunRow,
-    RunStatus, ToolCallRow, ToolStatus,
+    AgentRole, Attachment, ChatRow, CompactionRow, MessageRole, MessageRow, ModelRow, ProviderRow,
+    RunEnd, RunRow, RunStatus, ToolCallRow, ToolStatus,
 };
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -62,6 +62,14 @@ pub enum ChatEvent {
         run: RunRow,
         history: Option<HistoryState>,
     },
+    /// Auto-compaction began: the context passed the threshold.
+    #[serde(rename_all = "camelCase")]
+    Compacting { model: String, percent: f32 },
+    /// Auto-compaction finished (or failed; the run goes on either way).
+    Compacted {
+        compaction: Option<CompactionRow>,
+        error: Option<String>,
+    },
     /// The Utility model named the chat or the run's revision.
     #[serde(rename_all = "camelCase")]
     Named {
@@ -80,6 +88,8 @@ pub struct Transcript {
     pub runs: Vec<RunRow>,
     /// The model a new message would use.
     pub model: Option<ModelRow>,
+    /// Compactions in effect, oldest first.
+    pub compactions: Vec<CompactionRow>,
 }
 
 fn run_key(project_id: &str) -> String {
@@ -171,7 +181,7 @@ fn image_ext(mime: &str) -> &'static str {
 }
 
 /// The user's text plus a section with each selected element's source.
-fn with_selection(prompt: &str, root: &Path, selection: &[SelectionRef]) -> String {
+pub(crate) fn with_selection(prompt: &str, root: &Path, selection: &[SelectionRef]) -> String {
     if selection.is_empty() {
         return prompt.to_string();
     }
@@ -205,16 +215,28 @@ const VISION_SYSTEM: &str = "You describe images for a web designer who can't se
 Cover layout, colours (with hex values when you can tell), typography, content and copy, and notable details. \
 If the user's request says what to look for, focus on that. Be concise and concrete; use short bullet points.";
 
+/// Opens the summary that stands in for compacted messages.
+pub(crate) const SUMMARY_HEADER: &str =
+    "Summary of the earlier conversation (older messages were compacted to save context):";
+
 /// Rebuild the conversation for the model from saved messages. Tool calls
 /// without results (an interrupted run) are dropped so the history stays valid.
 /// A Vision description is folded into the user message it describes; earlier
-/// images aren't sent again.
-fn history(messages: &[MessageRow]) -> Vec<Message> {
+/// images aren't sent again. Compacted messages are left out and `summary`
+/// goes first instead.
+pub(crate) fn history(messages: &[MessageRow], summary: Option<&str>) -> Vec<Message> {
+    let messages: Vec<&MessageRow> = messages
+        .iter()
+        .filter(|m| m.compacted_by.is_none())
+        .collect();
     let answered: std::collections::HashSet<&str> = messages
         .iter()
         .filter_map(|m| m.tool_call_id.as_deref())
         .collect();
-    let mut out: Vec<Message> = Vec::with_capacity(messages.len());
+    let mut out: Vec<Message> = Vec::with_capacity(messages.len() + 1);
+    if let Some(s) = summary {
+        out.push(Message::user(format!("{SUMMARY_HEADER}\n\n{s}")));
+    }
     let mut open: std::collections::HashSet<String> = Default::default();
     let mut last_user: Option<usize> = None;
     for m in messages {
@@ -275,7 +297,7 @@ fn history(messages: &[MessageRow]) -> Vec<Message> {
     out
 }
 
-fn design_doc(id: Option<&str>) -> Option<DesignDoc> {
+pub(crate) fn design_doc(id: Option<&str>) -> Option<DesignDoc> {
     let id = id?;
     let ds = design_system(id)?;
     Some(DesignDoc {
@@ -301,6 +323,9 @@ struct Persist<'a> {
     provider: ProviderRow,
     last_message: Option<String>,
     tools: HashMap<String, ToolCallRow>,
+    /// Our estimate of the request in flight, to calibrate against the
+    /// provider's count.
+    estimate: Option<u32>,
 }
 
 impl Persist<'_> {
@@ -425,7 +450,26 @@ impl Observer for Persist<'_> {
         }
     }
 
+    fn request(&mut self, req: &ChatRequest) {
+        self.estimate = Some(super::context::estimate_request(
+            req,
+            kiln_tokens::Family::of(&self.model.name),
+        ));
+    }
+
     fn call(&mut self, _step: u32, out: &CallOutcome) {
+        if let Some(est) = self.estimate.take()
+            && out.error.is_none()
+            && !out.record.estimated
+        {
+            super::context::calibrate(
+                self.state,
+                &self.chat_id,
+                &self.model.name,
+                est,
+                out.record.usage.prompt_tokens,
+            );
+        }
         if let Err(e) = log_call(
             self.state,
             &self.provider,
@@ -676,6 +720,43 @@ pub async fn agent_send(
     };
     let first_message = !prior.iter().any(|m| m.role == MessageRole::User);
 
+    // Auto-compact when the next request passes the threshold (CX-5). A
+    // failed compaction is reported and the run goes on with the full history.
+    let settings = super::context::agent_settings_of(&state.store())?;
+    let mut prior = prior;
+    let ctx_req = super::context::ContextRequest {
+        text: prompt.clone(),
+        selection: request.selection.clone(),
+        images: images.len() as u32,
+        pin: request.pin.clone(),
+        escalated: request.escalated_from.is_some(),
+    };
+    if let Some(ctx) = super::context::Ctx::load(&state, &project_id, &ctx_req)? {
+        let summary = super::context::active_summary(&state.store(), &chat.id)?;
+        if let Some(percent) = super::context::needs_compaction(
+            &ctx,
+            &prior,
+            summary.as_ref().map(|c| c.summary.as_str()),
+            &prompt,
+            ctx.attachments(&ctx_req),
+        ) {
+            let model = resolve_role(&state.store(), Some(&project_id), AgentRole::Utility)?
+                .map_or_else(|| acting.model.name.clone(), |r| r.model.name);
+            let _ = on_event.send(ChatEvent::Compacting { model, percent });
+            let (compaction, error) = match super::context::compact(&state, &project_id, true).await
+            {
+                Ok(c) => (Some(c), None),
+                Err(e) => {
+                    tracing::warn!(error = %e, "auto-compaction failed");
+                    (None, Some(e.to_string()))
+                }
+            };
+            let _ = on_event.send(ChatEvent::Compacted { compaction, error });
+            prior = state.store().list_messages(&chat.id).map_err(db_err)?;
+        }
+    }
+    let summary = super::context::active_summary(&state.store(), &chat.id)?;
+
     // Anything typed in the code view so far becomes its own revision; the run
     // starts from there.
     rt.flush(&project_id);
@@ -765,7 +846,7 @@ pub async fn agent_send(
         rt.inner().clone(),
     );
     let design = design_doc(project.design_system_id.as_deref());
-    let limits = RunLimits::default();
+    let limits = settings.limits();
     let mut text_for_model = with_selection(&prompt, &root, &request.selection);
     if let Some(from) = &request.escalated_from {
         let reason = state
@@ -807,6 +888,7 @@ pub async fn agent_send(
         provider: acting.provider.clone(),
         last_message: None,
         tools: HashMap::new(),
+        estimate: None,
     };
     let mut total = RunOutcome {
         status: RunEndStatus::Done,
@@ -819,7 +901,7 @@ pub async fn agent_send(
         final_text: String::new(),
         escalation: None,
     };
-    let history_msgs = history(&prior);
+    let history_msgs = history(&prior, summary.as_ref().map(|c| c.summary.as_str()));
     let phase_event = |r: &Resolved, role: AgentRole, step: &str| {
         let _ = on_event.send(ChatEvent::Phase {
             role,
@@ -1128,6 +1210,7 @@ pub fn chat_transcript(
         .filter(|m| m.role != MessageRole::Tool)
         .collect();
     Ok(Transcript {
+        compactions: store.active_compactions(&chat.id).map_err(db_err)?,
         tool_calls: store.list_tool_calls(&chat.id).map_err(db_err)?,
         runs: store.list_runs(&chat.id).map_err(db_err)?,
         messages,
@@ -1252,7 +1335,7 @@ mod tests {
             t,
             MessageRow::new("c", None, MessageRole::User, "next"),
         ];
-        let h = history(&msgs);
+        let h = history(&msgs, None);
         assert_eq!(h.len(), 4);
         assert_eq!(h[1].tool_calls.len(), 1);
         assert!(h[1].content.is_none());

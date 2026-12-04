@@ -15,6 +15,7 @@ const msg = (id: string, seq: number, role: MessageRow['role'], text: string, ru
 	model: null,
 	agentRole: role === 'assistant' ? 'lead' : null,
 	attachments: [],
+	compactedBy: null,
 	createdAt: 0
 });
 
@@ -63,7 +64,8 @@ describe('transcript', () => {
 			messages: [msg('u', 1, 'user', 'Build it'), msg('a1', 2, 'assistant', ''), msg('a2', 4, 'assistant', 'Done')],
 			toolCalls: [tool('t1', 'a1')],
 			runs: [run()],
-			model: null
+			model: null,
+			compactions: []
 		});
 		expect(turns).toHaveLength(1);
 		expect(turns[0].steps.map((s) => s.tools.length)).toEqual([1, 0]);
@@ -112,7 +114,8 @@ describe('transcript', () => {
 			messages: [],
 			toolCalls: [],
 			runs: [],
-			model: null
+			model: null,
+			compactions: []
 		});
 		applyEvent(turns, { type: 'runStarted', run: run('running'), message: msg('u', 1, 'user', 'like this') });
 		applyEvent(turns, { type: 'phase', role: 'vision', model: 'eyes', provider: 'P', step: 'vision' });

@@ -28,6 +28,7 @@ pub fn db_err(e: StoreError) -> KilnError {
     match e {
         StoreError::NotFound(what) => KilnError::NotFound(what),
         StoreError::Secret(msg) => KilnError::Internal(format!("keychain: {msg}")),
+        StoreError::Conflict(msg) => KilnError::Conflict(msg),
         other => KilnError::Internal(other.to_string()),
     }
 }

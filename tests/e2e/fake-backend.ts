@@ -31,6 +31,11 @@ export async function installFakeBackend(page: Page, opts: { onboarded?: boolean
 			planApply: {} as Record<string, boolean | null>,
 			/** Per project chat: messages, tool calls and runs, as the real store keeps them. */
 			chats: {} as Record<string, { title: string; messages: Row[]; toolCalls: Row[]; runs: Row[] }>,
+			/** Per project: compactions (undone ones keep undoneAt). */
+			compactions: {} as Record<string, Row[]>,
+			agentSettings: { maxSteps: 24, maxTokens: 400000, autoCompact: true, compactAt: 85, keepTurns: 4 },
+			/** Simulated context: tokens per message still sent (tests raise it to fill the window). */
+			ctxPerMessage: 400,
 			seeded: false
 		};
 		// Survive full page loads within a test (sessionStorage is per tab).
@@ -184,10 +189,65 @@ export async function installFakeBackend(page: Page, opts: { onboarded?: boolean
 		const chatOf = (pid: string) => (state.chats[pid] ??= { title: 'Chat', messages: [], toolCalls: [], runs: [] });
 		const message = (pid: string, runId: string, role: string, text: string): Row => {
 			const c = chatOf(pid);
-			const m = { id: id(), chatId: `chat-${pid}`, runId, seq: c.messages.length + 1, role, text, reasoning: '', toolCallId: null, notice: null as string | null, model: role === 'assistant' ? 'fake-agent' : null, agentRole: null as string | null, attachments: [] as Row[], createdAt: now() };
+			const m = { id: id(), chatId: `chat-${pid}`, runId, seq: c.messages.length + 1, role, text, reasoning: '', toolCallId: null, notice: null as string | null, model: role === 'assistant' ? 'fake-agent' : null, agentRole: null as string | null, attachments: [] as Row[], compactedBy: null as string | null, createdAt: now() };
 			c.messages.push(m);
 			return m;
 		};
+
+		// ---- context and compaction --------------------------------------
+		const activeCompactions = (pid: string) => (state.compactions[pid] ?? []).filter((x) => !x.undoneAt);
+		const openTurns = (pid: string) => chatOf(pid).messages.filter((m) => m.role === 'user' && !m.compactedBy);
+		/** Tokens of the next request: a base plus each message still sent, plus the summary. */
+		const ctxUsed = (pid: string, skip: string | null = null) => {
+			const sent = chatOf(pid).messages.filter((m) => m.role !== 'tool' && (!m.compactedBy || m.compactedBy === skip));
+			const summary = activeCompactions(pid).filter((x) => x.id !== skip).length ? 900 : 0;
+			return 1200 + sent.length * state.ctxPerMessage + summary;
+		};
+		const windowOf = (pid: string) => (routeOf(pid, { text: '' }).model?.contextWindow as number | null) ?? 128000;
+		const pct = (used: number, w: number) => Math.round((used / w) * 1000) / 10;
+		function contextOf(pid: string, req: Row) {
+			const routed = routeOf(pid, { text: req.text ?? '', selected: ((req.selection as Row[]) ?? []).length, images: req.images ?? 0, pin: req.pin ?? null });
+			if (!routed.model) return null;
+			const w = (routed.model.contextWindow as number | null) ?? 128000;
+			const attachments = ((req.selection as Row[]) ?? []).length * 300 + ((req.images as number) ?? 0) * 765;
+			const used = ctxUsed(pid) + attachments;
+			const latest = activeCompactions(pid).at(-1);
+			const undoTokens = latest ? ctxUsed(pid, latest.id as string) : 0;
+			const history = used - 1200 - attachments;
+			return {
+				role: routed.role, model: structuredClone(routed.model), providerName: 'Fake', window: w, windowKnown: routed.model.contextWindow != null,
+				used, percent: pct(used, w),
+				parts: { system: 900, designSystem: 300, files: 0, history, attachments, reserve: 8192 },
+				designSystem: 'Editorial', exact: false, calibrated: true, compacted: !!latest,
+				compactable: openTurns(pid).length >= 2,
+				undo: latest ? { compactionId: latest.id, tokens: undoTokens, fits: undoTokens + 8192 <= w } : null,
+				settings: structuredClone(state.agentSettings),
+				utilityModel: 'fake-mini',
+				others: []
+			};
+		}
+		function compactNow(pid: string, auto: boolean) {
+			const turns = openTurns(pid);
+			if (turns.length < 2) throw { kind: 'invalid', message: 'nothing to compact yet: the chat has only one turn' };
+			const keep = Math.min(state.agentSettings.keepTurns, turns.length - 1);
+			const cut = turns[turns.length - keep].seq as number;
+			const before = ctxUsed(pid);
+			const cid = id();
+			let n = 0;
+			for (const m of chatOf(pid).messages) if (!m.compactedBy && (m.seq as number) < cut) {
+				m.compactedBy = cid;
+				n++;
+			}
+			const row = {
+				id: cid, chatId: `chat-${pid}`, summary: '## Decisions made\n- Landing page with a hero and three cards.\n\n## User preferences\n- Tight spacing.',
+				tokensBefore: before, tokensAfter: 0, auto, threshold: auto ? state.agentSettings.compactAt : null, model: 'fake-mini',
+				messages: n, keptTurns: keep, createdAt: now(), undoneAt: null
+			};
+			(state.compactions[pid] ??= []).push(row);
+			row.tokensAfter = ctxUsed(pid);
+			state.usage.unshift({ id: state.usage.length + 1, at: now(), projectId: pid, chatId: `chat-${pid}`, messageId: null, runId: null, role: 'utility', purpose: 'compaction', providerId: 'p', providerName: 'Fake', model: 'fake-mini', promptTokens: 3100, completionTokens: 220, cachedTokens: 0, reasoningTokens: null, estimated: false, ttftMs: 90, latencyMs: 700, status: 'ok', httpStatus: 200, errorCode: null, retries: 0, costUsd: 0.0012 });
+			return structuredClone(row);
+		}
 
 		/** Tauri event listeners registered through plugin:event|listen. */
 		const listeners: { event: string; handler: number; id: number }[] = [];
@@ -343,9 +403,51 @@ export async function installFakeBackend(page: Page, opts: { onboarded?: boolean
 					messages: c.messages.filter((m) => m.role !== 'tool'),
 					toolCalls: c.toolCalls,
 					runs: c.runs,
-					model: state.models.find((m) => m.id === state.settings.defaultModelId) ?? null
+					model: state.models.find((m) => m.id === state.settings.defaultModelId) ?? null,
+					compactions: activeCompactions(pid)
 				});
 			},
+			chat_context: (a) => contextOf(proj(a.projectId).id as string, a.request as Row),
+			undo_compaction: (a) => {
+				const pid = proj(a.projectId).id as string;
+				const latest = activeCompactions(pid).at(-1);
+				if (!latest || latest.id !== a.compactionId) throw { kind: 'conflict', message: 'only the latest compaction can be undone' };
+				for (const m of chatOf(pid).messages) if (m.compactedBy === latest.id) m.compactedBy = null;
+				latest.undoneAt = now();
+				return null;
+			},
+			chat_usage: (a) => {
+				const pid = proj(a.projectId).id as string;
+				const rows = state.usage.filter((u) => u.chatId === `chat-${pid}`);
+				const sum = (k: string) => rows.reduce((n, u) => n + ((u[k] as number) ?? 0), 0);
+				const roles = new Map<string, { role: string; tokens: number; requests: number }>();
+				for (const u of rows) {
+					const r = (u.role as string) ?? 'other';
+					const e = roles.get(r) ?? { role: r, tokens: 0, requests: 0 };
+					e.tokens += ((u.promptTokens as number) ?? 0) + ((u.completionTokens as number) ?? 0);
+					e.requests++;
+					roles.set(r, e);
+				}
+				const priced = rows.filter((u) => u.costUsd != null);
+				const all = state.compactions[pid] ?? [];
+				return structuredClone({
+					chat: { id: `chat-${pid}`, projectId: pid, title: chatOf(pid).title, createdAt: now(), updatedAt: now() },
+					totals: {
+						requests: rows.length, promptTokens: sum('promptTokens'), completionTokens: sum('completionTokens'), cachedTokens: sum('cachedTokens'),
+						reasoningTokens: sum('reasoningTokens'), retried: rows.filter((u) => (u.retries as number) > 0).length,
+						errors: rows.filter((u) => u.status === 'error').length, estimated: rows.filter((u) => u.estimated).length,
+						costUsd: priced.length ? priced.reduce((n, u) => n + (u.costUsd as number), 0) : null,
+						unpriced: rows.filter((u) => u.costUsd == null && u.status === 'ok').length,
+						byRole: [...roles.values()].sort((x, y) => y.tokens - x.tokens)
+					},
+					recent: rows,
+					compactions: all.filter((x) => !x.undoneAt).length,
+					autoCompactions: all.filter((x) => !x.undoneAt && x.auto).length,
+					settings: state.agentSettings
+				});
+			},
+			agent_settings: () => structuredClone(state.agentSettings),
+			set_agent_settings: (a) => ((state.agentSettings = a.settings as typeof state.agentSettings), structuredClone(state.agentSettings)),
 			role_settings: () => ({ roles: roleInfos(null), routing: structuredClone(state.routing) }),
 			set_role_model: (a) => {
 				const scope = (a.projectId as string | null) ?? 'app';
@@ -399,6 +501,10 @@ export async function installFakeBackend(page: Page, opts: { onboarded?: boolean
 		};
 
 		const asyncHandlers: Record<string, (a: Row) => Promise<unknown>> = {
+			async compact_chat(a) {
+				await sleep(250);
+				return compactNow(proj(a.projectId).id as string, false);
+			},
 			/** A scripted run: a sentence, an edit to styles.css, a summary. Stops when cancelled. */
 			async agent_send(a) {
 				const pid = proj(a.projectId).id as string;
@@ -416,6 +522,13 @@ export async function installFakeBackend(page: Page, opts: { onboarded?: boolean
 				const routed = routeOf(pid, { text: prompt, selected: selection.length, images: imgs.length, pin: req.pin ?? null, escalated: !!req.escalatedFrom });
 				const role = routed.role;
 				const modelName = (routed.model?.name as string) ?? 'fake-agent';
+				// Auto-compact past the threshold, before the run starts.
+				const used = ctxUsed(pid) + state.ctxPerMessage;
+				if (state.agentSettings.autoCompact && pct(used, windowOf(pid)) >= state.agentSettings.compactAt && openTurns(pid).length >= 2) {
+					out({ type: 'compacting', model: 'fake-mini', percent: pct(used, windowOf(pid)) });
+					await sleep(300);
+					out({ type: 'compacted', compaction: compactNow(pid, true), error: null });
+				}
 				const run: Row = { id: id(), projectId: pid, chatId: `chat-${pid}`, status: 'running', modelId: routed.model?.id ?? null, modelName, providerName: 'Fake', steps: 0, promptTokens: 0, completionTokens: 0, baseRevisionId: `${pid}-r${r.head}`, revisionId: null, error: null, limitReason: null, role, routeReason: routed.reason, escalation: null, startedAt: now(), endedAt: null };
 				c.runs.push(run);
 				const user = message(pid, run.id as string, 'user', prompt);
@@ -450,6 +563,8 @@ export async function installFakeBackend(page: Page, opts: { onboarded?: boolean
 						changed = true;
 					}
 					Object.assign(run, { status, endedAt: now(), promptTokens: 2400, completionTokens: 180, revisionId: changed ? `${pid}-r${r.head}` : null });
+					for (const [pt, ct, retries] of [[1300, 60, 0], [1100, 120, 1]])
+						state.usage.unshift({ id: state.usage.length + 1, at: now(), projectId: pid, chatId: `chat-${pid}`, messageId: null, runId: run.id, role, purpose: 'agent', providerId: 'p', providerName: 'Fake', model: modelName, promptTokens: pt, completionTokens: ct, cachedTokens: 200, reasoningTokens: null, estimated: false, ttftMs: 150, latencyMs: 900, status: 'ok', httpStatus: 200, errorCode: null, retries, costUsd: null });
 					out({ type: 'runFinished', run: structuredClone(run), history: historyOf(pid) });
 					return structuredClone(run);
 				};

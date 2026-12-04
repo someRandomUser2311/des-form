@@ -162,6 +162,83 @@ impl Store {
     }
 }
 
+/// Tokens one role used in a chat.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+pub struct RoleTokens {
+    /// `lead`, `editor`, … or `other` for calls without a role.
+    pub role: String,
+    pub tokens: u32,
+    pub requests: u32,
+}
+
+/// Totals for one chat (requirements TU-3).
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+pub struct ChatUsage {
+    pub requests: u32,
+    pub prompt_tokens: u32,
+    pub completion_tokens: u32,
+    pub cached_tokens: u32,
+    pub reasoning_tokens: u32,
+    /// Requests that needed at least one retry.
+    pub retried: u32,
+    pub errors: u32,
+    /// Requests whose counts are our estimate.
+    pub estimated: u32,
+    /// Sum over the requests whose model has prices.
+    pub cost_usd: Option<f64>,
+    /// Requests without a price (their cost isn't in `cost_usd`).
+    pub unpriced: u32,
+    pub by_role: Vec<RoleTokens>,
+}
+
+impl Store {
+    pub fn chat_usage(&self, chat_id: &str) -> Result<ChatUsage> {
+        let mut u = self.conn().query_row(
+            "SELECT COUNT(*), COALESCE(SUM(prompt_tokens), 0), COALESCE(SUM(completion_tokens), 0),
+                    COALESCE(SUM(cached_tokens), 0), COALESCE(SUM(reasoning_tokens), 0),
+                    COALESCE(SUM(retries > 0), 0), COALESCE(SUM(status = 'error'), 0),
+                    COALESCE(SUM(estimated), 0), SUM(cost_usd),
+                    COALESCE(SUM(cost_usd IS NULL AND status = 'ok'), 0)
+             FROM usage_log WHERE chat_id = ?1",
+            [chat_id],
+            |r| {
+                Ok(ChatUsage {
+                    requests: r.get(0)?,
+                    prompt_tokens: r.get(1)?,
+                    completion_tokens: r.get(2)?,
+                    cached_tokens: r.get(3)?,
+                    reasoning_tokens: r.get(4)?,
+                    retried: r.get(5)?,
+                    errors: r.get(6)?,
+                    estimated: r.get(7)?,
+                    cost_usd: r.get(8)?,
+                    unpriced: r.get(9)?,
+                    by_role: vec![],
+                })
+            },
+        )?;
+        let mut stmt = self.conn().prepare(
+            "SELECT COALESCE(role, 'other') AS r,
+                    COALESCE(SUM(prompt_tokens), 0) + COALESCE(SUM(completion_tokens), 0), COUNT(*)
+             FROM usage_log WHERE chat_id = ?1 GROUP BY r ORDER BY 2 DESC",
+        )?;
+        u.by_role = stmt
+            .query_map([chat_id], |r| {
+                Ok(RoleTokens {
+                    role: r.get(0)?,
+                    tokens: r.get(1)?,
+                    requests: r.get(2)?,
+                })
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(u)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -201,5 +278,21 @@ mod tests {
             })
             .unwrap();
         assert_eq!(a.len(), 1);
+
+        let cu = s.chat_usage("a").unwrap();
+        assert_eq!(
+            (cu.requests, cu.prompt_tokens, cu.completion_tokens),
+            (2, 20, 10)
+        );
+        assert_eq!(
+            cu.by_role,
+            vec![RoleTokens {
+                role: "other".into(),
+                tokens: 30,
+                requests: 2
+            }]
+        );
+        assert_eq!(cu.cost_usd, None);
+        assert_eq!(s.chat_usage("none").unwrap().requests, 0);
     }
 }

@@ -70,6 +70,16 @@ export const commands = {
 	setChatPin: (projectId: string, pin: Pin | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_chat_pin", { projectId, pin }, options),
 	/**  Where a message would go, for the composer (updated as you type). */
 	routeMessage: (projectId: string, request: RouteRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Routed_Serialize>("route_message", { projectId, request }, options),
+	/**  How full the next request is, for the meter. */
+	chatContext: (projectId: string, request: ContextRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<ContextInfo_Serialize | null>("chat_context", { projectId, request }, options),
+	/**  Compact the chat now ("Compact now" in the meter's popover). */
+	compactChat: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<CompactionRow_Serialize>("compact_chat", { projectId }, options),
+	/**  Undo the latest compaction if the full history still fits (CX-6). */
+	undoCompaction: (projectId: string, compactionId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("undo_compaction", { projectId, compactionId }, options),
+	/**  This chat's usage (TU-3). */
+	chatUsage: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<ChatUsageInfo_Serialize>("chat_usage", { projectId }, options),
+	agentSettings: (options?: InvokeOptions) => __TAURI_INVOKE<AgentSettings_Serialize>("agent_settings", undefined, options),
+	setAgentSettings: (settings: AgentSettings_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<AgentSettings_Serialize>("set_agent_settings", { settings }, options),
 	/**
 	 *  Stream a reply from `model_id`. Events arrive on `on_event`; cancel with
 	 *  `chat_cancel(request_id)`.
@@ -163,6 +173,33 @@ export type AgentRole =
 /**  Titles, labels, summaries, compaction. */
 "utility";
 
+/**  Settings → Agent. */
+export type AgentSettings = AgentSettings_Serialize | AgentSettings_Deserialize;
+
+/**  Settings → Agent. */
+export type AgentSettings_Deserialize = {
+	maxSteps?: number,
+	/**  Prompt + completion tokens over one run. */
+	maxTokens?: number,
+	autoCompact?: boolean,
+	/**  Percent of the acting model's window. */
+	compactAt?: number,
+	/**  Turns that stay word for word. */
+	keepTurns?: number,
+};
+
+/**  Settings → Agent. */
+export type AgentSettings_Serialize = {
+	maxSteps: number,
+	/**  Prompt + completion tokens over one run. */
+	maxTokens: number,
+	autoCompact: boolean,
+	/**  Percent of the acting model's window. */
+	compactAt: number,
+	/**  Turns that stay word for word. */
+	keepTurns: number,
+};
+
 /**  Build and platform info shown in Settings → About. */
 export type AppInfo = {
 	version: string,
@@ -225,6 +262,10 @@ step: string } |
 { type: "message"; message: MessageRow_Deserialize } | 
 /**  A tool call row was added or updated. */
 { type: "tool"; tool: ToolCallRow_Deserialize } | { type: "runFinished"; run: RunRow_Deserialize; history?: HistoryState_Deserialize | null } | 
+/**  Auto-compaction began: the context passed the threshold. */
+{ type: "compacting"; model: string; percent: number | null } | 
+/**  Auto-compaction finished (or failed; the run goes on either way). */
+{ type: "compacted"; compaction?: CompactionRow_Deserialize | null; error?: string | null } | 
 /**  The Utility model named the chat or the run's revision. */
 { type: "named"; chatTitle?: string | null; revisionLabel?: string | null };
 
@@ -245,6 +286,10 @@ step: string } |
 { type: "message"; message: MessageRow_Serialize } | 
 /**  A tool call row was added or updated. */
 { type: "tool"; tool: ToolCallRow_Serialize } | { type: "runFinished"; run: RunRow_Serialize; history: HistoryState_Serialize | null } | 
+/**  Auto-compaction began: the context passed the threshold. */
+{ type: "compacting"; model: string; percent: number | null } | 
+/**  Auto-compaction finished (or failed; the run goes on either way). */
+{ type: "compacted"; compaction: CompactionRow_Serialize | null; error: string | null } | 
 /**  The Utility model named the chat or the run's revision. */
 { type: "named"; chatTitle: string | null; revisionLabel: string | null };
 
@@ -270,6 +315,69 @@ export type ChatRow = {
 	updatedAt: number,
 };
 
+/**  Totals for one chat (requirements TU-3). */
+export type ChatUsage = ChatUsage_Serialize | ChatUsage_Deserialize;
+
+export type ChatUsageInfo = ChatUsageInfo_Serialize | ChatUsageInfo_Deserialize;
+
+export type ChatUsageInfo_Deserialize = {
+	chat: ChatRow,
+	totals: ChatUsage_Deserialize,
+	/**  Newest first. */
+	recent: UsageRow_Deserialize[],
+	compactions: number,
+	autoCompactions: number,
+	settings: AgentSettings_Deserialize,
+};
+
+export type ChatUsageInfo_Serialize = {
+	chat: ChatRow,
+	totals: ChatUsage_Serialize,
+	/**  Newest first. */
+	recent: UsageRow_Serialize[],
+	compactions: number,
+	autoCompactions: number,
+	settings: AgentSettings_Serialize,
+};
+
+/**  Totals for one chat (requirements TU-3). */
+export type ChatUsage_Deserialize = {
+	requests: number,
+	promptTokens: number,
+	completionTokens: number,
+	cachedTokens: number,
+	reasoningTokens: number,
+	/**  Requests that needed at least one retry. */
+	retried: number,
+	errors: number,
+	/**  Requests whose counts are our estimate. */
+	estimated: number,
+	/**  Sum over the requests whose model has prices. */
+	costUsd?: number | null,
+	/**  Requests without a price (their cost isn't in `cost_usd`). */
+	unpriced: number,
+	byRole: RoleTokens[],
+};
+
+/**  Totals for one chat (requirements TU-3). */
+export type ChatUsage_Serialize = {
+	requests: number,
+	promptTokens: number,
+	completionTokens: number,
+	cachedTokens: number,
+	reasoningTokens: number,
+	/**  Requests that needed at least one retry. */
+	retried: number,
+	errors: number,
+	/**  Requests whose counts are our estimate. */
+	estimated: number,
+	/**  Sum over the requests whose model has prices. */
+	costUsd: number | null,
+	/**  Requests without a price (their cost isn't in `cost_usd`). */
+	unpriced: number,
+	byRole: RoleTokens[],
+};
+
 export type Check = Check_Serialize | Check_Deserialize;
 
 export type CheckKind = 
@@ -290,6 +398,48 @@ export type Check_Serialize = {
 	ok: boolean | null,
 	ms: number,
 	detail: string,
+};
+
+export type CompactionRow = CompactionRow_Serialize | CompactionRow_Deserialize;
+
+export type CompactionRow_Deserialize = {
+	id: string,
+	chatId: string,
+	/**  Markdown: decisions, current state, open comments, preferences. */
+	summary: string,
+	tokensBefore: number,
+	tokensAfter: number,
+	/**  The threshold was reached (as opposed to "Compact now"). */
+	auto: boolean,
+	/**  Percent, for automatic compactions. */
+	threshold?: number | null,
+	/**  The Utility model that wrote the summary. */
+	model: string,
+	/**  Messages folded into the summary. */
+	messages: number,
+	keptTurns: number,
+	createdAt: number,
+	undoneAt?: number | null,
+};
+
+export type CompactionRow_Serialize = {
+	id: string,
+	chatId: string,
+	/**  Markdown: decisions, current state, open comments, preferences. */
+	summary: string,
+	tokensBefore: number,
+	tokensAfter: number,
+	/**  The threshold was reached (as opposed to "Compact now"). */
+	auto: boolean,
+	/**  Percent, for automatic compactions. */
+	threshold: number | null,
+	/**  The Utility model that wrote the summary. */
+	model: string,
+	/**  Messages folded into the summary. */
+	messages: number,
+	keptTurns: number,
+	createdAt: number,
+	undoneAt: number | null,
 };
 
 /**  The assembled result of a call. */
@@ -320,6 +470,95 @@ export type Content = Content_Serialize | Content_Deserialize;
 export type Content_Deserialize = string | Part_Deserialize[];
 
 export type Content_Serialize = string | Part_Serialize[];
+
+/**  The context meter (CX-1…CX-3). */
+export type ContextInfo = ContextInfo_Serialize | ContextInfo_Deserialize;
+
+/**  The context meter (CX-1…CX-3). */
+export type ContextInfo_Deserialize = {
+	role: AgentRole,
+	model?: ModelRow_Deserialize | null,
+	providerName?: string | null,
+	window: number,
+	/**  False when the model has no context window set (128k is assumed). */
+	windowKnown: boolean,
+	/**  Tokens of the next request, without the reply reserve. */
+	used: number,
+	percent: number | null,
+	parts: ContextParts,
+	designSystem?: string | null,
+	/**  Counts come from the model's own tokenizer. */
+	exact: boolean,
+	/**  Corrected with the ratio the provider reported for this chat. */
+	calibrated: boolean,
+	/**  A summary replaces older messages. */
+	compacted: boolean,
+	/**  There are older turns to fold into a summary. */
+	compactable: boolean,
+	undo?: UndoCheck | null,
+	settings: AgentSettings_Deserialize,
+	/**  The Utility model that would compact. */
+	utilityModel?: string | null,
+	others: RoleShare[],
+};
+
+/**  The context meter (CX-1…CX-3). */
+export type ContextInfo_Serialize = {
+	role: AgentRole,
+	model: ModelRow_Serialize | null,
+	providerName: string | null,
+	window: number,
+	/**  False when the model has no context window set (128k is assumed). */
+	windowKnown: boolean,
+	/**  Tokens of the next request, without the reply reserve. */
+	used: number,
+	percent: number | null,
+	parts: ContextParts,
+	designSystem: string | null,
+	/**  Counts come from the model's own tokenizer. */
+	exact: boolean,
+	/**  Corrected with the ratio the provider reported for this chat. */
+	calibrated: boolean,
+	/**  A summary replaces older messages. */
+	compacted: boolean,
+	/**  There are older turns to fold into a summary. */
+	compactable: boolean,
+	undo: UndoCheck | null,
+	settings: AgentSettings_Serialize,
+	/**  The Utility model that would compact. */
+	utilityModel: string | null,
+	others: RoleShare[],
+};
+
+export type ContextParts = {
+	system: number,
+	designSystem: number,
+	files: number,
+	history: number,
+	attachments: number,
+	reserve: number,
+};
+
+/**  What the composer holds: the meter measures the request it would send. */
+export type ContextRequest = ContextRequest_Serialize | ContextRequest_Deserialize;
+
+/**  What the composer holds: the meter measures the request it would send. */
+export type ContextRequest_Deserialize = {
+	text?: string,
+	selection?: SelectionRef[],
+	images?: number,
+	pin?: Pin | null,
+	escalated?: boolean,
+};
+
+/**  What the composer holds: the meter measures the request it would send. */
+export type ContextRequest_Serialize = {
+	text: string,
+	selection: SelectionRef[],
+	images: number,
+	pin: Pin | null,
+	escalated: boolean,
+};
 
 /**  A design system's manifest (`manifest.json`). `DESIGN.md` and `tokens.css` sit beside it. */
 export type DesignSystem = DesignSystem_Serialize | DesignSystem_Deserialize;
@@ -581,6 +820,11 @@ export type MessageRow_Deserialize = {
 	agentRole?: AgentRole | null,
 	/**  User messages: attached images. */
 	attachments: Attachment[],
+	/**
+	 *  The compaction that folded this message into a summary: it stays in
+	 *  the chat (dimmed) but is no longer sent.
+	 */
+	compactedBy?: string | null,
 	createdAt: number,
 };
 
@@ -599,6 +843,11 @@ export type MessageRow_Serialize = {
 	agentRole: AgentRole | null,
 	/**  User messages: attached images. */
 	attachments: Attachment[],
+	/**
+	 *  The compaction that folded this message into a summary: it stays in
+	 *  the chat (dimmed) but is no longer sent.
+	 */
+	compactedBy: string | null,
 	createdAt: number,
 };
 
@@ -1052,6 +1301,14 @@ export type RoleSettings_Serialize = {
 	routing: Routing_Serialize,
 };
 
+/**  The same tokens against another role's window. */
+export type RoleShare = {
+	role: AgentRole,
+	model: string,
+	window: number,
+	percent: number | null,
+};
+
 /**  Where a role's model came from. */
 export type RoleSource = 
 /**  A model pinned in the composer. */
@@ -1064,6 +1321,14 @@ export type RoleSource =
 "sameAsLead" | 
 /**  No roles set at all: the default model from Settings → Models. */
 "defaultModel";
+
+/**  Tokens one role used in a chat. */
+export type RoleTokens = {
+	/**  `lead`, `editor`, … or `other` for calls without a role. */
+	role: string,
+	tokens: number,
+	requests: number,
+};
 
 export type Route = {
 	role: AgentRole,
@@ -1444,6 +1709,8 @@ export type Transcript_Deserialize = {
 	runs: RunRow_Deserialize[],
 	/**  The model a new message would use. */
 	model?: ModelRow_Deserialize | null,
+	/**  Compactions in effect, oldest first. */
+	compactions: CompactionRow_Deserialize[],
 };
 
 /**  A chat as the Studio shows it. Tool results (what the model read) are left out. */
@@ -1454,6 +1721,16 @@ export type Transcript_Serialize = {
 	runs: RunRow_Serialize[],
 	/**  The model a new message would use. */
 	model: ModelRow_Serialize | null,
+	/**  Compactions in effect, oldest first. */
+	compactions: CompactionRow_Serialize[],
+};
+
+export type UndoCheck = {
+	compactionId: string,
+	/**  Tokens with the full history back. */
+	tokens: number,
+	/**  The full history fits the acting model's window (with the reply reserve). */
+	fits: boolean,
 };
 
 /**  Token counts reported by the provider (or estimated, see `CallRecord::estimated`). */

@@ -6,6 +6,7 @@
 //! - "loop" in the prompt: list_files forever (for limit tests)
 //! - "[artifact]" in the prompt, or no tools offered with a brief: `<artifact>` blocks
 //! - no tools and a title/label request (Utility calls): a short phrase
+//! - no tools and "the conversation to summarize" (compaction): a structured summary
 //! - no tools and an image in the last user message (Vision): a description
 //! - read-only tools (the Design lead's plan): read index.html, then a numbered plan
 //! - request_escalation offered (the Editor):
@@ -126,6 +127,20 @@ pub fn script(body: &Value, text: &str) -> Script {
              with the middle column highlighted in terracotta and a rounded \"Choose Pro\" button."
                 .into(),
         );
+    }
+    if !tools && lower.contains("the conversation to summarize") {
+        // Utility: compaction.
+        return Script::Text(format!(
+            "## Decisions made\n- Coffee roaster landing page: hero, three bean cards, footer.\n{}\n\
+             ## Current state of the design\n- `index.html` and `styles.css`; cream background, terracotta accent.\n\
+             ## Open comments\n- None\n\
+             ## User preferences\n- Short, calm copy.",
+            if lower.contains("journal") {
+                "- Journal link added to the nav."
+            } else {
+                "- No nav changes yet."
+            }
+        ));
     }
     if !tools && !artifact {
         // Utility calls: chat titles and revision labels.

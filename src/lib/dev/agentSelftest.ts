@@ -10,6 +10,7 @@ import { commands } from '#lib/ipc/bindings.ts';
 import { addModel, appSettings, deleteProvider, saveProvider, setDefaultModel, updateModel, usageRecent, type ModelRow } from '#lib/ipc/llm.ts';
 import { roleSettings, routeMessage, setRoleModel, setRouting, type AgentRole, type Routing } from '#lib/ipc/roles.ts';
 import { previewApi } from '#lib/ipc/preview.ts';
+import { agentSettings, chatContext, chatUsage, compactChat, setAgentSettings, undoCompaction } from '#lib/ipc/context.ts';
 import { createProject, projectHistory, readFile } from '#lib/ipc/projects.ts';
 
 type StudioEvent = { type: string; [k: string]: unknown };
@@ -58,6 +59,7 @@ export async function runAgentSelftest(base: string, log: (ok: boolean, text: st
 	let providerId: string | null = null;
 	const previousDefault = (await appSettings()).defaultModelId;
 	const previousRoles = await roleSettings();
+	const previousAgent = await agentSettings();
 	try {
 		const p = await saveProvider({ kind: 'openai', name: 'Selftest agent mock', baseUrl: `${base}/v1`, azureV1Route: false, headers: [], allowPrivateNetwork: true, apiKey: 'sk-mock' });
 		providerId = p.id;
@@ -207,6 +209,57 @@ export async function runAgentSelftest(base: string, log: (ok: boolean, text: st
 		expect(usage.some((u) => u.purpose === 'title' && u.projectId === id) && usage.some((u) => u.purpose === 'label' && u.projectId === id), 'Utility title and label calls logged');
 		const byRole = (r: string) => agentRows.filter((u) => u.role === r).length;
 		expect(byRole('editor') > 0 && byRole('vision') === 1 && byRole('lead') > 0, `usage by role: lead ${byRole('lead')}, editor ${byRole('editor')}, vision ${byRole('vision')}`);
+		// 8. Context meter, compaction, chat usage (M6).
+		const lead = model;
+		const setWindow = (m: ModelRow, w: number) =>
+			updateModel(m.id, { toolsOverride: true, visionOverride: false, contextWindow: w, maxOutput: null, tokenParam: 'max_tokens', priceIn: null, priceOut: null, priceCached: null });
+		await setAgentSettings({ ...previousAgent, autoCompact: true, compactAt: 50, keepTurns: 1 });
+		const c0 = await chatContext(id, { text: 'Add a Journal link to the nav', selection: [], images: 0, pin: null, escalated: false });
+		if (!c0) throw new Error('no context info');
+		const p0 = c0.parts;
+		expect(c0.used > 1000 && c0.window === 200_000 && c0.role === 'lead', `meter: ${c0.used} tokens = ${c0.percent}% of ${c0.model?.name}'s ${c0.window}`);
+		expect(c0.used === p0.system + p0.designSystem + p0.files + p0.history + p0.attachments && p0.system > 0 && p0.history > 0, `breakdown: system ${p0.system}, design ${p0.designSystem}, files ${p0.files}, history ${p0.history}, reserve ${p0.reserve}`);
+		expect(c0.calibrated, 'calibrated with the usage mockllm reported');
+		// A smaller window for the Design lead: the same tokens are a bigger share (CX-3).
+		await setWindow(lead, Math.ceil(c0.used / 0.6));
+		const c1 = await chatContext(id, { text: 'Add a Journal link to the nav', selection: [], images: 0, pin: null, escalated: false });
+		const edShare = c1?.others.find((o) => o.role === 'editor');
+		expect(!!c1 && (c1.percent ?? 0) >= 55 && !!edShare && (edShare.percent ?? 100) < 50, `smaller lead window: ${c1?.percent}% (the Editor's 200k: ${edShare?.percent}%)`);
+		// Past the 50% threshold: the next message compacts first (CX-5).
+		const tBefore = await chatTranscript(id);
+		const ac = await sendDirect({ prompt: 'Add a Journal link to the nav' });
+		const compacting = ac.events.find((e) => e.type === 'compacting');
+		const compacted = ac.events.find((e) => e.type === 'compacted');
+		const row = compacted?.type === 'compacted' ? compacted.compaction : null;
+		expect(!!compacting && !!row && row.auto && row.threshold === 50, `auto-compacted at ${row?.threshold}%: ${row?.tokensBefore} → ${row?.tokensAfter} by ${row?.model} (${row?.messages} messages, kept ${row?.keptTurns} turn)`);
+		expect(!!row && row.tokensAfter < row.tokensBefore / 2 && row.summary.includes('## Decisions made'), 'the summary is structured and much smaller');
+		const order = ac.events.map((e) => e.type).filter((t) => t === 'compacted' || t === 'runStarted');
+		expect(order.join(',') === 'compacted,runStarted' && ac.run.status === 'done', `compacted before the run, which finished: ${ac.run.status}`);
+		const tAfter = await chatTranscript(id);
+		const folded = tAfter.messages.filter((m) => m.compactedBy === row?.id).length;
+		expect(folded > 0 && tAfter.compactions.length === 1 && tBefore.messages.length < tAfter.messages.length, `${folded} messages folded; transcript has the compaction`);
+		const c2 = await chatContext(id, { text: '', selection: [], images: 0, pin: null, escalated: false });
+		expect(!!c2 && c2.compacted && (c2.percent ?? 100) < 50 && !!c2.undo, `after: ${c2?.percent}%, undo ${c2?.undo?.fits ? 'fits' : 'does not fit'} (${c2?.undo?.tokens} tokens)`);
+		// Undo needs room: give the lead its window back first (CX-6).
+		await setWindow(lead, 200_000);
+		const c3 = await chatContext(id, { text: '', selection: [], images: 0, pin: null, escalated: false });
+		expect(!!c3?.undo?.fits, 'with a 200k window the full history fits again');
+		await undoCompaction(id, row!.id);
+		const restored = await chatTranscript(id);
+		expect(restored.compactions.length === 0 && restored.messages.every((m) => !m.compactedBy), 'undo put every message back');
+		// Compact now (manual), then undo again.
+		const manual = await compactChat(id);
+		expect(!manual.auto && manual.keptTurns === 1 && manual.tokensAfter < manual.tokensBefore, `Compact now: ${manual.tokensBefore} → ${manual.tokensAfter}`);
+		await undoCompaction(id, manual.id);
+		// The chat's usage matches the log (TU-3).
+		const cu = await chatUsage(id);
+		const log100 = (await usageRecent({ limit: 1000, chatId: cu.chat.id })).filter((u) => u.chatId === cu.chat.id);
+		const sum = (k: 'promptTokens' | 'completionTokens') => log100.reduce((n, u) => n + (u[k] ?? 0), 0);
+		expect(cu.totals.requests === log100.length && cu.totals.promptTokens === sum('promptTokens') && cu.totals.completionTokens === sum('completionTokens'), `chat usage: ${cu.totals.requests} requests, ${cu.totals.promptTokens} in, ${cu.totals.completionTokens} out (matches the log)`);
+		const roleSum = cu.totals.byRole.reduce((n, r) => n + r.tokens, 0);
+		expect(roleSum === cu.totals.promptTokens + cu.totals.completionTokens && cu.totals.byRole.some((r) => r.role === 'utility'), `by role: ${cu.totals.byRole.map((r) => `${r.role} ${r.tokens}`).join(', ')}`);
+		expect(log100.filter((u) => u.purpose === 'compaction').length === 2 && cu.compactions === 0, 'two compaction calls logged; both undone');
+
 		log(true, `left open for manual checks: ${info.folder}`);
 		return true;
 	} catch (e) {
@@ -217,6 +270,7 @@ export async function runAgentSelftest(base: string, log: (ok: boolean, text: st
 		await setDefaultModel(previousDefault ?? null).catch(() => {});
 		for (const r of previousRoles.roles) await setRoleModel(null, r.role, r.modelId).catch(() => {});
 		await setRouting(previousRoles.routing as Routing).catch(() => {});
+		await setAgentSettings(previousAgent).catch(() => {});
 		if (providerId) await deleteProvider(providerId).catch(() => {});
 		void commands.devLog('SELFTEST agent done');
 	}

@@ -3,7 +3,7 @@
 use rusqlite_migration::{M, Migrations};
 
 pub(crate) fn migrations() -> Migrations<'static> {
-    Migrations::new(vec![M::up(V1), M::up(V2), M::up(V3), M::up(V4)])
+    Migrations::new(vec![M::up(V1), M::up(V2), M::up(V3), M::up(V4), M::up(V5)])
 }
 
 /// v1 (M2): settings, providers, models, usage log.
@@ -210,4 +210,28 @@ ALTER TABLE runs ADD COLUMN escalation TEXT;        -- why the Editor stopped an
 
 ALTER TABLE messages ADD COLUMN agent_role TEXT;    -- assistant messages: the role that wrote it
 ALTER TABLE messages ADD COLUMN attachments TEXT NOT NULL DEFAULT '[]'; -- user messages: images (JSON)
+"#;
+
+/// v5 (M6): context compaction, and the provider's token ratio per chat.
+const V5: &str = r#"
+CREATE TABLE compactions (
+    id            TEXT PRIMARY KEY,
+    chat_id       TEXT NOT NULL REFERENCES chats (id) ON DELETE CASCADE,
+    summary       TEXT NOT NULL,               -- what's sent instead of the older messages
+    tokens_before INTEGER NOT NULL,            -- context estimate before and after
+    tokens_after  INTEGER NOT NULL,
+    auto          INTEGER NOT NULL DEFAULT 0,  -- 1: the threshold was reached
+    threshold     INTEGER,                     -- percent, for auto
+    model         TEXT NOT NULL,               -- the Utility model that wrote the summary
+    messages      INTEGER NOT NULL,            -- messages folded into the summary
+    kept_turns    INTEGER NOT NULL,
+    created_at    INTEGER NOT NULL,
+    undone_at     INTEGER
+);
+CREATE INDEX compactions_chat ON compactions (chat_id, created_at);
+
+ALTER TABLE messages ADD COLUMN compacted_by TEXT;  -- the compaction that replaced it (no longer sent)
+
+ALTER TABLE chats ADD COLUMN token_family TEXT;     -- tokenizer family of the ratio below
+ALTER TABLE chats ADD COLUMN token_ratio REAL;      -- provider-reported / estimated prompt tokens
 "#;

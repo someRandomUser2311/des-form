@@ -143,6 +143,8 @@ pub enum AgentEvent {
 /// Receives the run's events and each model call (for the usage log).
 pub trait Observer: Send {
     fn event(&mut self, ev: AgentEvent);
+    /// The request about to be sent (to estimate its tokens).
+    fn request(&mut self, _req: &ChatRequest) {}
     fn call(&mut self, _step: u32, _out: &CallOutcome) {}
 }
 
@@ -296,6 +298,7 @@ pub async fn run<M: ChatModel>(
             temperature: input.temperature,
             stream_usage: input.stream_usage,
         };
+        obs.request(&req);
 
         let call = {
             let mut pending: HashMap<u32, Pending> = HashMap::new();

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import {
+		Activity,
 		ArrowUp,
 		BookOpen,
 		Brain,
@@ -46,6 +47,11 @@
 	import type { SelectedElement } from '#lib/studio/canvas/label.ts';
 	import type { HistoryChange, HistoryState } from '#lib/ipc/projects.ts';
 	import { toasts } from '#lib/ui/toast.svelte.ts';
+	import { chatContext, compactChat, undoCompaction, type CompactionRow, type ContextInfo } from '#lib/ipc/context.ts';
+	import CompactionDivider from '#lib/studio/context/CompactionDivider.svelte';
+	import ContextMeter from '#lib/studio/context/ContextMeter.svelte';
+	import UsageDrawer from '#lib/studio/context/UsageDrawer.svelte';
+	import { compactionRange, dividers, foldTurns, isFolded, unfoldTurns } from './context.ts';
 	import { renderMarkdown } from './markdown.ts';
 	import {
 		applyEvent,
@@ -111,6 +117,17 @@
 	let sendSeq = 0;
 	let loadedFor: string | null = null;
 
+	// Context meter and compaction (CX-1…CX-6), and the chat's usage (TU-3).
+	let ctxInfo = $state<ContextInfo | null>(null);
+	let compactions = $state<CompactionRow[]>([]);
+	/** A compaction in progress: the Utility model writing the summary. */
+	let compacting = $state<{ model: string; auto: boolean } | null>(null);
+	let undoingCompaction = $state(false);
+	/** Bumped when the chat changes in ways the meter and usage drawer can't see. */
+	let ctxVersion = $state(0);
+	let usageOpen = $state(false);
+	const dividerAfter = $derived(dividers(turns, compactions));
+
 	const running = $derived(sending || turns.at(-1)?.run?.status === 'running');
 
 	function devEmit(detail: Record<string, unknown>) {
@@ -159,6 +176,64 @@
 		return () => clearTimeout(t);
 	});
 
+	// How full the next request is, as the message takes shape (debounced).
+	$effect(() => {
+		const req = {
+			text: draft,
+			selection: selection.map((s) => ({ file: s.file, elementId: s.id, label: s.label })),
+			images: images.length,
+			pin: $state.snapshot(pin),
+			escalated: false
+		};
+		const pid = projectId;
+		void roles;
+		void ctxVersion;
+		const t = setTimeout(() => {
+			chatContext(pid, req)
+				.then((c) => {
+					if (pid === projectId) ctxInfo = c;
+				})
+				.catch(() => {});
+		}, 200);
+		return () => clearTimeout(t);
+	});
+
+	async function compactNow() {
+		if (compacting || running) return;
+		compacting = { model: ctxInfo?.utilityModel ?? 'Utility', auto: false };
+		stick = true;
+		void scrollDown();
+		try {
+			const c = await compactChat(projectId);
+			foldTurns(turns, c);
+			compactions = [...compactions, c];
+			toasts.show(`Context compacted · ${compactionRange(c)}`, 'success');
+			devEmit({ type: 'compacted', auto: false, before: c.tokensBefore, after: c.tokensAfter });
+		} catch (e) {
+			toasts.show(`Couldn't compact: ${(e as Error).message}`, 'error');
+		} finally {
+			compacting = null;
+			ctxVersion++;
+		}
+	}
+
+	async function undoCompact(c: CompactionRow) {
+		if (undoingCompaction || running) return;
+		undoingCompaction = true;
+		try {
+			await undoCompaction(projectId, c.id);
+			unfoldTurns(turns, c.id);
+			compactions = compactions.filter((x) => x.id !== c.id);
+			toasts.show('Full history restored');
+			devEmit({ type: 'compaction-undone', id: c.id });
+		} catch (e) {
+			toasts.show((e as Error).message, 'error');
+		} finally {
+			undoingCompaction = false;
+			ctxVersion++;
+		}
+	}
+
 	async function load(pid: string) {
 		loadedFor = pid;
 		loaded = false;
@@ -167,6 +242,7 @@
 			const t = await chatTranscript(pid);
 			if (loadedFor !== pid) return;
 			turns = buildTurns(t);
+			compactions = t.compactions;
 			title = t.chat.title;
 			model = t.model;
 			loaded = true;
@@ -198,9 +274,29 @@
 			devEmit({ type: 'agent-files', paths: ev.event.paths });
 			return;
 		}
+		if (ev.type === 'compacting') {
+			compacting = { model: ev.model, auto: true };
+			void scrollDown();
+			devEmit({ type: 'compacting', percent: ev.percent });
+			return;
+		}
+		if (ev.type === 'compacted') {
+			compacting = null;
+			if (ev.compaction) {
+				foldTurns(turns, ev.compaction);
+				compactions = [...compactions, ev.compaction];
+				toasts.show(`Auto-compacted at ${ev.compaction.threshold ?? 85}% · ${compactionRange(ev.compaction)}`, 'success');
+			} else if (ev.error) {
+				toasts.show(`Auto-compaction failed: ${ev.error}`, 'error');
+			}
+			devEmit({ type: 'compacted', auto: true, before: ev.compaction?.tokensBefore, after: ev.compaction?.tokensAfter, error: ev.error });
+			ctxVersion++;
+			return;
+		}
 		if (ev.type === 'runFinished') {
 			// The command still names the chat and revision; the run itself is over.
 			sending = false;
+			ctxVersion++;
 			if (ev.history) onHistory(ev.history);
 		}
 		if (ev.type === 'named') {
@@ -385,6 +481,8 @@
 		{#if model}
 			<span class="mono xs subtle truncate model-name" title="Model for this project">{model.name}</span>
 		{/if}
+		<ContextMeter info={ctxInfo} compacting={!!compacting} disabled={running} oncompact={compactNow} />
+		<button class="btn ghost icon sm" aria-label="Usage for this chat" data-tip="Usage for this chat" onclick={() => (usageOpen = true)}><Activity /></button>
 	</div>
 
 	<div class="msgs" bind:this={msgsEl} onscroll={onScroll}>
@@ -402,7 +500,7 @@
 		{#each turns as turn (turn.key)}
 			{#if turn.user}
 				{@const n = notes(turn.user.notice)}
-				<div class="msg-user">
+				<div class="msg-user" class:old={isFolded(turn)}>
 					{#if n.selected.length || turn.user.attachments.length || n.other.length}
 						<div class="ctx">
 							{#each n.other as o (o)}<span class="ctx-chip img"><span>{o}</span></span>{/each}
@@ -415,7 +513,7 @@
 			{/if}
 			{@const run = turn.run}
 			{@const groups = groupSteps(turn.steps)}
-			<div class="msg-ai">
+			<div class="msg-ai" class:old={isFolded(turn)}>
 				<div class="who">
 					<span class="role-chip {roleClass(run?.role)}">{roleName(run?.role)}</span>
 					<span class="truncate">{run?.modelName ?? turn.steps[0]?.message.model ?? ''}</span>
@@ -580,7 +678,25 @@
 					</div>
 				{/if}
 			</div>
+			{@const div = dividerAfter.get(turn.key)}
+			{#if div}
+				<CompactionDivider
+					compaction={div}
+					latest={div.id === compactions.at(-1)?.id}
+					undo={ctxInfo?.undo ?? null}
+					busy={undoingCompaction || running}
+					onundo={() => undoCompact(div)}
+				/>
+			{/if}
 		{/each}
+		{#if compacting}
+			<div class="compacted live" aria-live="polite">
+				<div class="row">
+					<span class="icon-sm spin"><LoaderCircle /></span>
+					<span>{compacting.auto ? 'Context is past the threshold. Compacting' : 'Compacting'} with <span class="role-chip">Utility</span> <span class="mono xs">{compacting.model}</span>…</span>
+				</div>
+			</div>
+		{/if}
 	</div>
 
 	<div class="chat-foot">
@@ -672,6 +788,8 @@
 		</div>
 	</div>
 </section>
+
+<UsageDrawer open={usageOpen} {projectId} version={ctxVersion} onclose={() => (usageOpen = false)} />
 
 <ProjectRolesDialog
 	open={showProjectRoles}
@@ -903,8 +1021,13 @@
 		font-family: var(--font-mono);
 		font-size: 11px;
 	}
-	.toolcall.run > .icon-sm:first-child {
+	.toolcall.run > .icon-sm:first-child,
+	.spin {
 		animation: spin 1s linear infinite;
+	}
+	.msg-user.old,
+	.msg-ai.old {
+		opacity: 0.42;
 	}
 	@keyframes spin {
 		to {

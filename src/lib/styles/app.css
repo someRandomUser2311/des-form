@@ -337,3 +337,23 @@ input, textarea, [contenteditable], .code, .selectable { user-select: text; -web
 .ctx-chip.img { background: var(--surface-2); color: var(--text-2); font-family: var(--font); }
 .ctx-chip button { border: 0; background: none; color: inherit; padding: 0; cursor: pointer; display: inline-flex; opacity: .7; }
 .ctx-chip button:hover { opacity: 1; }
+
+/* ---------- context meter, compaction, chat usage (from design/studio.html) ---------- */
+.ctx-meter { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 8px; border-radius: 7px; border: 1px solid var(--border); background: var(--surface); color: var(--text-2); font: 600 11.5px var(--font-mono); cursor: pointer; flex: none; }
+.ctx-meter:hover:not(:disabled) { border-color: var(--border-strong); color: var(--text); }
+.ring { --p: 0; --c: var(--accent); width: 14px; height: 14px; border-radius: 50%; flex: none; background: conic-gradient(var(--c) calc(var(--p) * 1%), var(--surface-3) 0); -webkit-mask: radial-gradient(circle 4px, transparent 97%, #000 100%); mask: radial-gradient(circle 4px, transparent 97%, #000 100%); }
+.ctx-meter.warn { color: var(--warning); } .ctx-meter.warn .ring { --c: var(--warning); }
+.ctx-meter.danger { color: var(--danger); } .ctx-meter.danger .ring { --c: var(--danger); }
+.ctx-bar { display: flex; height: 8px; border-radius: 99px; overflow: hidden; background: var(--surface-2); margin: 10px 0; }
+.ctx-bar span { height: 100%; }
+.ctx-row { display: flex; align-items: center; gap: 8px; font-size: 12px; padding: 3px 0; }
+.ctx-row .sw { width: 8px; height: 8px; border-radius: 2px; flex: none; }
+.ctx-row .v { font-family: var(--font-mono); font-size: 11.5px; color: var(--text-2); }
+.compacted { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px dashed var(--border-strong); border-radius: 10px; font-size: 12px; color: var(--text-2); }
+.compacted .row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.compacted ul { margin: 0; padding-left: 16px; display: flex; flex-direction: column; gap: 3px; }
+.kpi { padding: 12px; border: 1px solid var(--border); border-radius: 10px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.kpi b { display: block; font-size: 18px; margin-top: 2px; font-variant-numeric: tabular-nums; }
+.hbar { height: 6px; border-radius: 99px; background: var(--surface-2); overflow: hidden; }
+.hbar span { display: block; height: 100%; border-radius: 99px; }
+.range { width: 160px; accent-color: var(--accent); }

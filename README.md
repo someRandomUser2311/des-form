@@ -83,6 +83,17 @@ Five roles decide which model does what: **Design lead** (new briefs, page-wide 
 
 mockllm adds `mock-agent-mini` (an Editor that shortens the hero title, or overreaches with `[overreach]`, or escalates with `[escalate]`) and `mock-agent-vision`. The agent self-test also covers the M5 exit criteria: one selected element goes to the Editor, "redesign" to the Design lead, an image to a non-vision lead gets a Vision sub-step, an overreaching Editor is stopped with styles.css untouched and escalates, and plan-then-apply.
 
+### Context and compaction (M6)
+
+The chat header shows how much of the acting model's context window the next request will use. That is the model Auto, or your pin, picks for what's in the composer, so the meter changes when the route or model changes. It turns amber at 70% and red at 90%. Click it to see where the tokens go: system prompt and tools, the design system, files the agent read, chat history, attachments, and the space kept free for the reply.
+
+- **Counts** are local tiktoken estimates (o200k or cl100k, with a factor for Claude, Gemini and Mistral). Once a provider reports real usage for this chat, they are corrected by the ratio between the reported and estimated counts. A model without a known window is assumed to have 128k, and the meter says so.
+- **Compaction:** the Utility model folds older turns into a structured summary (decisions, current state, open comments, preferences). The last turns are kept word for word. Folded messages stay in the chat, dimmed, under a "Context compacted" divider that shows the summary and the before and after token counts. Click **Compact now** in the breakdown to compact by hand; it also runs automatically before a run once the next request would pass the threshold. **Undo compaction** restores the latest compaction's messages if they still fit.
+- **Settings → Agent:** max steps and tokens per run, auto-compact on or off, the threshold (default 85%), and how many turns are kept word for word (default 4).
+- **Usage for this chat** (the button next to the meter): tokens in, out and cached, requests (retried, failed, estimated), estimated cost, compactions, tokens by role, and every request with its status. The numbers come from the same usage log as the Usage page.
+
+The agent self-test also covers the M6 exit criteria. It auto-compacts at a lowered threshold, undoes the compaction, compacts by hand, checks that the meter changes with the model, and checks that the chat's usage totals match the usage log.
+
 Debug-build-only environment variables (release builds ignore them):
 
 | Variable | Effect |
@@ -106,7 +117,7 @@ cargo run -p preview-devserver -- tests/fixtures/spike-site   # then open http:/
 npm run e2e                                                    # Playwright, WebKit + Chromium
 ```
 
-First run of the e2e suite needs `npx playwright install webkit chromium`. The provider, onboarding, chat and projects suites run against a fake in-page Tauri backend (`tests/e2e/fake-backend.ts`); set `KILN_SHOTS=<dir>` to save WebKit screenshots.
+First run of the e2e suite needs `npx playwright install webkit chromium`. The provider, onboarding, chat, projects, roles and context suites run against a fake in-page Tauri backend (`tests/e2e/fake-backend.ts`); set `KILN_SHOTS=<dir>` to save WebKit screenshots.
 
 ## Layout
 
@@ -118,4 +129,8 @@ First run of the e2e suite needs `npx playwright install webkit chromium`. The p
 
 ## Installing the DMG
 
-The DMG is not notarized. After dragging Kiln to Applications, right-click it and choose **Open** the first time.
+Build it with `npm run tauri build`. The DMG is in `target/release/bundle/dmg/`. It is ad-hoc signed and not notarized, and there is no auto-updater. After dragging Kiln to Applications, right-click it and choose **Open** the first time. If macOS still refuses, run:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/Kiln.app
+```
