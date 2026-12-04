@@ -56,7 +56,7 @@ export async function installFakeBackend(
 			chats: {} as Record<string, { title: string; messages: Row[]; toolCalls: Row[]; runs: Row[] }>,
 			/** Per project: compactions (undone ones keep undoneAt). */
 			compactions: {} as Record<string, Row[]>,
-			agentSettings: { maxSteps: 24, maxTokens: 400000, autoCompact: true, compactAt: 85, keepTurns: 4 },
+			agentSettings: { maxSteps: 24, maxTokens: 400000, autoCompact: true, compactAt: 85, keepTurns: 4, askBeforeOverwrite: true },
 			/** Simulated context: tokens per message still sent (tests raise it to fill the window). */
 			ctxPerMessage: 400,
 			seeded: false
@@ -538,9 +538,23 @@ export async function installFakeBackend(
 			if (!r.ok) throw { kind: body.kind ?? 'preview', message: body.message ?? r.statusText };
 			return body;
 		};
+		const post = async (path: string, body: Row) => {
+			const r = await fetch(`http://127.0.0.1:4310${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+			const out = await r.json();
+			if (!r.ok) throw { kind: out.kind ?? 'preview', message: out.message ?? r.statusText };
+			return out;
+		};
 		const asyncHandlers: Record<string, (a: Row) => Promise<unknown>> = {
 			preview_element_map: (a) => devserver('/api/elements', { projectId: a.projectId, file: a.file }),
 			preview_element_html: (a) => devserver('/api/element', { projectId: a.projectId, file: a.file, elementId: a.elementId }),
+			preview_style_targets: (a) => devserver('/api/style-targets', { projectId: a.projectId, file: a.file, elementId: a.elementId }),
+			preview_edit_element: (a) => post('/api/edit-element', { projectId: a.projectId, file: a.file, elementId: a.elementId, edit: a.edit, baseHash: a.baseHash }),
+			preview_edit_text: (a) => post('/api/edit-text', { projectId: a.projectId, file: a.file, elementId: a.elementId, text: a.text, baseHash: a.baseHash }),
+			// A linked project's files are on disk (manual edits change them there).
+			read_project_file: async (a) => {
+				if (linked && a.id === linked.id) return devserver('/api/file', { projectId: a.id, file: a.path });
+				return handlers.read_project_file(a);
+			},
 			async compact_chat(a) {
 				await sleep(250);
 				return compactNow(proj(a.projectId).id as string, false);
@@ -569,7 +583,7 @@ export async function installFakeBackend(
 					await sleep(300);
 					out({ type: 'compacted', compaction: compactNow(pid, true), error: null });
 				}
-				const run: Row = { id: id(), projectId: pid, chatId: `chat-${pid}`, status: 'running', modelId: routed.model?.id ?? null, modelName, providerName: 'Fake', steps: 0, promptTokens: 0, completionTokens: 0, baseRevisionId: `${pid}-r${r.head}`, revisionId: null, error: null, limitReason: null, role, routeReason: routed.reason, escalation: null, startedAt: now(), endedAt: null };
+				const run: Row = { id: id(), projectId: pid, chatId: `chat-${pid}`, status: 'running', modelId: routed.model?.id ?? null, modelName, providerName: 'Fake', steps: 0, promptTokens: 0, completionTokens: 0, baseRevisionId: `${pid}-r${r.head}`, revisionId: null, error: null, limitReason: null, role, routeReason: routed.reason, escalation: null, overwrite: [], startedAt: now(), endedAt: null };
 				c.runs.push(run);
 				const user = message(pid, run.id as string, 'user', prompt);
 				const notes = [req.escalatedFrom ? 'Escalated from the Editor' : '', selection.length ? `Selected: ${selection.map((x) => x.label).join(' | ')}` : ''].filter(Boolean);
@@ -590,6 +604,14 @@ export async function installFakeBackend(
 					c.toolCalls.push(t);
 					out({ type: 'tool', tool: structuredClone(t) });
 					Object.assign(run, { status: 'done', endedAt: now(), steps: 1, escalation: 'This needs a new section and layout changes across the page.' });
+					out({ type: 'runFinished', run: structuredClone(run), history: historyOf(pid) });
+					return structuredClone(run);
+				}
+				// The plan touches an element the user edited by hand: the run stops and asks.
+				if (prompt.includes('[overwrite]') && !req.manualEdits && state.agentSettings.askBeforeOverwrite) {
+					const m = stamp(message(pid, run.id as string, 'assistant', "I'll reword the headline."), role, modelName);
+					out({ type: 'message', message: m });
+					Object.assign(run, { status: 'done', endedAt: now(), steps: 1, overwrite: ['text of h1.title'] });
 					out({ type: 'runFinished', run: structuredClone(run), history: historyOf(pid) });
 					return structuredClone(run);
 				}

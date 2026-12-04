@@ -17,6 +17,13 @@ export const commands = {
 	previewElementHtml: (projectId: string, file: string, elementId: string, options?: InvokeOptions) => __TAURI_INVOKE<ElementHtml>("preview_element_html", { projectId, file, elementId }, options),
 	/**  Write an inline text edit back to the source file and record it as a revision. */
 	previewEditText: (projectId: string, file: string, elementId: string, text: string, baseHash: string, options?: InvokeOptions) => __TAURI_INVOKE<TextEditOutcome_Serialize>("preview_edit_text", { projectId, file, elementId, text, baseHash }, options),
+	/**  Where a style change for an element can go: its class rule, or inline. */
+	previewStyleTargets: (projectId: string, file: string, elementId: string, options?: InvokeOptions) => __TAURI_INVOKE<StyleTargets_Serialize>("preview_style_targets", { projectId, file, elementId }, options),
+	/**
+	 *  A manual edit from the Studio (style, link or image, delete, duplicate,
+	 *  move), written to the source and recorded as a revision.
+	 */
+	previewEditElement: (projectId: string, file: string, elementId: string, edit: ElementEdit_Deserialize, baseHash: string, options?: InvokeOptions) => __TAURI_INVOKE<EditResult_Serialize>("preview_edit_element", { projectId, file, elementId, edit, baseHash }, options),
 	previewAssetMode: (options?: InvokeOptions) => __TAURI_INVOKE<AssetMode>("preview_asset_mode", undefined, options),
 	setPreviewAssetMode: (mode: AssetMode, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_preview_asset_mode", { mode }, options),
 	/**
@@ -188,6 +195,8 @@ export type AgentSettings_Deserialize = {
 	compactAt?: number,
 	/**  Turns that stay word for word. */
 	keepTurns?: number,
+	/**  Stop and ask before the agent changes something the user edited by hand. */
+	askBeforeOverwrite?: boolean,
 };
 
 /**  Settings → Agent. */
@@ -200,6 +209,8 @@ export type AgentSettings_Serialize = {
 	compactAt: number,
 	/**  Turns that stay word for word. */
 	keepTurns: number,
+	/**  Stop and ask before the agent changes something the user edited by hand. */
+	askBeforeOverwrite: boolean,
 };
 
 /**  Build and platform info shown in Settings → About. */
@@ -621,6 +632,52 @@ export type DevStartup_Serialize = {
 	selftest: string | null,
 };
 
+export type EditResult = EditResult_Serialize | EditResult_Deserialize;
+
+export type EditResult_Deserialize = {
+	changed: boolean,
+	/**  Files written, relative to the project. */
+	files: string[],
+	/**  Hash of the page after the edit. */
+	hash: string,
+	/**  The element to select afterwards (the copy, the moved element...). */
+	select?: string | null,
+	/**  Revision label, e.g. `Changed padding of article.card`. */
+	label: string,
+	kept?: KeptEdit | null,
+};
+
+export type EditResult_Serialize = {
+	changed: boolean,
+	/**  Files written, relative to the project. */
+	files: string[],
+	/**  Hash of the page after the edit. */
+	hash: string,
+	/**  The element to select afterwards (the copy, the moved element...). */
+	select: string | null,
+	/**  Revision label, e.g. `Changed padding of article.card`. */
+	label: string,
+	kept: KeptEdit | null,
+};
+
+export type ElementEdit = ElementEdit_Serialize | ElementEdit_Deserialize;
+
+export type ElementEdit_Deserialize = 
+/**  Set or (with no value) remove an attribute: `href`, `src`, `alt`, ... */
+{ kind: "setAttr"; name: string; value?: string | null } | 
+/**  Set or remove one CSS property. */
+{ kind: "setStyle"; prop: string; value?: string | null; target: StyleTarget } | { kind: "delete" } | { kind: "duplicate" } | 
+/**  Swap with the previous (`up`) or next sibling element. */
+{ kind: "move"; up: boolean };
+
+export type ElementEdit_Serialize = 
+/**  Set or (with no value) remove an attribute: `href`, `src`, `alt`, ... */
+{ kind: "setAttr"; name: string; value: string | null } | 
+/**  Set or remove one CSS property. */
+{ kind: "setStyle"; prop: string; value: string | null; target: StyleTarget } | { kind: "delete" } | { kind: "duplicate" } | 
+/**  Swap with the previous (`up`) or next sibling element. */
+{ kind: "move"; up: boolean };
+
 /**  One element's source as written in the file. */
 export type ElementHtml = {
 	id: string,
@@ -810,10 +867,25 @@ export type ImageUrl_Serialize = {
 	detail?: string,
 };
 
+/**  Text a manual edit left in a file. The agent is asked before it removes it. */
+export type KeptEdit = {
+	file: string,
+	snippet: string,
+	/**  e.g. `color of h1.title` */
+	what: string,
+};
+
 /**  Errors surfaced to the UI. Messages must never contain secrets (API keys, auth headers). */
 export type KilnError = { kind: "notFound"; message: string } | { kind: "invalid"; message: string } | 
 /**  The target changed since it was read (e.g. a file edited in another app). */
 { kind: "conflict"; message: string } | { kind: "internal"; message: string };
+
+/**  What to do about manual edits the agent wants to change. */
+export type ManualEditsChoice = 
+/**  Let the agent change them (they stop being protected). */
+"allow" | 
+/**  The agent must work around them. */
+"keep";
 
 export type Message = Message_Serialize | Message_Deserialize;
 
@@ -1464,6 +1536,8 @@ export type RunRow_Deserialize = {
 	routeReason?: string | null,
 	/**  Set when the Editor stopped because the change grew beyond its scope. */
 	escalation?: string | null,
+	/**  Manual edits the run stopped before changing (the user is asked). */
+	overwrite: string[],
 	startedAt: number,
 	endedAt?: number | null,
 };
@@ -1489,6 +1563,8 @@ export type RunRow_Serialize = {
 	routeReason: string | null,
 	/**  Set when the Editor stopped because the change grew beyond its scope. */
 	escalation: string | null,
+	/**  Manual edits the run stopped before changing (the user is asked). */
+	overwrite: string[],
 	startedAt: number,
 	endedAt: number | null,
 };
@@ -1572,6 +1648,8 @@ export type SendRequest_Deserialize = {
 	images?: ImageInput[],
 	/**  The Editor run this message escalates to the Design lead. */
 	escalatedFrom?: string | null,
+	/**  The answer to a run that stopped before changing manual edits. */
+	manualEdits?: ManualEditsChoice | null,
 };
 
 export type SendRequest_Serialize = {
@@ -1589,6 +1667,8 @@ export type SendRequest_Serialize = {
 	images: ImageInput[],
 	/**  The Editor run this message escalates to the Design lead. */
 	escalatedFrom: string | null,
+	/**  The answer to a run that stopped before changing manual edits. */
+	manualEdits: ManualEditsChoice | null,
 };
 
 /**  Normalised streaming events, the same for every provider. */
@@ -1603,6 +1683,45 @@ export type StreamEvent_Deserialize =
 export type StreamEvent_Serialize = 
 /**  A failed attempt will be retried after `delay_ms`. */
 { type: "retrying"; attempt: number; delayMs: number; reason: string } | { type: "textDelta"; text: string } | { type: "reasoningDelta"; text: string } | { type: "toolCallDelta"; index: number; id: string | null; name: string | null; arguments: string } | { type: "usage"; usage: Usage_Serialize } | { type: "finish"; reason: string | null };
+
+/**  The class rule a style change can go to instead of the `style` attribute. */
+export type StyleRule = {
+	file: string,
+	selector: string,
+	line: number,
+	/**  Elements on this page with the class (the rule changes all of them). */
+	count: number,
+	/**  The rule's declarations, so the panel can show what it sets. */
+	declarations: ([string, string])[],
+};
+
+export type StyleTarget = 
+/**  The element's `style` attribute. */
+{ kind: "inline" } | 
+/**  A rule in a stylesheet the page links, matched by its exact selector. */
+{ kind: "rule"; file: string; selector: string };
+
+export type StyleTargets = StyleTargets_Serialize | StyleTargets_Deserialize;
+
+export type StyleTargets_Deserialize = {
+	rule?: StyleRule | null,
+	/**  The element's own `style` attribute, as (property, value) pairs. */
+	inline: ([string, string])[],
+	/**  Its editable attributes (`href`, `src`, `alt`, ...), decoded. */
+	attrs: ([string, string])[],
+	/**  Delete, duplicate and move are possible (its extent in the source is certain). */
+	structural: boolean,
+};
+
+export type StyleTargets_Serialize = {
+	rule: StyleRule | null,
+	/**  The element's own `style` attribute, as (property, value) pairs. */
+	inline: ([string, string])[],
+	/**  Its editable attributes (`href`, `src`, `alt`, ...), decoded. */
+	attrs: ([string, string])[],
+	/**  Delete, duplicate and move are possible (its extent in the source is certain). */
+	structural: boolean,
+};
 
 export type Swatches = {
 	bg: string,

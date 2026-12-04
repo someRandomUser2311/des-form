@@ -6,12 +6,18 @@
 //! It never rewrites the document: edits are expressed as [`Patch`]es that
 //! replace one byte range and leave every other byte untouched.
 
+pub mod css;
 mod entities;
+mod ops;
 mod patch;
 mod scan;
 mod tree;
 
 pub use entities::{decode_entities, escape_text};
+pub use ops::{
+    check_declaration, delete_element, duplicate_element, element_at, escape_attr, move_element,
+    parse_declarations, set_attr, set_inline_style, structural,
+};
 pub use patch::{Patch, PatchError, apply_patch, set_text, text_editable};
 pub use tree::{Attr, Closure, Document, Element, ElementId};
 

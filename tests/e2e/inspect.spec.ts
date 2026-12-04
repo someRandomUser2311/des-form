@@ -63,7 +63,8 @@ test('clicking an element fills the Inspector and the composer', async ({ page }
 	await expect(inspector(page).locator('.src-link')).toContainText('index.html:14');
 	await expect(inspector(page).getByTestId('element-html')).toHaveText('<h1 class="title">Notes that stay out of your way</h1>');
 	await expect(inspector(page).getByText('Typography')).toBeVisible();
-	await expect(inspector(page).getByText('Size · weight')).toBeVisible();
+	// Source elements get the editable style panel (M8).
+	await expect(inspector(page).getByTestId('style-panel').getByRole('textbox', { name: 'Size', exact: true })).toHaveValue('56px');
 	await expect(page.locator('.composer .ctx-chip')).toHaveText(['h1.title']);
 });
 

@@ -34,6 +34,7 @@
 		onProjectChanged,
 		openProject,
 		projectFiles,
+		readFile,
 		redo as redoProject,
 		revealProject,
 		undo as undoProject,
@@ -49,6 +50,9 @@
 	import InspectorPanel from '#lib/studio/inspect/InspectorPanel.svelte';
 	import { Inspection } from '#lib/studio/inspect/inspection.svelte.ts';
 	import { elementAtLine } from '#lib/studio/inspect/tree.ts';
+	import type { EditHooks } from '#lib/studio/edit/hooks.ts';
+	import { parseTokens, type Token } from '#lib/studio/edit/tokens.ts';
+	import type { ElementEdit } from '#lib/ipc/preview.ts';
 	import ChatPanel from '#lib/studio/chat/ChatPanel.svelte';
 	import CodeView from '#lib/studio/code/CodeView.svelte';
 	import {
@@ -87,6 +91,10 @@
 	/** What's selected in the preview, shared by the canvas, Inspector, code view and composer. */
 	const insp = new Inspection();
 	const selection = $derived(insp.attachments());
+	/** The project's design tokens (tokens.css), for the style panel. */
+	let tokens = $state<Token[]>([]);
+	/** Manual edits made in this visit. */
+	let manualEdits = $state(0);
 	let codeView: CodeView | undefined = $state();
 	let busy = $state(false);
 	let renaming = $state<ProjectInfo | null>(null);
@@ -127,23 +135,70 @@
 		if (layout.view === 'preview') setLayout({ view: 'split' });
 	}
 
-	/** Selection keys, from the app or forwarded by the preview. */
-	function selectionKey(key: string, shift: boolean): boolean {
+	async function loadTokens(pid: string) {
+		try {
+			tokens = parseTokens((await readFile(pid, 'tokens.css')).text);
+		} catch {
+			tokens = [];
+		}
+	}
+
+	/** A manual edit of one element (style, link, image, delete, duplicate, move). */
+	async function editElement(id: string, edit: ElementEdit) {
+		if (!canvas) return null;
+		await codeView?.settle();
+		const out = await canvas.applyEdit(id, edit);
+		if (out?.changed) {
+			manualEdits++;
+			toasts.show(out.label);
+			devEmit({ type: 'manualEdit', label: out.label, files: out.files });
+		}
+		return out;
+	}
+
+	function editText(id: string) {
+		if (!canvas?.editTextOf(id)) toasts.show('Only elements with plain text can be edited in place');
+	}
+
+	const editing: EditHooks = $derived({
+		tokens,
+		dsName: ds?.name ?? null,
+		files: opened?.files ?? [],
+		onLive: (selector, prop, value) => canvas?.liveStyle(selector, prop, value),
+		onEdit: editElement,
+		onEditText: editText,
+		count: manualEdits,
+		canUndo: !!history?.canUndo && !busy,
+		onUndo: () => void undo()
+	});
+
+	/** The one selected element, when it has source. */
+	function selectedSource(): string | null {
+		if (insp.selected.length !== 1) return null;
+		return insp.get(insp.selected[0])?.kind === 'source' ? insp.selected[0] : null;
+	}
+
+	/** Selection and edit keys, from the app or forwarded by the preview. */
+	function selectionKey(key: string, shift: boolean, meta = false, alt = false): boolean {
 		if (!showCanvas || mode !== 'select') return false;
-		if (key === 'Escape' && insp.selected.length) insp.clear();
-		else if (key === 'Enter' && insp.selected.length) insp.move(shift ? 'parent' : 'child');
-		else if (key === 'Tab' && insp.selected.length) insp.move(shift ? 'prev' : 'next');
+		const one = selectedSource();
+		if (key === 'Escape' && insp.selected.length && !meta && !alt) insp.clear();
+		else if (key === 'Enter' && insp.selected.length && !meta && !alt) insp.move(shift ? 'parent' : 'child');
+		else if (key === 'Tab' && insp.selected.length && !meta && !alt) insp.move(shift ? 'prev' : 'next');
+		else if ((key === 'Backspace' || key === 'Delete') && one && !meta && !alt) void editElement(one, { kind: 'delete' });
+		else if (meta && !alt && key.toLowerCase() === 'd' && one) void editElement(one, { kind: 'duplicate' });
+		else if (alt && !meta && (key === 'ArrowUp' || key === 'ArrowDown') && one) void editElement(one, { kind: 'move', up: key === 'ArrowUp' });
 		else return false;
 		return true;
 	}
 
-	function previewKey(k: { key: string; shift: boolean; meta: boolean }) {
+	function previewKey(k: { key: string; shift: boolean; meta: boolean; alt: boolean }) {
 		if (k.meta && k.key.toLowerCase() === 'z') {
 			if (k.shift) void redo();
 			else void undo();
 			return;
 		}
-		selectionKey(k.key, k.shift);
+		selectionKey(k.key, k.shift, k.meta, k.alt);
 	}
 
 	function saveLayout() {
@@ -187,6 +242,8 @@
 			const first = o.files.find((f) => f.path === o.info.project.entry) ?? o.files.find((f) => f.kind === 'html');
 			codePath = first?.path ?? 'index.html';
 			projects.upsert(o.info);
+			manualEdits = 0;
+			void loadTokens(pid);
 			// First visit to the Studio (or asked for from Help): its tour, once the panes are up.
 			setTimeout(() => openedId === pid && help.maybeStart('studio'), 700);
 		} catch (e) {
@@ -227,6 +284,7 @@
 	/** Files changed on disk: update the code view, then the preview. */
 	async function diskChanged(paths: string[], force: boolean) {
 		const started = performance.now();
+		if (opened && (!paths.length || paths.includes('tokens.css'))) void loadTokens(opened.info.project.id);
 		void refreshFiles(paths);
 		await codeView?.diskChanged(paths, force);
 		let swapped = false;
@@ -289,6 +347,13 @@
 			else void undo();
 			return;
 		}
+		// ⌘D and ⌥↑/↓ edit the selected element.
+		if (!inTextField(e.target) && ((mod && !e.altKey && e.key.toLowerCase() === 'd') || (e.altKey && !mod && (e.key === 'ArrowUp' || e.key === 'ArrowDown')))) {
+			if (selectionKey(e.key, e.shiftKey, mod, e.altKey)) {
+				e.preventDefault();
+				return;
+			}
+		}
 		if (inTextField(e.target) || mod || e.altKey) {
 			if (mod && (e.key === '=' || e.key === '+')) {
 				e.preventDefault();
@@ -304,7 +369,7 @@
 		}
 		// Selection keys act on the preview unless a control has focus.
 		const onControl = (e.target as HTMLElement | null)?.closest?.('button, a, [role="tab"], [role="treeitem"]');
-		if (!onControl && (e.key === 'Enter' || e.key === 'Tab' || e.key === 'Escape') && selectionKey(e.key, e.shiftKey)) {
+		if (!onControl && ['Enter', 'Tab', 'Escape', 'Backspace', 'Delete'].includes(e.key) && selectionKey(e.key, e.shiftKey)) {
 			e.preventDefault();
 			return;
 		}
@@ -314,6 +379,7 @@
 		}
 		if (e.key === 'v' || e.key === 'V') mode = 'select';
 		else if ((e.key === 'i' || e.key === 'I') && showCanvas) setLayout({ inspector: !layout.inspector });
+		else if ((e.key === 't' || e.key === 'T') && showCanvas && selectedSource()) editText(selectedSource()!);
 		else if (e.key === 'h' || e.key === 'H') mode = 'interact';
 	}
 
@@ -466,6 +532,7 @@
 							onScale={(s) => (scale = s)}
 							onFile={(f) => (shownFile = f)}
 							onEdited={(f) => codeView?.diskChanged([f], false)}
+							onTextEdited={() => manualEdits++}
 							inspection={insp}
 							onKey={previewKey}
 							onEvent={(line, level) => {
@@ -503,6 +570,7 @@
 					onOpenCode={openCode}
 					onAsk={() => chat?.focusComposer()}
 					onClose={() => setLayout({ inspector: false })}
+					{editing}
 				/>
 			{/if}
 

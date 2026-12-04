@@ -43,6 +43,40 @@ pub struct Scope {
     pub max_lines: u32,
 }
 
+/// Text a manual edit left in a file (the user's edit, kept unless they allow a change).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeptEdit {
+    pub path: String,
+    pub snippet: String,
+    /// e.g. `color of h1.title`
+    pub what: String,
+}
+
+/// Manual edits the run must not undo without asking.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeepGuard {
+    pub edits: Vec<KeptEdit>,
+    /// Stop the run and ask the user; otherwise refuse the write and tell the model.
+    pub ask: bool,
+}
+
+impl KeepGuard {
+    /// The kept edits a write from `old` to `new` would remove.
+    pub fn hits(&self, path: &str, old: &str, new: &str) -> Vec<String> {
+        let mut out: Vec<String> = vec![];
+        for k in &self.edits {
+            if k.path == path
+                && old.contains(&k.snippet)
+                && !new.contains(&k.snippet)
+                && !out.contains(&k.what)
+            {
+                out.push(k.what.clone());
+            }
+        }
+        out
+    }
+}
+
 /// Everything a run needs besides the model, the files and the observer.
 #[derive(Debug, Clone)]
 pub struct RunInput {
@@ -62,6 +96,8 @@ pub struct RunInput {
     /// The Editor's scope: offers request_escalation and stops a write that
     /// would go past it.
     pub scope: Option<Scope>,
+    /// Manual edits to keep (Settings → Agent → Ask before overwriting manual edits).
+    pub keep: Option<KeepGuard>,
     pub limits: RunLimits,
 }
 
@@ -158,6 +194,8 @@ pub enum RunEndStatus {
     Limit,
     /// The Editor stopped: the change is bigger than its scope.
     Escalated,
+    /// Stopped before changing the user's manual edits; the user is asked.
+    ManualEdits,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -175,6 +213,8 @@ pub struct RunOutcome {
     pub final_text: String,
     /// Why the Editor stopped (status Escalated).
     pub escalation: Option<String>,
+    /// Manual edits the run stopped before changing (status ManualEdits).
+    pub overwrite: Vec<String>,
 }
 
 static PARTIAL_PATH: LazyLock<Regex> =
@@ -254,6 +294,7 @@ pub async fn run<M: ChatModel>(
         limit_reason: None,
         final_text: String::new(),
         escalation: None,
+        overwrite: vec![],
     };
     let note_write = |written: &mut Vec<String>, path: &str, obs: &mut dyn Observer| {
         if !written.iter().any(|p| p == path) {
@@ -415,6 +456,39 @@ pub async fn run<M: ChatModel>(
                     name: tools::WRITE_FILE.into(),
                     path: Some(a.path.clone()),
                 });
+                let hits = input.keep.as_ref().map_or_else(Vec::new, |g| {
+                    tools::planned_write(
+                        fs,
+                        tools::WRITE_FILE,
+                        &serde_json::json!({ "path": a.path, "content": a.content }).to_string(),
+                    )
+                    .map_or_else(Vec::new, |(p, old, new)| g.hits(&p, &old, &new))
+                });
+                if !hits.is_empty() {
+                    let args =
+                        serde_json::json!({ "path": a.path, "content": a.content }).to_string();
+                    let skipped = ToolOutput {
+                        ok: false,
+                        result: String::new(),
+                        summary: format!(
+                            "Not written: would change your edit of {}",
+                            hits.join(", ")
+                        ),
+                        path: Some(a.path.clone()),
+                        ..Default::default()
+                    };
+                    obs.event(AgentEvent::ToolFinished {
+                        result: result_of(call_id, tools::WRITE_FILE, &args, skipped, 0),
+                    });
+                    if input.keep.as_ref().is_some_and(|g| g.ask) {
+                        for h in hits {
+                            if !out.overwrite.contains(&h) {
+                                out.overwrite.push(h);
+                            }
+                        }
+                    }
+                    continue;
+                }
                 let t0 = Instant::now();
                 let w = tools::write(fs, &a.path, &a.content);
                 let ms = t0.elapsed().as_millis() as u32;
@@ -427,7 +501,11 @@ pub async fn run<M: ChatModel>(
                     note_write(&mut out.written, &p, obs);
                 }
             }
-            out.status = RunEndStatus::Done;
+            out.status = if out.overwrite.is_empty() {
+                RunEndStatus::Done
+            } else {
+                RunEndStatus::ManualEdits
+            };
             break;
         }
 
@@ -469,9 +547,55 @@ pub async fn run<M: ChatModel>(
                     out.escalation = Some(reason);
                 }
             }
-            if out.escalation.is_some() || cancelled || cancel.is_cancelled() {
+            // A write that would undo the user's manual edits.
+            let mut refused: Vec<String> = vec![];
+            if out.escalation.is_none()
+                && out.overwrite.is_empty()
+                && !cancelled
+                && !cancel.is_cancelled()
+                && let Some(g) = &input.keep
+                && let Some((path, old, new)) = tools::planned_write(fs, name, args)
+            {
+                let hits = g.hits(&path, &old, &new);
+                if g.ask {
+                    out.overwrite = hits;
+                } else {
+                    refused = hits;
+                }
+            }
+            if !refused.is_empty() {
+                let result = format!(
+                    "Not applied: this would undo the user's own manual edits ({}). The user chose to keep them: make the change without altering those parts (re-read the file if needed).",
+                    refused.join(", ")
+                );
+                messages.push(tool_message(&tc.id, result.clone()));
+                let skipped = ToolOutput {
+                    ok: false,
+                    result,
+                    summary: format!("Kept your edit of {}", refused.join(", ")),
+                    path: tools::path_of(args),
+                    ..Default::default()
+                };
+                obs.event(AgentEvent::ToolFinished {
+                    result: result_of(tc.id.clone(), name, args, skipped, 0),
+                });
+                continue;
+            }
+            if out.escalation.is_some()
+                || !out.overwrite.is_empty()
+                || cancelled
+                || cancel.is_cancelled()
+            {
                 // Every tool call needs an answer, or the history is invalid.
-                let (result, summary) = if let Some(reason) = &out.escalation {
+                let (result, summary) = if !out.overwrite.is_empty() {
+                    (
+                        format!(
+                            "Stopped: this would change edits the user made by hand ({}). The user is asked whether to allow it.",
+                            out.overwrite.join(", ")
+                        ),
+                        "Stopped: would change your manual edits".to_string(),
+                    )
+                } else if let Some(reason) = &out.escalation {
                     (
                         format!(
                             "Stopped: this is beyond the Editor's scope. {reason} The user can hand the request to the Design lead."
@@ -524,6 +648,10 @@ pub async fn run<M: ChatModel>(
         }
         if out.escalation.is_some() {
             out.status = RunEndStatus::Escalated;
+            break;
+        }
+        if !out.overwrite.is_empty() {
+            out.status = RunEndStatus::ManualEdits;
             break;
         }
     }

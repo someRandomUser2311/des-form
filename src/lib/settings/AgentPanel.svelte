@@ -61,6 +61,14 @@
 			<div class="lbl"><b>Max tokens per run</b><span>Input and output across all steps.</span></div>
 			<div class="ctl"><input class="input num wide" type="number" min="10000" max="10000000" step="10000" aria-label="Max tokens per run" value={s.maxTokens} onchange={(e) => save({ maxTokens: num(e) })} /></div>
 		</div>
+		<div class="set-row">
+			<div class="lbl">
+				<b>Ask before overwriting manual edits</b><span>If the agent wants to change something you edited by hand (text, a style, a link or image), it stops and asks first.</span>
+			</div>
+			<div class="ctl">
+				<label class="switch"><input type="checkbox" aria-label="Ask before overwriting manual edits" checked={s.askBeforeOverwrite} onchange={(e) => save({ askBeforeOverwrite: (e.currentTarget as HTMLInputElement).checked })} /><span></span></label>
+			</div>
+		</div>
 	</div>
 	<div class="card">
 		<div class="card-head"><Gauge size={15} class="muted" /><h3 class="grow">Context &amp; compaction</h3><span class="xs subtle">The chat shows how full the context is, as a %</span></div>

@@ -1,27 +1,37 @@
 <!--
 	The Studio's right-hand panel (requirements SE-1…SE-3, SM-2): the selected
-	element's breadcrumb, source location, HTML and key computed styles, and
-	Layers, the page's element tree.
+	element's breadcrumb, source location, HTML and key computed styles; manual
+	edits (ME-1…ME-4: text, styles, link and image, delete, duplicate, move);
+	and Layers, the page's element tree.
 -->
 <script lang="ts">
 	import {
+		ArrowDown,
 		ArrowDownToLine,
 		ArrowLeft,
 		ArrowRight,
+		ArrowUp,
 		ArrowUpToLine,
 		ChevronDown,
 		ChevronRight,
 		Copy,
+		CopyPlus,
 		FileCode2,
 		Layers,
 		MousePointerClick,
 		ScanSearch,
+		Pencil,
 		Sparkles,
+		Trash2,
 		TriangleAlert,
+		Type,
+		Undo2,
 		X
 	} from '@lucide/svelte';
 	import { tick } from 'svelte';
 	import type { ElementHtml, PreviewApi } from '#lib/ipc/preview.ts';
+	import StylePanel from '#lib/studio/edit/StylePanel.svelte';
+	import type { EditHooks } from '#lib/studio/edit/hooks.ts';
 	import { toasts } from '#lib/ui/toast.svelte.ts';
 	import type { Inspection } from './inspection.svelte.ts';
 	import { styleGroups } from './styles.ts';
@@ -36,9 +46,11 @@
 		/** Put the cursor in the composer (the selection is already attached). */
 		onAsk: () => void;
 		onClose: () => void;
+		/** Manual editing; without it the panel only inspects. */
+		editing?: EditHooks;
 	}
 
-	let { insp, api, projectId, onOpenCode, onAsk, onClose }: Props = $props();
+	let { insp, api, projectId, onOpenCode, onAsk, onClose, editing }: Props = $props();
 
 	let tab = $state<'inspect' | 'layers'>('inspect');
 	let source = $state<ElementHtml | null>(null);
@@ -212,7 +224,34 @@
 						<span class="spacer"></span>
 						<button class="btn sm" onclick={onAsk} data-tip="It's attached to your next message"><Sparkles size={14} />Ask the agent</button>
 					</div>
+					{#if editing && one.kind === 'source'}
+						{@const el = one.el}
+						<div class="nav-btns edit-btns" role="group" aria-label="Edit element">
+							<button class="btn ghost icon sm" aria-label="Edit text" data-tip={el.textEditable ? 'Edit the text in place  T' : 'Only elements with plain text can be edited in place'} disabled={!el.textEditable} onclick={() => editing.onEditText(el.id)}><Type /></button>
+							<button class="btn ghost icon sm" aria-label="Duplicate" data-tip="Duplicate  ⌘D" disabled={!el.confident} onclick={() => editing.onEdit(el.id, { kind: 'duplicate' })}><CopyPlus /></button>
+							<button class="btn ghost icon sm" aria-label="Move up" data-tip="Swap with the previous sibling  ⌥↑" disabled={!el.confident || !can('prev')} onclick={() => editing.onEdit(el.id, { kind: 'move', up: true })}><ArrowUp /></button>
+							<button class="btn ghost icon sm" aria-label="Move down" data-tip="Swap with the next sibling  ⌥↓" disabled={!el.confident || !can('next')} onclick={() => editing.onEdit(el.id, { kind: 'move', up: false })}><ArrowDown /></button>
+							<span class="spacer"></span>
+							<button class="btn ghost icon sm danger" aria-label="Delete" data-tip="Delete from the source  ⌫" disabled={!el.confident || el.tag === 'body'} onclick={() => editing.onEdit(el.id, { kind: 'delete' })}><Trash2 /></button>
+						</div>
+					{/if}
 				</div>
+
+				{#if editing && one.kind === 'source'}
+					<StylePanel
+						{api}
+						{projectId}
+						file={insp.file}
+						hash={insp.map?.hash ?? ''}
+						el={one.el}
+						{details}
+						tokens={editing.tokens}
+						dsName={editing.dsName}
+						files={editing.files}
+						onLive={editing.onLive}
+						onEdit={(edit) => editing.onEdit(one.id, edit)}
+					/>
+				{/if}
 
 				{#if details?.text}
 					<div class="isec">
@@ -237,7 +276,7 @@
 					{/if}
 				</div>
 
-				{#each groups as g (g.title)}
+				{#each editing && one.kind === 'source' ? [] : groups as g (g.title)}
 					<div class="isec">
 						<div class="isec-h">{g.title}</div>
 						<dl class="styles">
@@ -250,6 +289,17 @@
 				{/each}
 			{/if}
 		</div>
+		{#if editing}
+			<div class="edits-foot" data-testid="edits-foot">
+				<Pencil size={14} class="subtle" />
+				<span class="small muted grow">
+					{#if editing.count}<b>{editing.count}</b> manual edit{editing.count === 1 ? '' : 's'} · saved as revisions{:else}No manual edits yet{/if}
+				</span>
+				{#if editing.count}
+					<button class="btn sm" disabled={!editing.canUndo} onclick={editing.onUndo} data-tip="Undo the last change  ⌘Z"><Undo2 size={14} />Undo</button>
+				{/if}
+			</div>
+		{/if}
 	{:else}
 		<div class="scroll layers" role="tabpanel" tabindex="-1" aria-label="Layers" bind:this={layersEl} onmouseleave={() => (insp.highlight = null)}>
 			{#if !rows.length}
@@ -299,6 +349,22 @@
 </aside>
 
 <style>
+	.edits-foot {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		padding: 8px 14px;
+		min-height: 42px;
+		border-top: 1px solid var(--border);
+		background: var(--surface);
+	}
+	.edit-btns {
+		padding-top: 6px;
+		border-top: 1px dashed var(--border);
+	}
+	.danger:not(:disabled):hover {
+		color: var(--danger);
+	}
 	.inspector {
 		display: flex;
 		flex-direction: column;

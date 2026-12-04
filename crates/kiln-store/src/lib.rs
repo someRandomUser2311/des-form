@@ -6,6 +6,7 @@
 
 mod chat;
 mod compaction;
+mod manual;
 mod migrations;
 mod models;
 mod projects;
@@ -25,6 +26,7 @@ pub use chat::{
     ToolStatus,
 };
 pub use compaction::CompactionRow;
+pub use manual::ManualEdit;
 pub use models::{Detected, ModelPatch, ModelRow, ModelSource, TokenParam};
 pub use projects::{ChatRow, ProjectKind, ProjectRow};
 pub use providers::{HeaderRow, ProviderKind, ProviderRow, TestResult};

@@ -64,6 +64,8 @@ pub struct RunRow {
     pub route_reason: Option<String>,
     /// Set when the Editor stopped because the change grew beyond its scope.
     pub escalation: Option<String>,
+    /// Manual edits the run stopped before changing (the user is asked).
+    pub overwrite: Vec<String>,
     #[cfg_attr(feature = "specta", specta(type = specta_typescript::Number))]
     pub started_at: i64,
     #[cfg_attr(feature = "specta", specta(type = Option<specta_typescript::Number>))]
@@ -96,6 +98,7 @@ impl RunRow {
             role: AgentRole::Lead,
             route_reason: None,
             escalation: None,
+            overwrite: Vec::new(),
             started_at: now_ms(),
             ended_at: None,
         }
@@ -113,6 +116,7 @@ pub struct RunEnd {
     pub error: Option<String>,
     pub limit_reason: Option<String>,
     pub escalation: Option<String>,
+    pub overwrite: Vec<String>,
 }
 
 /// An image attached to a user message. The bytes live in app data.
@@ -252,7 +256,7 @@ pub struct ToolCallRow {
     pub created_at: i64,
 }
 
-const RUN_COLS: &str = "id, project_id, chat_id, status, model_id, model_name, provider_name, steps, prompt_tokens, completion_tokens, base_revision_id, revision_id, error, limit_reason, started_at, ended_at, role, route_reason, escalation";
+const RUN_COLS: &str = "id, project_id, chat_id, status, model_id, model_name, provider_name, steps, prompt_tokens, completion_tokens, base_revision_id, revision_id, error, limit_reason, started_at, ended_at, role, route_reason, escalation, overwrite";
 const MSG_COLS: &str = "id, chat_id, run_id, seq, role, text, reasoning, tool_calls, tool_call_id, notice, model, created_at, agent_role, attachments, compacted_by";
 const TOOL_COLS: &str = "id, run_id, message_id, call_id, name, args, status, summary, path, added, removed, ms, created_at";
 
@@ -277,6 +281,10 @@ fn run_from_row(r: &Row<'_>) -> rusqlite::Result<RunRow> {
         role: AgentRole::parse(&r.get::<_, String>(16)?).unwrap_or_default(),
         route_reason: r.get(17)?,
         escalation: r.get(18)?,
+        overwrite: r
+            .get::<_, Option<String>>(19)?
+            .and_then(|j| serde_json::from_str(&j).ok())
+            .unwrap_or_default(),
     })
 }
 
@@ -354,7 +362,7 @@ impl Store {
 
     pub fn insert_run(&self, run: &RunRow) -> Result<()> {
         self.conn().execute(
-            &format!("INSERT INTO runs ({RUN_COLS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)"),
+            &format!("INSERT INTO runs ({RUN_COLS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)"),
             params![
                 run.id,
                 run.project_id,
@@ -374,7 +382,9 @@ impl Store {
                 run.ended_at,
                 run.role.as_str(),
                 run.route_reason,
-                run.escalation
+                run.escalation,
+                (!run.overwrite.is_empty())
+                    .then(|| serde_json::to_string(&run.overwrite).unwrap_or_default())
             ],
         )?;
         Ok(())
@@ -414,7 +424,8 @@ impl Store {
     pub fn finish_run(&self, id: &str, end: &RunEnd) -> Result<RunRow> {
         self.conn().execute(
             "UPDATE runs SET status = ?2, steps = ?3, prompt_tokens = ?4, completion_tokens = ?5,
-               revision_id = ?6, error = ?7, limit_reason = ?8, ended_at = ?9, escalation = ?10 WHERE id = ?1",
+               revision_id = ?6, error = ?7, limit_reason = ?8, ended_at = ?9, escalation = ?10,
+               overwrite = ?11 WHERE id = ?1",
             params![
                 id,
                 end.status.unwrap_or(RunStatus::Done).as_str(),
@@ -425,7 +436,9 @@ impl Store {
                 end.error,
                 end.limit_reason,
                 now_ms(),
-                end.escalation
+                end.escalation,
+                (!end.overwrite.is_empty())
+                    .then(|| serde_json::to_string(&end.overwrite).unwrap_or_default())
             ],
         )?;
         self.run(id)

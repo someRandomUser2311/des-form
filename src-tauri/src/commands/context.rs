@@ -41,6 +41,8 @@ pub struct AgentSettings {
     pub compact_at: u32,
     /// Turns that stay word for word.
     pub keep_turns: u32,
+    /// Stop and ask before the agent changes something the user edited by hand.
+    pub ask_before_overwrite: bool,
 }
 
 impl Default for AgentSettings {
@@ -52,6 +54,7 @@ impl Default for AgentSettings {
             auto_compact: true,
             compact_at: 85,
             keep_turns: 4,
+            ask_before_overwrite: true,
         }
     }
 }
@@ -64,6 +67,7 @@ impl AgentSettings {
             auto_compact: self.auto_compact,
             compact_at: self.compact_at.clamp(50, 95),
             keep_turns: self.keep_turns.clamp(1, 20),
+            ask_before_overwrite: self.ask_before_overwrite,
         }
     }
 
@@ -989,6 +993,7 @@ mod tests {
             auto_compact: false,
             compact_at: 99,
             keep_turns: 50,
+            ask_before_overwrite: true,
         }
         .clamped();
         assert_eq!(

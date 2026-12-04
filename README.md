@@ -106,6 +106,28 @@ In Select mode (V), click an element in the preview to select it. ⇧-click adds
 
 `tests/e2e/inspect.spec.ts` drives all of this on the spike site through preview-devserver, with a script-created toast as the runtime element.
 
+### Manual edits (M8)
+
+Every manual edit is a byte-range patch to the source. The rest of the file is left byte for byte as it was, and each edit is saved as its own revision, so ⌘Z / ⌘⇧Z undo and redo it.
+
+- **Text:** double-click plain text in the preview (or press **T** with the element selected), type, then ↵ to save or Esc to cancel.
+- **Style panel** (Inspector, for elements with a source line). It covers typography, colours, background, radius, border, size, and margin and padding per side.
+  - Changes show in the preview as you type and are written on ↵ or when you leave the field.
+  - With **Snap to tokens** on, a value within 2px of a token in `tokens.css` becomes `var(--token)`.
+  - Values that are not tokens are flagged **raw**.
+- **Where a style change goes:**
+  - If the element's class rule is used only by that element, the change goes to the rule.
+  - If several elements use the rule, Kiln asks first: **All N** changes the rule, **Only this one** writes it to the element's `style` attribute.
+  - You can set where changes go for the selected element under "Write style changes to".
+- **Link and image:** edit `href`, `src` and `alt` in place. Project pages and images are offered as suggestions.
+- **Structure:** duplicate (⌘D), move up or down (⌥↑ / ⌥↓) and delete (⌫). These work only on elements with a clear start and end in the source; an element missing its end tag can't be moved.
+- **Ask before overwriting manual edits** (Settings → Agent, on by default):
+  - If the agent wants to change text, a style or an attribute you edited by hand, the run stops and the chat asks **Let it change them** or **Keep my edits**.
+  - With "Keep", the agent's writes that would undo your edit are refused.
+  - Kept edits are stored per project. One stops being guarded once its text is no longer in the file.
+
+`tests/e2e/edit.spec.ts` makes each kind of edit on a copy of the spike site and checks the exact bytes that changed on disk.
+
 ### Tooltips and tours
 
 Every button and control has a short tooltip on hover or keyboard focus. Add one to a new control with `data-tip="What it does"`; text after two spaces is shown as a shortcut (`data-tip="Undo  ⌘Z"`), and `data-tip-side` picks a side. One layer (`src/lib/ui/Tooltip.svelte`) draws them all and flips them to stay on screen.

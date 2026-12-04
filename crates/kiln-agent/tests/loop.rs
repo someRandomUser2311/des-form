@@ -68,6 +68,7 @@ fn input(prompt: &str, use_tools: bool, history: Vec<Message>) -> RunInput {
         use_tools,
         tool_set: ToolSet::Full,
         scope: None,
+        keep: None,
         limits: RunLimits::default(),
     }
 }
@@ -452,4 +453,77 @@ async fn plan_phase_is_read_only_and_vision_gets_no_tools() {
             .get("tools")
             .is_none()
     );
+}
+
+fn guarded(ask: bool) -> RunInput {
+    RunInput {
+        keep: Some(KeepGuard {
+            edits: vec![KeptEdit {
+                path: "index.html".into(),
+                snippet: "Small-batch coffee, roasted on Tuesdays.".into(),
+                what: "text of h1.title".into(),
+            }],
+            ask,
+        }),
+        ..editor("Make the title shorter")
+    }
+}
+
+#[tokio::test]
+async fn asks_before_changing_a_manual_edit() {
+    let server = MockServer::start(0).await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    seed(dir.path());
+    let fs = FolderFs::new(dir.path());
+    let mut log = Log::default();
+    let out = run(
+        &client(&server),
+        &fs,
+        None,
+        guarded(true),
+        &CancellationToken::new(),
+        &mut log,
+    )
+    .await;
+    assert_eq!(out.status, RunEndStatus::ManualEdits, "{out:?}");
+    assert_eq!(out.overwrite, ["text of h1.title"]);
+    assert!(out.written.is_empty());
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("index.html")).unwrap(),
+        mockllm::agent::INDEX_HTML
+    );
+    let last = log.finished().last().cloned().unwrap();
+    assert_eq!((last.name.as_str(), last.ok), ("edit_file", false));
+}
+
+#[tokio::test]
+async fn keeps_a_manual_edit_the_user_chose_to_keep() {
+    let server = MockServer::start(0).await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    seed(dir.path());
+    let fs = FolderFs::new(dir.path());
+    let mut log = Log::default();
+    let out = run(
+        &client(&server),
+        &fs,
+        None,
+        guarded(false),
+        &CancellationToken::new(),
+        &mut log,
+    )
+    .await;
+    assert_eq!(out.status, RunEndStatus::Done, "{out:?}");
+    assert!(out.written.is_empty());
+    let refused = log
+        .finished()
+        .into_iter()
+        .find(|r| r.name == "edit_file")
+        .unwrap();
+    assert!(
+        !refused.ok
+            && refused
+                .summary
+                .contains("Kept your edit of text of h1.title")
+    );
+    assert!(refused.content.contains("chose to keep them"));
 }

@@ -322,6 +322,8 @@
 		/** Just the text: no selection, images or menu choices (Continue, the brief). */
 		bare?: boolean;
 		escalatedFrom?: string;
+		/** The answer to a run that stopped before changing manual edits. */
+		manualEdits?: 'allow' | 'keep';
 	}
 
 	async function send(text: string, opts: SendOpts = {}) {
@@ -332,7 +334,7 @@
 		stick = true;
 		const fromComposer = prompt === draft.trim() && !opts.bare && !opts.escalatedFrom;
 		const request: SendRequest = opts.bare || opts.escalatedFrom
-			? { prompt, escalatedFrom: opts.escalatedFrom ?? null }
+			? { prompt, escalatedFrom: opts.escalatedFrom ?? null, manualEdits: opts.manualEdits ?? null }
 			: {
 					prompt,
 					pin: $state.snapshot(pin),
@@ -651,6 +653,25 @@
 						</div>
 					{:else if run.status === 'cancelled'}
 						<div class="xs subtle">Stopped.</div>
+					{/if}
+					{#if run.overwrite.length}
+						{@const list = run.overwrite.join(', ')}
+						<div class="callout warning small slim escalate" data-testid="overwrite-ask">
+							<span class="icon-sm"><TriangleAlert /></span>
+							<div class="grow">
+								<div><b>The agent wants to change your manual edits:</b> {list}.</div>
+								{#if turn === turns[turns.length - 1]}
+									<div class="row wrap">
+										<button class="btn sm retry" disabled={running} onclick={() => send(`Go ahead: you may change my manual edits (${list}).`, { bare: true, manualEdits: 'allow' })} data-tip="The agent continues and may change them">
+											Let it change them
+										</button>
+										<button class="btn sm retry" disabled={running} onclick={() => send(`Keep my manual edits (${list}) exactly as they are, and finish the request without changing them.`, { bare: true, manualEdits: 'keep' })} data-tip="The agent continues but can't change them">
+											Keep my edits
+										</button>
+									</div>
+								{/if}
+							</div>
+						</div>
 					{/if}
 					{#if run.escalation}
 						<div class="callout warning small slim escalate">

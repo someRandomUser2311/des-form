@@ -7,8 +7,8 @@ use std::sync::Arc;
 
 use base64::Engine;
 use kiln_agent::{
-    AgentEvent, CONTINUE_PROMPT, DesignDoc, FolderFs, Observer, ProjectFs, PromptInput,
-    RunEndStatus, RunInput, RunLimits, RunOutcome, Scope, ToolSet, system_prompt,
+    AgentEvent, CONTINUE_PROMPT, DesignDoc, FolderFs, KeepGuard, KeptEdit, Observer, ProjectFs,
+    PromptInput, RunEndStatus, RunInput, RunLimits, RunOutcome, Scope, ToolSet, system_prompt,
 };
 use kiln_core::KilnError;
 use kiln_projects::{
@@ -152,6 +152,51 @@ pub struct SendRequest {
     /// The Editor run this message escalates to the Design lead.
     #[serde(default)]
     pub escalated_from: Option<String>,
+    /// The answer to a run that stopped before changing manual edits.
+    #[serde(default)]
+    pub manual_edits: Option<ManualEditsChoice>,
+}
+
+/// What to do about manual edits the agent wants to change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum ManualEditsChoice {
+    /// Let the agent change them (they stop being protected).
+    Allow,
+    /// The agent must work around them.
+    Keep,
+}
+
+/// Manual edits still in their files, for the run's guard. Edits that are gone
+/// (undone, or changed again) are forgotten.
+fn keep_guard(
+    store: &kiln_store::Store,
+    project_id: &str,
+    root: &Path,
+    ask: bool,
+) -> Option<KeepGuard> {
+    let edits = store.manual_edits(project_id).ok()?;
+    let mut gone = vec![];
+    let mut keep = vec![];
+    for e in edits {
+        let present = kiln_preview::resolve_file(root, &e.file)
+            .ok()
+            .and_then(|(p, _)| std::fs::read_to_string(p).ok())
+            .is_some_and(|t| t.contains(&e.snippet));
+        if present {
+            keep.push(KeptEdit {
+                path: e.file,
+                snippet: e.snippet,
+                what: e.what,
+            });
+        } else {
+            gone.push(e.what);
+        }
+    }
+    if !gone.is_empty() {
+        let _ = store.forget_manual_edits(project_id, Some(&gone));
+    }
+    (!keep.is_empty()).then_some(KeepGuard { edits: keep, ask })
 }
 
 const MAX_IMAGES: usize = 6;
@@ -642,6 +687,7 @@ fn run_input(
         use_tools,
         tool_set,
         scope,
+        keep: None,
         limits,
     }
 }
@@ -660,6 +706,7 @@ fn merge(total: &mut RunOutcome, phase: RunOutcome) {
     total.error = phase.error;
     total.limit_reason = phase.limit_reason;
     total.escalation = phase.escalation;
+    total.overwrite = phase.overwrite;
     if !phase.final_text.is_empty() {
         total.final_text = phase.final_text;
     }
@@ -893,6 +940,17 @@ pub async fn agent_send(
     );
     let design = design_doc(project.design_system_id.as_deref());
     let limits = settings.limits();
+    let keep = match request.manual_edits {
+        Some(ManualEditsChoice::Allow) => {
+            let _ = state.store().forget_manual_edits(&project_id, None);
+            None
+        }
+        Some(ManualEditsChoice::Keep) => keep_guard(&state.store(), &project_id, &root, false),
+        None if settings.ask_before_overwrite => {
+            keep_guard(&state.store(), &project_id, &root, true)
+        }
+        None => None,
+    };
     let mut text_for_model = with_selection(&prompt, &root, &request.selection);
     if let Some(from) = &request.escalated_from {
         let reason = state
@@ -946,6 +1004,7 @@ pub async fn agent_send(
         limit_reason: None,
         final_text: String::new(),
         escalation: None,
+        overwrite: vec![],
     };
     let history_msgs = history(&prior, summary.as_ref().map(|c| c.summary.as_str()));
     let phase_event = |r: &Resolved, role: AgentRole, step: &str| {
@@ -1105,7 +1164,7 @@ pub async fn agent_send(
         };
         // The plan phase's own messages aren't replayed: the Editor gets the
         // plan in its prompt.
-        let input = run_input(
+        let mut input = run_input(
             system,
             history_msgs,
             msg,
@@ -1115,6 +1174,7 @@ pub async fn agent_send(
             scope.filter(|_| use_tools),
             limits,
         );
+        input.keep = keep;
         let out =
             kiln_agent::run(&client, &fs, design.as_ref(), input, &cancel, &mut persist).await;
         merge(&mut total, out);
@@ -1129,7 +1189,7 @@ pub async fn agent_send(
         .snapshot_run(state.db(), &project_id, &fallback, &run.id)
         .map_err(project_err)?;
     let status = match out.status {
-        RunEndStatus::Done | RunEndStatus::Escalated => RunStatus::Done,
+        RunEndStatus::Done | RunEndStatus::Escalated | RunEndStatus::ManualEdits => RunStatus::Done,
         RunEndStatus::Error => RunStatus::Error,
         RunEndStatus::Cancelled => RunStatus::Cancelled,
         RunEndStatus::Limit => RunStatus::Limit,
@@ -1147,6 +1207,7 @@ pub async fn agent_send(
                 error: out.error.clone(),
                 limit_reason: out.limit_reason.clone(),
                 escalation: out.escalation.clone(),
+                overwrite: out.overwrite.clone(),
             },
         )
         .map_err(db_err)?;

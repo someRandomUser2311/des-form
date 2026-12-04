@@ -3,7 +3,14 @@
 use rusqlite_migration::{M, Migrations};
 
 pub(crate) fn migrations() -> Migrations<'static> {
-    Migrations::new(vec![M::up(V1), M::up(V2), M::up(V3), M::up(V4), M::up(V5)])
+    Migrations::new(vec![
+        M::up(V1),
+        M::up(V2),
+        M::up(V3),
+        M::up(V4),
+        M::up(V5),
+        M::up(V6),
+    ])
 }
 
 /// v1 (M2): settings, providers, models, usage log.
@@ -234,4 +241,20 @@ ALTER TABLE messages ADD COLUMN compacted_by TEXT;  -- the compaction that repla
 
 ALTER TABLE chats ADD COLUMN token_family TEXT;     -- tokenizer family of the ratio below
 ALTER TABLE chats ADD COLUMN token_ratio REAL;      -- provider-reported / estimated prompt tokens
+"#;
+
+/// v6 (M8): manual edits the agent asks about before changing, and the run
+/// that stopped to ask.
+const V6: &str = r#"
+CREATE TABLE manual_edits (
+    id         INTEGER PRIMARY KEY,
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    file       TEXT NOT NULL,
+    snippet    TEXT NOT NULL,                   -- text the edit left in the file
+    what       TEXT NOT NULL,                   -- "color of h1.title"
+    created_at INTEGER NOT NULL
+);
+CREATE INDEX manual_edits_project ON manual_edits(project_id);
+
+ALTER TABLE runs ADD COLUMN overwrite TEXT;      -- JSON: manual edits the run stopped before changing
 "#;

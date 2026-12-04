@@ -7,7 +7,7 @@
 		type Rect,
 		type ToBridge
 	} from '#lib/bridge/protocol.ts';
-	import type { PreviewApi } from '#lib/ipc/preview.ts';
+	import { PreviewError, type EditResult, type ElementEdit, type PreviewApi } from '#lib/ipc/preview.ts';
 	import { Inspection } from '#lib/studio/inspect/inspection.svelte.ts';
 	import { elementLabel, fileFromPath, type SelectedElement } from './label.ts';
 
@@ -31,12 +31,14 @@
 		onFile?: (file: string) => void;
 		/** An inline edit was written to this file. */
 		onEdited?: (file: string) => void;
+		/** An in-place text edit was saved (it's recorded as a revision). */
+		onTextEdited?: (file: string) => void;
 		/** The selected elements changed. */
 		onSelection?: (els: SelectedElement[]) => void;
 		/** Shared selection; the canvas keeps its own when none is given. */
 		inspection?: Inspection;
 		/** A navigation key pressed while the preview had focus. */
-		onKey?: (key: { key: string; shift: boolean; meta: boolean }) => void;
+		onKey?: (key: { key: string; shift: boolean; meta: boolean; alt: boolean }) => void;
 	}
 
 
@@ -53,6 +55,7 @@
 		onScale,
 		onFile,
 		onEdited,
+		onTextEdited,
 		onSelection,
 		inspection,
 		onKey: onForwardedKey
@@ -244,7 +247,7 @@
 				}
 				break;
 			case 'key':
-				if (onForwardedKey) onForwardedKey({ key: msg.key, shift: msg.shift, meta: msg.meta });
+				if (onForwardedKey) onForwardedKey({ key: msg.key, shift: msg.shift, meta: msg.meta, alt: msg.alt });
 				else if (msg.key === 'Escape') insp.clear();
 				break;
 			case 'rects':
@@ -290,7 +293,10 @@
 					: `No change to ${id}`
 			);
 			insp.map = { ...map, hash: out.hash };
-			if (out.changed) onEdited?.(file);
+			if (out.changed) {
+				onEdited?.(file);
+				onTextEdited?.(file);
+			}
 		} catch (e) {
 			onEvent?.(`Edit failed: ${(e as Error).message}. Reloading the page.`, 'error');
 			// Setting src (even to the same URL) reloads the page with the unchanged source.
@@ -303,6 +309,65 @@
 	// Standalone (the debug page): Escape clears. The Studio handles its own keys.
 	function onKey(e: KeyboardEvent) {
 		if (!inspection && e.key === 'Escape' && insp.selected.length) insp.clear();
+	}
+
+	/** Show a style change before it's written; `null` takes it back. */
+	export function liveStyle(selector: string, prop: string, value: string | null) {
+		post({ type: 'liveStyle', selector, prop, value });
+	}
+
+	export function clearLive() {
+		post({ type: 'clearLive' });
+	}
+
+	/** Start editing an element's text in place (as a double-click does). */
+	export function editTextOf(id: string): boolean {
+		const p = insp.get(id);
+		if (p?.kind !== 'source' || !p.el.textEditable) return false;
+		editingId = id;
+		post({ type: 'beginEdit', id });
+		return true;
+	}
+
+	/**
+	 * Apply a manual edit to the page's source. The page reloads (or, when only
+	 * stylesheets changed, swaps them), and the selection follows the element.
+	 */
+	export async function applyEdit(id: string, edit: ElementEdit): Promise<EditResult | null> {
+		const map = insp.map;
+		if (!map || busy) return null;
+		busy = true;
+		try {
+			const out = await api.editElement(projectId, file, id, edit, map.hash);
+			if (!out.changed) {
+				clearLive();
+				return out;
+			}
+			onEvent?.(`${out.label} · ${out.files.join(', ')}`);
+			insp.map = { ...map, hash: out.hash };
+			if (out.files.includes(file)) {
+				// Ids after the edit point change; keep the one the backend names
+				// (it's checked against the new element map once the page reloads).
+				insp.selected = out.select ? [out.select] : [];
+				reloadNow();
+			} else {
+				await reloadStyles(out.files);
+				clearLive();
+			}
+			for (const f of out.files) onEdited?.(f);
+			return out;
+		} catch (e) {
+			clearLive();
+			const conflict = e instanceof PreviewError && e.kind === 'conflict';
+			onEvent?.(
+				conflict ? `${file} changed on disk; reloaded the page. Try the edit again.` : `Edit failed: ${(e as Error).message}`,
+				'error'
+			);
+			if (conflict) reloadNow();
+			return null;
+		} finally {
+			busy = false;
+		}
 	}
 
 	/** Take one element out of the selection (from the composer's chip). */

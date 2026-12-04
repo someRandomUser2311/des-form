@@ -174,7 +174,7 @@ pub fn edit_text(
 }
 
 /// Write via a temp file in the same folder and rename, so readers never see half a file.
-fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("file");
     let tmp = path.with_file_name(format!(".{name}.kiln-tmp"));
     std::fs::write(&tmp, bytes)?;

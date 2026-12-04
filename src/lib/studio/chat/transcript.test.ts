@@ -37,6 +37,7 @@ const run = (status: RunRow['status'] = 'done'): RunRow => ({
 	role: 'lead',
 	routeReason: 'open-ended request',
 	escalation: null,
+	overwrite: [],
 	startedAt: 0,
 	endedAt: 1
 });

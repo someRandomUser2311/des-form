@@ -14,7 +14,9 @@ describe('parseFromBridge', () => {
 		expect(
 			parseFromBridge({ type: 'inspected', id: 'e4', rect: { x: 0, y: 0, w: 10, h: 5 }, styles: { display: 'block', color: 'rgb(0, 0, 0)' }, text: 'Hi', childCount: 2 })
 		).not.toBeNull();
-		expect(parseFromBridge({ type: 'key', key: 'Enter', shift: true, meta: false })).not.toBeNull();
+		expect(parseFromBridge({ type: 'key', key: 'Enter', shift: true, meta: false, alt: false })).not.toBeNull();
+		expect(parseFromBridge({ type: 'key', key: 'ArrowUp', shift: false, meta: false, alt: true })).not.toBeNull();
+		expect(parseFromBridge({ type: 'key', key: 'Enter', shift: true, meta: false })).toBeNull();
 	});
 
 	it('rejects forged or malformed messages', () => {
@@ -25,7 +27,7 @@ describe('parseFromBridge', () => {
 		expect(parseFromBridge({ type: 'click', id: 'r1', rect: null, shift: false, runtime: { ...rt, anchorId: 'r1' } })).toBeNull();
 		expect(parseFromBridge({ type: 'stylesReloaded', matched: -1, ms: 0 })).toBeNull();
 		expect(parseFromBridge({ type: 'inspected', id: 'e1', rect: { x: 0, y: 0, w: 1, h: 1 }, styles: { onclick: 'x' }, text: '', childCount: 0 })).toBeNull();
-		expect(parseFromBridge({ type: 'key', key: 'q', shift: false, meta: true })).toBeNull();
+		expect(parseFromBridge({ type: 'key', key: 'q', shift: false, meta: true, alt: false })).toBeNull();
 		expect(parseFromBridge({ type: 'nope' })).toBeNull();
 		expect(parseFromBridge('hover')).toBeNull();
 	});

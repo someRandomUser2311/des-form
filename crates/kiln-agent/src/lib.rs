@@ -13,6 +13,7 @@ pub use model::ChatModel;
 pub use prompt::{CONTINUE_PROMPT, PromptInput, system_prompt};
 pub use route::{Route, RouteInput, Routing, route};
 pub use run::{
-    AgentEvent, Observer, RunEndStatus, RunInput, RunLimits, RunOutcome, Scope, ToolResult, run,
+    AgentEvent, KeepGuard, KeptEdit, Observer, RunEndStatus, RunInput, RunLimits, RunOutcome,
+    Scope, ToolResult, run,
 };
 pub use tools::{DesignDoc, ToolSet};

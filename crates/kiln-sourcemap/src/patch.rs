@@ -24,6 +24,14 @@ pub enum PatchError {
     NotTextOnly(ElementId),
     #[error("the file changed since it was loaded")]
     Stale,
+    #[error(
+        "element {0} has no certain extent in the source (an implied end tag or mis-nested markup), so it can't be moved, copied or deleted safely"
+    )]
+    NotStructural(ElementId),
+    #[error("element {0} has no sibling element to swap with there")]
+    NoSibling(ElementId),
+    #[error("invalid {0}")]
+    Invalid(String),
 }
 
 /// True when an element's content is plain text (no child elements or comments),

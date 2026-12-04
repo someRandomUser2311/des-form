@@ -72,6 +72,15 @@ async fn main() {
         .route("/api/elements", get(api_elements).options(preflight))
         .route("/api/element", get(api_element).options(preflight))
         .route("/api/edit-text", post(api_edit_text).options(preflight))
+        .route("/api/file", get(api_file).options(preflight))
+        .route(
+            "/api/edit-element",
+            post(api_edit_element).options(preflight),
+        )
+        .route(
+            "/api/style-targets",
+            get(api_style_targets).options(preflight),
+        )
         .route("/api/asset-mode", post(api_asset_mode).options(preflight))
         .fallback(get(serve))
         .with_state(state);
@@ -155,7 +164,10 @@ fn cors(req_headers: &HeaderMap, mut res: Response) -> Response {
 fn api_error(status: StatusCode, message: impl ToString) -> Response {
     (
         status,
-        Json(json!({ "kind": "invalid", "message": message.to_string() })),
+        Json(json!({
+            "kind": if status == StatusCode::CONFLICT { "conflict" } else { "invalid" },
+            "message": message.to_string()
+        })),
     )
         .into_response()
 }
@@ -285,6 +297,82 @@ async fn api_edit_text(
                 Err(e) => api_error(StatusCode::from_u16(e.status()).unwrap(), e),
             }
         }
+        None => api_error(StatusCode::NOT_FOUND, "project not found"),
+    };
+    cors(&headers, res)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ElementEditReq {
+    project_id: String,
+    file: String,
+    element_id: String,
+    edit: kiln_preview::ElementEdit,
+    base_hash: String,
+}
+
+async fn api_edit_element(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Json(r): Json<ElementEditReq>,
+) -> Response {
+    let res = match root(&state, &r.project_id) {
+        Some(root) => {
+            match kiln_preview::edit_element(&root, &r.file, &r.element_id, &r.edit, &r.base_hash) {
+                Ok(out) => {
+                    println!(
+                        "element edit {}#{}: {} (changed={})",
+                        r.file, r.element_id, out.label, out.changed
+                    );
+                    Json(out).into_response()
+                }
+                Err(e) => api_error(StatusCode::from_u16(e.status()).unwrap(), e),
+            }
+        }
+        None => api_error(StatusCode::NOT_FOUND, "project not found"),
+    };
+    cors(&headers, res)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct FileReq {
+    project_id: String,
+    file: String,
+}
+
+/// A project file as it is on disk (for the code view in browser tests).
+async fn api_file(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Query(q): Query<FileReq>,
+) -> Response {
+    let res = match root(&state, &q.project_id) {
+        Some(root) => match kiln_preview::resolve_file(&root, &q.file)
+            .and_then(|(p, rel)| Ok((std::fs::read_to_string(p)?, rel)))
+        {
+            Ok((text, path)) => {
+                Json(json!({ "path": path, "hash": kiln_sourcemap::doc_hash(&text), "text": text }))
+                    .into_response()
+            }
+            Err(e) => api_error(StatusCode::from_u16(e.status()).unwrap(), e),
+        },
+        None => api_error(StatusCode::NOT_FOUND, "project not found"),
+    };
+    cors(&headers, res)
+}
+
+async fn api_style_targets(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Query(q): Query<ElementReq>,
+) -> Response {
+    let res = match root(&state, &q.project_id) {
+        Some(root) => match kiln_preview::style_targets(&root, &q.file, &q.element_id) {
+            Ok(t) => Json(t).into_response(),
+            Err(e) => api_error(StatusCode::from_u16(e.status()).unwrap(), e),
+        },
         None => api_error(StatusCode::NOT_FOUND, "project not found"),
     };
     cors(&headers, res)

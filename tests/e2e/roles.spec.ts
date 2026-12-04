@@ -111,3 +111,16 @@ test('roles: project overrides and Settings → Model roles', async ({ page, bro
 	await expect.poll(async () => (await calls(page, 'set_routing')).at(-1)?.args.routing).toMatchObject({ planApply: true });
 	if (SHOTS && browserName === 'webkit') await page.screenshot({ path: `${SHOTS}/settings-roles.png`, fullPage: true });
 });
+test('a run that would change manual edits asks first; Keep my edits sends the choice', async ({ page }) => {
+	await openStudio(page);
+	await sendMessage(page, 'Reword the headline [overwrite]');
+	const ask = page.getByTestId('overwrite-ask');
+	await expect(ask).toContainText('The agent wants to change your manual edits: text of h1.title.');
+	await ask.getByRole('button', { name: 'Keep my edits' }).click();
+	await expect(page.locator('.msg-user').nth(1)).toContainText('Keep my manual edits (text of h1.title)');
+	const sends = await calls(page, 'agent_send');
+	expect((sends[1].args.request as Record<string, unknown>).manualEdits).toBe('keep');
+	// The second run finished normally; the question is gone from the last turn.
+	await expect(page.locator('.msg-ai').nth(1)).toContainText('tighten the spacing');
+	await expect(ask.getByRole('button')).toHaveCount(0);
+});

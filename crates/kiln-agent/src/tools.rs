@@ -98,13 +98,24 @@ pub fn definitions_for(has_design_system: bool, set: ToolSet, escalation: bool) 
 /// What a write_file or edit_file call would change, without writing: the
 /// path and lines added/removed. None for other tools or calls that would fail.
 pub fn preview_change(fs: &dyn ProjectFs, name: &str, args: &str) -> Option<(String, u32, u32)> {
+    let (path, old, new) = planned_write(fs, name, args)?;
+    let (add, del) = diffstat(&old, &new);
+    Some((path, add, del))
+}
+
+/// What a write_file or edit_file call would leave in its file: (path, old, new).
+/// None for other tools and for calls that would fail.
+pub fn planned_write(
+    fs: &dyn ProjectFs,
+    name: &str,
+    args: &str,
+) -> Option<(String, String, String)> {
     match name {
         WRITE_FILE => {
             let a: WriteArgs = serde_json::from_str(args).ok()?;
             let path = check_path(&a.path).ok()?;
             let old = fs.read(&path).ok()?.unwrap_or_default();
-            let (add, del) = diffstat(&old, &a.content);
-            Some((path, add, del))
+            Some((path, old, a.content))
         }
         EDIT_FILE => {
             let a: EditArgs = serde_json::from_str(args).ok()?;
@@ -118,8 +129,7 @@ pub fn preview_change(fs: &dyn ProjectFs, name: &str, args: &str) -> Option<(Str
             } else {
                 old.replacen(&a.old_string, &a.new_string, 1)
             };
-            let (add, del) = diffstat(&old, &new);
-            Some((path, add, del))
+            Some((path, old, new))
         }
         _ => None,
     }

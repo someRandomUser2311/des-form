@@ -309,17 +309,47 @@
 		});
 	};
 
-	/** Navigation keys go to the Studio when the preview has focus. */
+	/**
+	 * Styles shown while the user edits them in the Studio, before the file is
+	 * written: one <style> with `!important` rules, keyed by selector and property.
+	 * @type {Map<string, {selector: string, prop: string, value: string}>}
+	 */
+	const live = new Map();
+	/** @type {HTMLStyleElement | null} */
+	let liveSheet = null;
+	const renderLive = () => {
+		if (!live.size) {
+			liveSheet?.remove();
+			liveSheet = null;
+		} else {
+			if (!liveSheet) {
+				liveSheet = document.createElement('style');
+				liveSheet.setAttribute('data-kiln', 'live');
+			}
+			// Last in the document, so it wins over the page's own sheets.
+			if (liveSheet.parentNode !== document.documentElement) document.documentElement.append(liveSheet);
+			liveSheet.textContent = [...live.values()].map((l) => `${l.selector} { ${l.prop}: ${l.value} !important; }`).join('\n');
+		}
+		scheduleRects();
+	};
+	/** Selectors and values come from the Studio's own editors; refuse anything that could break out of a rule. */
+	/** @param {unknown} s @returns {s is string} */
+	const safeCss = (s) => typeof s === 'string' && s.length < 400 && !/[{};<>\\]/.test(s);
+
+	/** Keys the Studio handles while the preview has focus. */
 	/** @param {KeyboardEvent} e */
 	const onKeyDown = (e) => {
-		if (!port || mode !== 'select' || editing || e.altKey || e.ctrlKey) return;
+		if (!port || mode !== 'select' || editing || e.ctrlKey) return;
 		const meta = e.metaKey;
-		const nav = !meta && (e.key === 'Enter' || e.key === 'Tab' || e.key === 'Escape');
-		const undo = meta && (e.key === 'z' || e.key === 'Z');
-		if (!nav && !undo) return;
+		const alt = e.altKey;
+		const k = e.key;
+		const nav = !meta && !alt && (k === 'Enter' || k === 'Tab' || k === 'Escape' || k === 'Backspace' || k === 'Delete');
+		const cmd = meta && !alt && (k === 'z' || k === 'Z' || k === 'd' || k === 'D');
+		const move = alt && !meta && (k === 'ArrowUp' || k === 'ArrowDown');
+		if (!nav && !cmd && !move) return;
 		e.preventDefault();
 		e.stopPropagation();
-		send({ type: 'key', key: e.key, shift: e.shiftKey, meta });
+		send({ type: 'key', key: k, shift: e.shiftKey, meta, alt });
 	};
 
 	/** @param {MessageEvent} e */
@@ -365,6 +395,19 @@
 			}
 			case 'reloadStyles':
 				if (Array.isArray(msg.files)) reloadStyles(msg.files.slice(0, 50).map(String));
+				break;
+			case 'liveStyle': {
+				if (!safeCss(msg.selector) || !/^-?-?[a-z][a-z0-9-]*$/.test(String(msg.prop))) break;
+				const key = `${msg.selector}|${msg.prop}`;
+				if (msg.value === null || msg.value === undefined) live.delete(key);
+				else if (safeCss(msg.value)) live.set(key, { selector: msg.selector, prop: msg.prop, value: msg.value });
+				renderLive();
+				if (selected.length === 1) inspect(selected[0]);
+				break;
+			}
+			case 'clearLive':
+				live.clear();
+				renderLive();
 				break;
 			case 'restoreScroll':
 				pendingScroll = { x: Number(msg.x) || 0, y: Number(msg.y) || 0, until: performance.now() + 2000 };

@@ -70,7 +70,7 @@ export const INSPECT_PROPS = [
 export type InspectProp = (typeof INSPECT_PROPS)[number];
 
 /** Keys the preview passes up when it has focus (select mode, not editing). */
-export const FORWARDED_KEYS = ['Enter', 'Tab', 'Escape', 'z', 'Z'] as const;
+export const FORWARDED_KEYS = ['Enter', 'Tab', 'Escape', 'Backspace', 'Delete', 'z', 'Z', 'd', 'D', 'ArrowUp', 'ArrowDown'] as const;
 
 /** Parent → bridge */
 export type ToBridge =
@@ -86,7 +86,11 @@ export type ToBridge =
 	| { type: 'endEdit'; id: string; revertTo?: string }
 	| { type: 'restoreScroll'; x: number; y: number }
 	/** Re-fetch the stylesheets loaded from these project-relative paths. */
-	| { type: 'reloadStyles'; files: string[] };
+	| { type: 'reloadStyles'; files: string[] }
+	/** Show a style change before it's written (`null` takes it back). */
+	| { type: 'liveStyle'; selector: string; prop: string; value: string | null }
+	/** Drop every live style (the file now has them, or the edit was cancelled). */
+	| { type: 'clearLive' };
 
 /** Bridge → parent */
 export type FromBridge =
@@ -102,7 +106,7 @@ export type FromBridge =
 			text: string;
 			childCount: number;
 	  }
-	| { type: 'key'; key: string; shift: boolean; meta: boolean }
+	| { type: 'key'; key: string; shift: boolean; meta: boolean; alt: boolean }
 	| { type: 'dblclick'; id: string }
 	| { type: 'rects'; rects: Record<string, Rect> }
 	| { type: 'scroll'; x: number; y: number }
@@ -164,7 +168,7 @@ export function parseFromBridge(data: unknown): FromBridge | null {
 			return ok ? (m as FromBridge) : null;
 		}
 		case 'key':
-			return (FORWARDED_KEYS as readonly unknown[]).includes(m.key) && typeof m.shift === 'boolean' && typeof m.meta === 'boolean'
+			return (FORWARDED_KEYS as readonly unknown[]).includes(m.key) && typeof m.shift === 'boolean' && typeof m.meta === 'boolean' && typeof m.alt === 'boolean'
 				? (m as FromBridge)
 				: null;
 		case 'dblclick':

@@ -7,6 +7,7 @@
 mod csp;
 mod edit;
 mod inject;
+mod manual;
 mod mime;
 mod paths;
 
@@ -20,6 +21,10 @@ pub use edit::{
     element_source,
 };
 pub use inject::{element_attr_value, inject_html, parse_element_attr};
+pub use manual::{
+    EditResult, ElementEdit, KeptEdit, StyleRule, StyleTarget, StyleTargets, edit_element,
+    linked_stylesheets, short_name, style_targets,
+};
 pub use mime::content_type;
 pub use paths::{PreviewRoute, parse_route, resolve_file};
 
