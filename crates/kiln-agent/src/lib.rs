@@ -16,4 +16,4 @@ pub use run::{
     AgentEvent, KeepGuard, KeptEdit, Observer, RunEndStatus, RunInput, RunLimits, RunOutcome,
     Scope, ToolResult, run,
 };
-pub use tools::{DesignDoc, ToolSet};
+pub use tools::{CommentReport, DesignDoc, ToolSet};

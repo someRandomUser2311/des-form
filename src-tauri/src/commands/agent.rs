@@ -155,6 +155,22 @@ pub struct SendRequest {
     /// The answer to a run that stopped before changing manual edits.
     #[serde(default)]
     pub manual_edits: Option<ManualEditsChoice>,
+    /// Comments to address (requirements CM-3, CM-4).
+    #[serde(default)]
+    pub comments: Vec<CommentInput>,
+}
+
+/// A comment sent with a message, with what only the preview knows about its element.
+#[derive(Debug, Clone, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct CommentInput {
+    pub id: String,
+    /// Key computed styles of its (first) element.
+    #[serde(default)]
+    pub styles: Vec<(String, String)>,
+    /// A screenshot of the element, `data:image/png;base64,…`.
+    #[serde(default)]
+    pub crop: Option<String>,
 }
 
 /// What to do about manual edits the agent wants to change.
@@ -271,6 +287,102 @@ pub(crate) fn with_selection(prompt: &str, root: &Path, selection: &[SelectionRe
                 "\n`{}` (its source couldn't be found)\n",
                 sel.label
             )),
+        }
+    }
+    s
+}
+
+/// Most comments in one message.
+const MAX_COMMENTS: usize = 30;
+/// Longest element source sent for a commented element.
+const MAX_COMMENT_SOURCE: usize = 4000;
+
+/// The comments section of the message (requirements CM-4, CM-5): each comment
+/// with its file and lines, element HTML, ancestors, key computed styles, id,
+/// and the number of its screenshot when one is attached.
+pub(crate) fn with_comments(
+    root: &Path,
+    comments: &[super::comments::ForAgent],
+    styles: &HashMap<&str, &[(String, String)]>,
+    shots: &HashMap<&str, usize>,
+    use_tools: bool,
+) -> String {
+    let n = comments.len();
+    let mut s = format!(
+        "\n\n## Comments\nThe user left {} on elements in the preview. Address {}. \
+Change only the commented elements unless a comment asks for more.{}\n",
+        if n == 1 {
+            "a comment".to_string()
+        } else {
+            format!("{n} comments")
+        },
+        if n == 1 { "it" } else { "each one" },
+        if use_tools {
+            " When you are done, call report_comments with every comment's number and whether it is resolved."
+        } else {
+            ""
+        }
+    );
+    for c in comments {
+        let row = &c.row;
+        let first = c.targets.iter().find(|t| t.element_id.is_some());
+        let lines = match first.and_then(|t| t.line.zip(t.end_line)) {
+            Some((a, b)) if a == b => format!(", line {a}"),
+            Some((a, b)) => format!(", lines {a}–{b}"),
+            None => String::new(),
+        };
+        s.push_str(&format!("\n### Comment {} · {}{lines}\n", row.n, row.file));
+        for l in row.body.lines() {
+            s.push_str(&format!("> {l}\n"));
+        }
+        if let Some(q) = &row.quote {
+            s.push_str(&format!("It is about this text in the element: \"{q}\"\n"));
+        }
+        if c.targets.len() > 1 {
+            s.push_str(&format!("It applies to {} elements:\n", c.targets.len()));
+        }
+        for t in &c.targets {
+            if let Some(rt) = &t.runtime {
+                s.push_str(&format!(
+                    "`{}` was created at runtime by the page's script (no line in the HTML). CSS selector: `{}`. Its current HTML:\n```html\n{}\n```\nChange the script or stylesheet that produces it.\n",
+                    t.label, rt.selector, rt.html
+                ));
+                continue;
+            }
+            let Some(id) = &t.element_id else { continue };
+            let parents = kiln_preview::element_parents(root, &row.file, id).unwrap_or_default();
+            s.push_str(&format!(
+                "`{}` (element {id}){}:\n",
+                t.label,
+                if parents.is_empty() {
+                    String::new()
+                } else {
+                    format!(", inside `{parents}`")
+                }
+            ));
+            match kiln_preview::element_source(root, &row.file, id, MAX_COMMENT_SOURCE) {
+                Ok((_, html)) => s.push_str(&format!("```html\n{html}\n```\n")),
+                Err(_) => s.push_str("(its source couldn't be read)\n"),
+            }
+        }
+        if let Some(st) = styles.get(row.id.as_str()).filter(|st| !st.is_empty()) {
+            let list: Vec<String> = st
+                .iter()
+                .take(30)
+                .map(|(k, v)| {
+                    format!(
+                        "{}: {}",
+                        k.chars().take(40).collect::<String>(),
+                        v.chars().take(160).collect::<String>()
+                    )
+                })
+                .collect();
+            s.push_str(&format!("Computed styles: {}\n", list.join("; ")));
+        }
+        if let Some(k) = shots.get(row.id.as_str()) {
+            s.push_str(&format!(
+                "A screenshot of the element is attached (image {k}).\n"
+            ));
         }
     }
     s
@@ -688,6 +800,7 @@ fn run_input(
         tool_set,
         scope,
         keep: None,
+        comments: false,
         limits,
     }
 }
@@ -707,6 +820,7 @@ fn merge(total: &mut RunOutcome, phase: RunOutcome) {
     total.limit_reason = phase.limit_reason;
     total.escalation = phase.escalation;
     total.overwrite = phase.overwrite;
+    total.comment_reports.extend(phase.comment_reports);
     if !phase.final_text.is_empty() {
         total.final_text = phase.final_text;
     }
@@ -730,10 +844,36 @@ pub async fn agent_send(
     request: SendRequest,
     on_event: Channel<ChatEvent>,
 ) -> Result<RunRow, KilnError> {
-    let prompt = request.prompt.trim().to_string();
+    let mut prompt = request.prompt.trim().to_string();
+    if prompt.is_empty() && !request.comments.is_empty() {
+        prompt = format!(
+            "Address {}.",
+            if request.comments.len() == 1 {
+                "this comment"
+            } else {
+                "these comments"
+            }
+        );
+    }
     if prompt.is_empty() {
         return Err(KilnError::Invalid("write a message first".into()));
     }
+    if request.comments.len() > MAX_COMMENTS {
+        return Err(KilnError::Invalid(format!(
+            "send at most {MAX_COMMENTS} comments at a time"
+        )));
+    }
+    // Element screenshots: only sent to a model that reads images.
+    let crops: Vec<Option<String>> = request
+        .comments
+        .iter()
+        .map(|c| {
+            c.crop
+                .as_deref()
+                .filter(|u| decode_image(u).is_ok())
+                .map(str::to_string)
+        })
+        .collect();
     if prompt.len() > 100_000 {
         return Err(KilnError::Invalid("the message is too long".into()));
     }
@@ -776,7 +916,7 @@ pub async fn agent_send(
             &RouteRequest {
                 text: prompt.clone(),
                 selected: request.selection.len() as u32,
-                comments: 0,
+                comments: request.comments.len() as u32,
                 images: images.len() as u32,
                 pin: request.pin.clone(),
                 escalated: request.escalated_from.is_some(),
@@ -901,6 +1041,23 @@ pub async fn agent_send(
                 .join(" | ")
         ));
     }
+    // Comments: found again in the current files and marked as sent.
+    let sent_comments = if request.comments.is_empty() {
+        vec![]
+    } else {
+        let ids: Vec<String> = request.comments.iter().map(|c| c.id.clone()).collect();
+        super::comments::take_for_run(&state.store(), &project_id, &root, &ids, &run.id)?
+    };
+    if !sent_comments.is_empty() {
+        notes.push(format!(
+            "Comments: {}",
+            sent_comments
+                .iter()
+                .map(|c| format!("#{}", c.row.n))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
+    }
     user.notice = (!notes.is_empty()).then(|| notes.join("\n"));
     // Save attached images in app data.
     if !images.is_empty() {
@@ -952,6 +1109,37 @@ pub async fn agent_send(
         None => None,
     };
     let mut text_for_model = with_selection(&prompt, &root, &request.selection);
+    // Screenshots go along only when the acting model reads images (CM-4).
+    let crop_urls: Vec<String> = if acting.model.vision() == Some(true) {
+        crops.iter().flatten().cloned().collect()
+    } else {
+        vec![]
+    };
+    if !sent_comments.is_empty() {
+        let styles: HashMap<&str, &[(String, String)]> = request
+            .comments
+            .iter()
+            .map(|c| (c.id.as_str(), c.styles.as_slice()))
+            .collect();
+        let mut shot = 0;
+        let shots: HashMap<&str, usize> = request
+            .comments
+            .iter()
+            .zip(&crops)
+            .filter(|(_, c)| c.is_some() && !crop_urls.is_empty())
+            .map(|(c, _)| {
+                shot += 1;
+                (c.id.as_str(), shot)
+            })
+            .collect();
+        text_for_model.push_str(&with_comments(
+            &root,
+            &sent_comments,
+            &styles,
+            &shots,
+            acting.model.tools() != Some(false),
+        ));
+    }
     if let Some(from) = &request.escalated_from {
         let reason = state
             .store()
@@ -964,6 +1152,24 @@ pub async fn agent_send(
         );
     }
     let data_urls: Vec<String> = request.images.iter().map(|i| i.data_url.clone()).collect();
+    let image_msg = |text: String, urls: &[String]| -> Message {
+        if urls.is_empty() {
+            return Message::user(text);
+        }
+        let mut parts = vec![Part::Text { text }];
+        parts.extend(urls.iter().map(|u| Part::ImageUrl {
+            image_url: ImageUrl {
+                url: u.clone(),
+                detail: None,
+            },
+        }));
+        Message {
+            role: Role::User,
+            content: Some(Content::Parts(parts)),
+            tool_calls: vec![],
+            tool_call_id: None,
+        }
+    };
     let with_images = |text: String| -> Message {
         let mut parts = vec![Part::Text { text }];
         parts.extend(data_urls.iter().map(|u| Part::ImageUrl {
@@ -1005,6 +1211,7 @@ pub async fn agent_send(
         final_text: String::new(),
         escalation: None,
         overwrite: vec![],
+        comment_reports: vec![],
     };
     let history_msgs = history(&prior, summary.as_ref().map(|c| c.summary.as_str()));
     let phase_event = |r: &Resolved, role: AgentRole, step: &str| {
@@ -1093,11 +1300,13 @@ pub async fn agent_send(
                 role: AgentRole::Lead,
                 plan_only: true,
             });
-            let msg = if send_images && acting.model.vision() == Some(true) {
-                with_images(acting_text.clone())
+            let mut urls = if send_images && acting.model.vision() == Some(true) {
+                data_urls.clone()
             } else {
-                Message::user(acting_text.clone())
+                vec![]
             };
+            urls.extend(crop_urls.iter().cloned());
+            let msg = image_msg(acting_text.clone(), &urls);
             let input = run_input(
                 system,
                 history_msgs.clone(),
@@ -1157,11 +1366,15 @@ pub async fn agent_send(
             role: actor_role,
             plan_only: false,
         });
-        let msg = if send_images && actor.model.vision() != Some(false) {
-            with_images(acting_text)
+        let mut urls = if send_images && actor.model.vision() != Some(false) {
+            data_urls.clone()
         } else {
-            Message::user(acting_text)
+            vec![]
         };
+        if actor.model.vision() == Some(true) {
+            urls.extend(crop_urls.iter().cloned());
+        }
+        let msg = image_msg(acting_text, &urls);
         // The plan phase's own messages aren't replayed: the Editor gets the
         // plan in its prompt.
         let mut input = run_input(
@@ -1175,6 +1388,7 @@ pub async fn agent_send(
             limits,
         );
         input.keep = keep;
+        input.comments = !sent_comments.is_empty() && use_tools;
         let out =
             kiln_agent::run(&client, &fs, design.as_ref(), input, &cancel, &mut persist).await;
         merge(&mut total, out);
@@ -1211,6 +1425,24 @@ pub async fn agent_send(
             },
         )
         .map_err(db_err)?;
+    if !sent_comments.is_empty() {
+        let end = match out.status {
+            RunEndStatus::Done => super::comments::RunEndKind::Done,
+            RunEndStatus::Limit => super::comments::RunEndKind::Limit,
+            _ => super::comments::RunEndKind::Interrupted,
+        };
+        if let Err(e) = super::comments::settle_after_run(
+            &state.store(),
+            &project_id,
+            &root,
+            &run.id,
+            end,
+            &out.comment_reports,
+            !out.written.is_empty(),
+        ) {
+            tracing::warn!(error = %e, "couldn't update the comments after the run");
+        }
+    }
     let history = state.workspace.history(state.db(), &project_id).ok();
     if let Some(h) = &history {
         let _ = ProjectHistoryChanged {

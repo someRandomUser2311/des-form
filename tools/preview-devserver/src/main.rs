@@ -81,6 +81,8 @@ async fn main() {
             "/api/style-targets",
             get(api_style_targets).options(preflight),
         )
+        .route("/api/anchor", post(api_anchor).options(preflight))
+        .route("/api/locate", post(api_locate).options(preflight))
         .route("/api/asset-mode", post(api_asset_mode).options(preflight))
         .fallback(get(serve))
         .with_state(state);
@@ -371,6 +373,64 @@ async fn api_style_targets(
     let res = match root(&state, &q.project_id) {
         Some(root) => match kiln_preview::style_targets(&root, &q.file, &q.element_id) {
             Ok(t) => Json(t).into_response(),
+            Err(e) => api_error(StatusCode::from_u16(e.status()).unwrap(), e),
+        },
+        None => api_error(StatusCode::NOT_FOUND, "project not found"),
+    };
+    cors(&headers, res)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AnchorReq {
+    project_id: String,
+    file: String,
+    element_ids: Vec<String>,
+}
+
+/// Anchors for elements (comments in browser tests; the app keeps them in its database).
+async fn api_anchor(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Json(r): Json<AnchorReq>,
+) -> Response {
+    let res = match root(&state, &r.project_id) {
+        Some(root) => match kiln_preview::anchor_elements(&root, &r.file, &r.element_ids) {
+            Ok(list) => Json(
+                list.into_iter()
+                    .map(|(anchor, at)| json!({ "anchor": anchor, "at": at }))
+                    .collect::<Vec<_>>(),
+            )
+            .into_response(),
+            Err(e) => api_error(StatusCode::from_u16(e.status()).unwrap(), e),
+        },
+        None => api_error(StatusCode::NOT_FOUND, "project not found"),
+    };
+    cors(&headers, res)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LocateReq {
+    project_id: String,
+    file: String,
+    anchors: Vec<kiln_sourcemap::Anchor>,
+}
+
+/// Where anchored elements are now (null: gone).
+async fn api_locate(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Json(r): Json<LocateReq>,
+) -> Response {
+    let res = match root(&state, &r.project_id) {
+        Some(root) => match kiln_preview::locate_anchors(&root, &r.file, &r.anchors) {
+            Ok(list) => Json(
+                list.into_iter()
+                    .map(|hit| hit.map(|(anchor, at)| json!({ "anchor": anchor, "at": at })))
+                    .collect::<Vec<_>>(),
+            )
+            .into_response(),
             Err(e) => api_error(StatusCode::from_u16(e.status()).unwrap(), e),
         },
         None => api_error(StatusCode::NOT_FOUND, "project not found"),

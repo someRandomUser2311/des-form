@@ -57,6 +57,41 @@ pub const WRITE_FILE: &str = "write_file";
 pub const EDIT_FILE: &str = "edit_file";
 pub const READ_DESIGN_SYSTEM: &str = "read_design_system";
 pub const REQUEST_ESCALATION: &str = "request_escalation";
+pub const REPORT_COMMENTS: &str = "report_comments";
+
+/// What the agent said about one comment it was sent.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, serde::Serialize)]
+pub struct CommentReport {
+    /// The comment's number.
+    pub n: u32,
+    pub resolved: bool,
+    /// Why it isn't resolved (or a short note on what was done).
+    #[serde(default)]
+    pub note: Option<String>,
+}
+
+/// The comments in a report_comments call (unknown or malformed entries are skipped).
+pub fn comment_reports(args: &str) -> Vec<CommentReport> {
+    let Ok(v) = serde_json::from_str::<Value>(args) else {
+        return vec![];
+    };
+    v["comments"]
+        .as_array()
+        .map(|list| {
+            list.iter()
+                .filter_map(|c| serde_json::from_value::<CommentReport>(c.clone()).ok())
+                .map(|mut c| {
+                    c.note = c
+                        .note
+                        .map(|n| n.trim().chars().take(300).collect::<String>())
+                        .filter(|n| !n.is_empty());
+                    c
+                })
+                .take(50)
+                .collect()
+        })
+        .unwrap_or_default()
+}
 
 /// Which tools a phase of a run gets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -70,8 +105,14 @@ pub enum ToolSet {
     None,
 }
 
-/// Tool definitions for a phase. `escalation` adds request_escalation (the Editor).
-pub fn definitions_for(has_design_system: bool, set: ToolSet, escalation: bool) -> Vec<ToolDef> {
+/// Tool definitions for a phase. `escalation` adds request_escalation (the
+/// Editor); `comments` adds report_comments (comments were sent).
+pub fn definitions_for(
+    has_design_system: bool,
+    set: ToolSet,
+    escalation: bool,
+    comments: bool,
+) -> Vec<ToolDef> {
     let mut defs = match set {
         ToolSet::None => return vec![],
         ToolSet::Full => definitions(has_design_system),
@@ -88,6 +129,32 @@ pub fn definitions_for(has_design_system: bool, set: ToolSet, escalation: bool) 
                 "type": "object",
                 "properties": { "reason": { "type": "string", "description": "One sentence on why the change is bigger than a small edit" } },
                 "required": ["reason"],
+                "additionalProperties": false
+            }),
+        ));
+    }
+    if comments && set == ToolSet::Full {
+        defs.push(ToolDef::function(
+            REPORT_COMMENTS,
+            "Report, once you are done, which of the user's comments you addressed. Include every comment you were sent, by its number.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "comments": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "n": { "type": "integer", "description": "The comment's number" },
+                                "resolved": { "type": "boolean", "description": "True when the change it asks for is made" },
+                                "note": { "type": "string", "description": "When not resolved: why, in one sentence" }
+                            },
+                            "required": ["n", "resolved"],
+                            "additionalProperties": false
+                        }
+                    }
+                },
+                "required": ["comments"],
                 "additionalProperties": false
             }),
         ));

@@ -149,13 +149,13 @@ export const TOURS: Record<TourId, Tour> = {
 			{
 				target: 'studio.tools',
 				title: 'Tools and zoom',
-				body: 'Select (V) inspects and selects elements; Interact (H) lets you use the page like a visitor. The zoom menu sets the scale and page width.',
+				body: 'Select (V) inspects and selects elements; Comment (C) pins a note on an element or selected text for the agent; Interact (H) lets you use the page like a visitor. The zoom menu sets the scale and page width.',
 				side: 'top'
 			},
 			{
 				target: 'studio.inspector',
 				title: 'Inspector and Layers',
-				body: 'The selected element’s path, source line, HTML and styles. ⇧-click picks several; ↵ and ⇧↵ move to a child or the parent, ⇥ to a sibling. Layers shows the whole page as a tree. Hide it with I.',
+				body: 'The selected element’s path, source line, HTML and styles. ⇧-click picks several; ↵ and ⇧↵ move to a child or the parent, ⇥ to a sibling. Layers shows the whole page as a tree, and Comments lists your notes: send one, some or all to the agent. Hide it with I.',
 				side: 'left'
 			},
 			{

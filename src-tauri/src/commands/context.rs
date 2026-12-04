@@ -405,6 +405,7 @@ impl Ctx {
                 self.design.is_some(),
                 ToolSet::Full,
                 self.role == AgentRole::Editor,
+                false,
             )
         } else {
             vec![]

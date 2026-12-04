@@ -20,7 +20,8 @@ export interface Rect {
 	h: number;
 }
 
-export type PreviewMode = 'select' | 'interact';
+/** Select elements, use the page as a visitor, or leave comments (text can be selected). */
+export type PreviewMode = 'select' | 'interact' | 'comment';
 
 /**
  * An element the page's own script created: no `data-od-id`, so the bridge
@@ -76,6 +77,8 @@ export const FORWARDED_KEYS = ['Enter', 'Tab', 'Escape', 'Backspace', 'Delete', 
 export type ToBridge =
 	| { type: 'setMode'; mode: PreviewMode }
 	| { type: 'select'; ids: string[] }
+	/** Also report rects for these elements (comment pins). */
+	| { type: 'track'; ids: string[] }
 	/** Outline this element as if hovered (from the Layers list), or clear. */
 	| { type: 'highlight'; id: string | null }
 	/** Scroll the element into view if it isn't. */
@@ -96,7 +99,15 @@ export type ToBridge =
 export type FromBridge =
 	| { type: 'ready'; path: string; title: string; scroll: { x: number; y: number } }
 	| { type: 'hover'; id: string | null; rect: Rect | null; runtime: RuntimeInfo | null }
-	| { type: 'click'; id: string | null; rect: Rect | null; shift: boolean; runtime: RuntimeInfo | null }
+	| {
+			type: 'click';
+			id: string | null;
+			rect: Rect | null;
+			shift: boolean;
+			runtime: RuntimeInfo | null;
+			/** Comment mode: text the user selected in the element (cut at 500 characters). */
+			quote?: string | null;
+	  }
 	| {
 			type: 'inspected';
 			id: string;
@@ -156,7 +167,7 @@ export function parseFromBridge(data: unknown): FromBridge | null {
 		case 'hover':
 			return idOrNull(m.id) && rectOrNull(m.rect) && runtimeOrNull(m.runtime) ? (m as FromBridge) : null;
 		case 'click':
-			return idOrNull(m.id) && rectOrNull(m.rect) && typeof m.shift === 'boolean' && runtimeOrNull(m.runtime)
+			return idOrNull(m.id) && rectOrNull(m.rect) && typeof m.shift === 'boolean' && runtimeOrNull(m.runtime) && (m.quote == null || str(m.quote, 500))
 				? (m as FromBridge)
 				: null;
 		case 'inspected': {

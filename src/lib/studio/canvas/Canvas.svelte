@@ -7,8 +7,10 @@
 		type Rect,
 		type ToBridge
 	} from '#lib/bridge/protocol.ts';
+	import type { Snippet } from 'svelte';
+	import type { SnapRect } from '#lib/ipc/comments.ts';
 	import { PreviewError, type EditResult, type ElementEdit, type PreviewApi } from '#lib/ipc/preview.ts';
-	import { Inspection } from '#lib/studio/inspect/inspection.svelte.ts';
+	import { Inspection, type Inspected } from '#lib/studio/inspect/inspection.svelte.ts';
 	import { elementLabel, fileFromPath, type SelectedElement } from './label.ts';
 
 	interface Props {
@@ -39,6 +41,14 @@
 		inspection?: Inspection;
 		/** A navigation key pressed while the preview had focus. */
 		onKey?: (key: { key: string; shift: boolean; meta: boolean; alt: boolean }) => void;
+		/** Numbered comment pins, on their elements. */
+		pins?: { n: number; id: string; elementId: string; status: string }[];
+		onPin?: (commentId: string) => void;
+		/** Comment mode: elements clicked (with the text selected in them). */
+		onComment?: (ids: string[], quote: string | null) => void;
+		/** Drawn next to this element (a comment popover), in canvas pixels. */
+		popAnchor?: string | null;
+		popover?: Snippet<[{ left: number; top: number }]>;
 	}
 
 
@@ -58,7 +68,12 @@
 		onTextEdited,
 		onSelection,
 		inspection,
-		onKey: onForwardedKey
+		onKey: onForwardedKey,
+		pins = [],
+		onPin,
+		onComment,
+		popAnchor = null,
+		popover
 	}: Props = $props();
 
 	const own = new Inspection();
@@ -162,6 +177,9 @@
 		else insp.details = null;
 	});
 	$effect(() => post({ type: 'highlight', id: insp.highlight }));
+	// Pins follow their elements as the page scrolls and reflows.
+	const tracked = $derived([...new Set([...pins.map((p) => p.elementId), ...(popAnchor ? [popAnchor] : [])])]);
+	$effect(() => post({ type: 'track', ids: tracked }));
 	$effect(() => {
 		if (insp.revealSeq && insp.selected[0]) post({ type: 'reveal', id: insp.selected[0] });
 	});
@@ -202,6 +220,7 @@
 		// Re-select what's still there after a reload.
 		const ids = $state.snapshot(insp.selected);
 		post({ type: 'select', ids });
+		post({ type: 'track', ids: $state.snapshot(tracked) });
 		if (ids.length === 1) post({ type: 'inspect', id: ids[0] });
 	}
 
@@ -228,6 +247,9 @@
 				if (!msg.id || !insp.get(msg.id)) insp.clear();
 				else if (msg.shift) insp.toggle(msg.id);
 				else insp.select([msg.id]);
+				if (mode === 'comment' && msg.id && insp.get(msg.id) && insp.selected.length) {
+					onComment?.(msg.shift ? [...insp.selected] : [msg.id], msg.quote ?? null);
+				}
 				break;
 			case 'dblclick': {
 				const p = insp.get(msg.id);
@@ -241,11 +263,17 @@
 				post({ type: 'beginEdit', id: msg.id });
 				break;
 			}
-			case 'inspected':
+			case 'inspected': {
+				const waiting = inspectWaiters.get(msg.id);
+				if (waiting) {
+					inspectWaiters.delete(msg.id);
+					for (const w of waiting) w({ id: msg.id, rect: msg.rect, styles: msg.styles, text: msg.text, childCount: msg.childCount });
+				}
 				if (insp.selected.length === 1 && insp.selected[0] === msg.id) {
 					insp.details = { id: msg.id, rect: msg.rect, styles: msg.styles, text: msg.text, childCount: msg.childCount };
 				}
 				break;
+			}
 			case 'key':
 				if (onForwardedKey) onForwardedKey({ key: msg.key, shift: msg.shift, meta: msg.meta, alt: msg.alt });
 				else if (msg.key === 'Escape') insp.clear();
@@ -370,6 +398,39 @@
 		}
 	}
 
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- bookkeeping, never rendered
+	const inspectWaiters = new Map<string, ((d: Inspected | null) => void)[]>();
+
+	/** An element's computed styles and box, now (null when it isn't on the page). */
+	export function inspectNow(id: string): Promise<Inspected | null> {
+		if (!port) return Promise.resolve(null);
+		return new Promise((resolve) => {
+			const timer = setTimeout(() => done(null), 1000);
+			const done = (d: Inspected | null) => {
+				clearTimeout(timer);
+				resolve(d);
+			};
+			inspectWaiters.set(id, [...(inspectWaiters.get(id) ?? []), done]);
+			post({ type: 'inspect', id });
+		});
+	}
+
+	/**
+	 * Where an element is drawn in the window (CSS px), cut to the visible part
+	 * of the preview; null when none of it is visible.
+	 */
+	export function screenRect(id: string, r: Rect | null = rects[id] ?? null): SnapRect | null {
+		if (!iframe || !r) return null;
+		const box = iframe.getBoundingClientRect();
+		const s = view.s;
+		const x0 = Math.max(box.left, box.left + r.x * s);
+		const y0 = Math.max(box.top, box.top + r.y * s);
+		const x1 = Math.min(box.right, box.left + (r.x + r.w) * s);
+		const y1 = Math.min(box.bottom, box.top + (r.y + r.h) * s);
+		if (x1 - x0 < 2 || y1 - y0 < 2) return null;
+		return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+	}
+
 	/** Take one element out of the selection (from the composer's chip). */
 	export function deselect(id: string) {
 		insp.select(insp.selected.filter((s) => s !== id));
@@ -386,6 +447,24 @@
 		if (p.kind === 'source') return elementLabel(p.el, rect, file);
 		return `${insp.name(id)} ${Math.round(rect.w)}×${Math.round(rect.h)} · runtime`;
 	}
+
+	/** Pins on visible elements, in canvas pixels. */
+	const pinSpots = $derived(
+		pins.flatMap((p) => {
+			const r = rects[p.elementId];
+			if (!r || r.y + r.h < 0 || r.y > view.h || r.x > view.w) return [];
+			return [{ ...p, left: Math.max(r.x, 0) * view.s, top: Math.max(r.y, 0) * view.s }];
+		})
+	);
+	const popAt = $derived.by(() => {
+		const r = popAnchor ? rects[popAnchor] : null;
+		if (!r) return null;
+		const s = view.s;
+		const width = view.w * s;
+		const left = Math.max(8, Math.min((r.x + r.w) * s + 12, width - 300));
+		const top = Math.max(8, Math.min(r.y * s, view.h * s - 200));
+		return { left, top };
+	});
 
 	const selectedEls = $derived(
 		insp.selected.filter((id) => insp.get(id) && rects[id]).map((id) => ({ id, rect: rects[id], runtime: id.startsWith('r') }))
@@ -410,6 +489,14 @@
 				</div>
 			{/if}
 		</div>
+	</div>
+	<div class="pins">
+		{#each pinSpots as p (p.id)}
+			<button class="pin {p.status}" style:left="{p.left}px" style:top="{p.top}px" aria-label="Comment {p.n}" data-tip="Comment #{p.n}" onclick={() => onPin?.(p.id)}>{p.n}</button>
+		{/each}
+		{#if popAt && popover}
+			{@render popover(popAt)}
+		{/if}
 	</div>
 	</div>
 </div>
@@ -486,6 +573,56 @@
 	.sel-tag {
 		background: var(--text);
 		color: var(--surface);
+	}
+	.pins {
+		position: absolute;
+		inset: 0;
+		pointer-events: none;
+	}
+	.pin {
+		position: absolute;
+		pointer-events: auto;
+		width: 24px;
+		height: 24px;
+		margin: -12px 0 0 -12px;
+		padding: 0;
+		border: 0;
+		border-radius: 50% 50% 50% 3px;
+		background: var(--comment);
+		color: #fff;
+		display: grid;
+		place-items: center;
+		font: 700 11px var(--font);
+		box-shadow:
+			0 2px 6px rgba(0, 0, 0, 0.25),
+			0 0 0 2px #fff;
+		cursor: pointer;
+		z-index: 6;
+		transition: transform 0.1s;
+	}
+	.pin:hover {
+		transform: scale(1.12);
+	}
+	.pin.sent {
+		background: var(--accent);
+	}
+	.pin.sent::after {
+		content: '';
+		position: absolute;
+		inset: -4px;
+		border-radius: 50%;
+		border: 2px solid var(--accent);
+		opacity: 0.5;
+		animation: pin-pulse 1.4s infinite;
+	}
+	.pin.review {
+		background: var(--warning);
+	}
+	@keyframes pin-pulse {
+		50% {
+			transform: scale(1.25);
+			opacity: 0;
+		}
 	}
 	.busy iframe {
 		opacity: 0.85;

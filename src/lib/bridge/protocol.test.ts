@@ -8,6 +8,8 @@ describe('parseFromBridge', () => {
 		expect(parseFromBridge({ type: 'hover', id: 'e4', rect: { x: 1, y: 2, w: 3, h: 4 }, runtime: null })).not.toBeNull();
 		expect(parseFromBridge({ type: 'hover', id: 'r2', rect: { x: 1, y: 2, w: 3, h: 4 }, runtime: { ...rt, html: '' } })).not.toBeNull();
 		expect(parseFromBridge({ type: 'click', id: 'r2', rect: null, shift: true, runtime: rt })).not.toBeNull();
+		expect(parseFromBridge({ type: 'click', id: 'e2', rect: null, shift: false, runtime: null, quote: 'Find it' })).not.toBeNull();
+		expect(parseFromBridge({ type: 'click', id: 'e2', rect: null, shift: false, runtime: null, quote: 'x'.repeat(501) })).toBeNull();
 		expect(parseFromBridge({ type: 'textCommitted', id: 'e4', text: 'Hi' })).not.toBeNull();
 		expect(parseFromBridge({ type: 'rects', rects: { e1: { x: 0, y: 0, w: 1, h: 1 }, r3: { x: 0, y: 0, w: 1, h: 1 } } })).not.toBeNull();
 		expect(parseFromBridge({ type: 'stylesReloaded', matched: 1, ms: 12.5 })).not.toBeNull();

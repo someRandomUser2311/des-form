@@ -25,8 +25,11 @@
 	const ID_ATTR = 'data-od-id';
 	/** @type {MessagePort | null} */
 	let port = null;
-	/** @type {'select' | 'interact'} */
+	/** @type {'select' | 'interact' | 'comment'} */
 	let mode = 'select';
+	/** Elements whose rects are reported for comment pins. */
+	/** @type {string[]} */
+	let tracked = [];
 	/** @type {string | null} */
 	let hoverId = null;
 	/** @type {string[]} */
@@ -132,7 +135,7 @@
 		rafPending = false;
 		/** @type {Record<string, Rect>} */
 		const rects = {};
-		for (const id of new Set([...(hoverId ? [hoverId] : []), ...selected])) {
+		for (const id of new Set([...(hoverId ? [hoverId] : []), ...selected, ...tracked])) {
 			const el = byId(id);
 			if (el) rects[id] = rectOf(el);
 		}
@@ -149,17 +152,53 @@
 	/** @param {Event} e */
 	const insideEdit = (e) => editing !== null && e.target instanceof Node && editing.el.contains(e.target);
 
+	/** Select or comment mode: clicks pick elements instead of reaching the page. */
+	const picking = () => mode === 'select' || mode === 'comment';
+
 	/** @param {Event} e */
 	const swallow = (e) => {
-		if (mode !== 'select' || !port || insideEdit(e)) return false;
+		if (!picking() || !port || insideEdit(e)) return false;
+		// Comment mode keeps the browser's text selection (a comment on part of the text).
+		if (mode === 'comment' && (e.type === 'mousedown' || e.type === 'mouseup')) {
+			e.stopPropagation();
+			return true;
+		}
 		e.preventDefault();
 		e.stopPropagation();
 		return true;
 	};
 
+	/**
+	 * Comment mode: the text selected inside the clicked element, if any.
+	 * @param {Element | null} hit
+	 */
+	const quoteIn = (hit) => {
+		if (mode !== 'comment' || !hit) return null;
+		const sel = getSelection();
+		if (!sel || sel.isCollapsed || !sel.rangeCount) return null;
+		const range = sel.getRangeAt(0);
+		const common = range.commonAncestorContainer;
+		const el = common instanceof Element ? common : common.parentElement;
+		if (!el || !(hit === el || hit.contains(el))) return null;
+		const text = sel.toString().replace(/\s+/g, ' ').trim();
+		return text ? text.slice(0, 500) : null;
+	};
+
+	/**
+	 * Comment mode with text selected: the element that holds the selection.
+	 * @param {EventTarget | null} target
+	 */
+	const selectionTarget = (target) => {
+		if (mode !== 'comment') return target;
+		const sel = getSelection();
+		if (!sel || sel.isCollapsed || !sel.rangeCount) return target;
+		const common = sel.getRangeAt(0).commonAncestorContainer;
+		return common instanceof Element ? common : (common.parentElement ?? target);
+	};
+
 	/** @param {MouseEvent} e */
 	const onMove = (e) => {
-		if (mode !== 'select' || !port) return;
+		if (!picking() || !port) return;
 		const { hit, id, runtime } = identified(e.target);
 		if (id === hoverId) return;
 		hoverId = id;
@@ -169,13 +208,15 @@
 	/** @param {MouseEvent} e */
 	const onClick = (e) => {
 		if (!swallow(e)) return;
-		const { hit, id, runtime } = identified(e.target);
-		send({ type: 'click', id, rect: hit ? rectOf(hit) : null, shift: e.shiftKey, runtime: runtime ? describe(runtime, true) : null });
+		const { hit, id, runtime } = identified(selectionTarget(e.target));
+		const quote = quoteIn(hit);
+		send({ type: 'click', id, rect: hit ? rectOf(hit) : null, shift: e.shiftKey, runtime: runtime ? describe(runtime, true) : null, quote });
+		if (quote) getSelection()?.removeAllRanges();
 	};
 
 	/** @param {MouseEvent} e */
 	const onDblClick = (e) => {
-		if (!swallow(e)) return;
+		if (!swallow(e) || mode !== 'select') return;
 		const { id } = identified(e.target);
 		if (id?.startsWith('e')) send({ type: 'dblclick', id });
 	};
@@ -339,7 +380,7 @@
 	/** Keys the Studio handles while the preview has focus. */
 	/** @param {KeyboardEvent} e */
 	const onKeyDown = (e) => {
-		if (!port || mode !== 'select' || editing || e.ctrlKey) return;
+		if (!port || !picking() || editing || e.ctrlKey) return;
 		const meta = e.metaKey;
 		const alt = e.altKey;
 		const k = e.key;
@@ -358,11 +399,16 @@
 		const msg = e.data;
 		switch (msg?.type) {
 			case 'setMode':
-				mode = msg.mode === 'interact' ? 'interact' : 'select';
+				mode = msg.mode === 'interact' || msg.mode === 'comment' ? msg.mode : 'select';
+				if (mode !== 'comment') getSelection()?.removeAllRanges();
 				if (mode === 'interact' && hoverId) {
 					hoverId = null;
 					send({ type: 'hover', id: null, rect: null, runtime: null });
 				}
+				break;
+			case 'track':
+				tracked = Array.isArray(msg.ids) ? msg.ids.slice(0, 200).map(String) : [];
+				scheduleRects();
 				break;
 			case 'highlight':
 				hoverId = typeof msg.id === 'string' ? msg.id : null;

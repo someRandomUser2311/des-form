@@ -69,6 +69,7 @@ fn input(prompt: &str, use_tools: bool, history: Vec<Message>) -> RunInput {
         tool_set: ToolSet::Full,
         scope: None,
         keep: None,
+        comments: false,
         limits: RunLimits::default(),
     }
 }
@@ -526,4 +527,56 @@ async fn keeps_a_manual_edit_the_user_chose_to_keep() {
                 .contains("Kept your edit of text of h1.title")
     );
     assert!(refused.content.contains("chose to keep them"));
+}
+
+#[tokio::test]
+async fn reports_on_the_comments_it_was_sent() {
+    let server = MockServer::start(0).await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    seed(dir.path());
+    let fs = FolderFs::new(dir.path());
+    let mut log = Log::default();
+    let out = run(
+        &client(&server),
+        &fs,
+        None,
+        RunInput {
+            comments: true,
+            ..editor("Address these comments.\n\n## Comments\n### Comment 2\nShorter title\n### Comment 5\nAdd a photo [cannot]")
+        },
+        &CancellationToken::new(),
+        &mut log,
+    )
+    .await;
+    assert_eq!(out.status, RunEndStatus::Done, "{out:?}");
+    assert_eq!(out.written, ["index.html"]);
+    assert_eq!(
+        out.comment_reports,
+        [
+            CommentReport {
+                n: 2,
+                resolved: true,
+                note: None
+            },
+            CommentReport {
+                n: 5,
+                resolved: false,
+                note: Some("That needs a photo the project doesn't have.".into())
+            }
+        ]
+    );
+    let last = log.finished().last().cloned().unwrap();
+    assert_eq!(
+        (last.name.as_str(), last.summary.as_str()),
+        ("report_comments", "Resolved 1 of 2 comments")
+    );
+    // The tool was offered.
+    let body = &server.state.requests()[0].body;
+    assert!(
+        body["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|t| t["function"]["name"] == "report_comments")
+    );
 }

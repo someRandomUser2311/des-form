@@ -98,6 +98,8 @@ pub struct RunInput {
     pub scope: Option<Scope>,
     /// Manual edits to keep (Settings → Agent → Ask before overwriting manual edits).
     pub keep: Option<KeepGuard>,
+    /// Comments were sent: offer report_comments.
+    pub comments: bool,
     pub limits: RunLimits,
 }
 
@@ -215,6 +217,8 @@ pub struct RunOutcome {
     pub escalation: Option<String>,
     /// Manual edits the run stopped before changing (status ManualEdits).
     pub overwrite: Vec<String>,
+    /// What the agent reported about the comments it was sent.
+    pub comment_reports: Vec<tools::CommentReport>,
 }
 
 static PARTIAL_PATH: LazyLock<Regex> =
@@ -273,7 +277,12 @@ pub async fn run<M: ChatModel>(
     obs: &mut dyn Observer,
 ) -> RunOutcome {
     let tool_defs = if input.use_tools {
-        tools::definitions_for(design.is_some(), input.tool_set, input.scope.is_some())
+        tools::definitions_for(
+            design.is_some(),
+            input.tool_set,
+            input.scope.is_some(),
+            input.comments,
+        )
     } else {
         vec![]
     };
@@ -295,6 +304,7 @@ pub async fn run<M: ChatModel>(
         final_text: String::new(),
         escalation: None,
         overwrite: vec![],
+        comment_reports: vec![],
     };
     let note_write = |written: &mut Vec<String>, path: &str, obs: &mut dyn Observer| {
         if !written.iter().any(|p| p == path) {
@@ -623,6 +633,26 @@ pub async fn run<M: ChatModel>(
                 };
                 obs.event(AgentEvent::ToolFinished {
                     result: result_of(tc.id.clone(), name, args, skipped, 0),
+                });
+                continue;
+            }
+            if name == tools::REPORT_COMMENTS && input.comments {
+                let reports = tools::comment_reports(args);
+                for r in &reports {
+                    out.comment_reports.retain(|x| x.n != r.n);
+                    out.comment_reports.push(r.clone());
+                }
+                let done = reports.iter().filter(|r| r.resolved).count();
+                let result = format!("Recorded {} comment report(s).", reports.len());
+                messages.push(tool_message(&tc.id, result.clone()));
+                let res = ToolOutput {
+                    ok: !reports.is_empty(),
+                    result,
+                    summary: format!("Resolved {done} of {} comments", reports.len()),
+                    ..Default::default()
+                };
+                obs.event(AgentEvent::ToolFinished {
+                    result: result_of(tc.id.clone(), name, args, res, 0),
                 });
                 continue;
             }

@@ -24,6 +24,17 @@ export const commands = {
 	 *  move), written to the source and recorded as a revision.
 	 */
 	previewEditElement: (projectId: string, file: string, elementId: string, edit: ElementEdit_Deserialize, baseHash: string, options?: InvokeOptions) => __TAURI_INVOKE<EditResult_Serialize>("preview_edit_element", { projectId, file, elementId, edit, baseHash }, options),
+	/**  The project's comments, with their elements found again in the current files. */
+	commentsList: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<Comment_Serialize[]>("comments_list", { projectId }, options),
+	/**
+	 *  A screenshot of part of the window (an element of the preview), as a PNG
+	 *  data URL. None where the platform can't take one.
+	 */
+	previewSnapshot: (rect: SnapRect, options?: InvokeOptions) => __TAURI_INVOKE<string | null>("preview_snapshot", { rect }, options),
+	commentAdd: (projectId: string, comment: NewComment_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Comment_Serialize>("comment_add", { projectId, comment }, options),
+	/**  Edit a comment's text, or resolve / reopen it. */
+	commentUpdate: (id: string, body: string | null, status: CommentStatus | null, options?: InvokeOptions) => __TAURI_INVOKE<Comment_Serialize>("comment_update", { id, body, status }, options),
+	commentDelete: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("comment_delete", { id }, options),
 	previewAssetMode: (options?: InvokeOptions) => __TAURI_INVOKE<AssetMode>("preview_asset_mode", undefined, options),
 	setPreviewAssetMode: (mode: AssetMode, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_preview_asset_mode", { mode }, options),
 	/**
@@ -411,6 +422,92 @@ export type Check_Serialize = {
 	ok: boolean | null,
 	ms: number,
 	detail: string,
+};
+
+export type Comment = Comment_Serialize | Comment_Deserialize;
+
+/**  A comment sent with a message, with what only the preview knows about its element. */
+export type CommentInput = CommentInput_Serialize | CommentInput_Deserialize;
+
+/**  A comment sent with a message, with what only the preview knows about its element. */
+export type CommentInput_Deserialize = {
+	id: string,
+	/**  Key computed styles of its (first) element. */
+	styles?: ([string, string])[],
+	/**  A screenshot of the element, `data:image/png;base64,…`. */
+	crop?: string | null,
+};
+
+/**  A comment sent with a message, with what only the preview knows about its element. */
+export type CommentInput_Serialize = {
+	id: string,
+	/**  Key computed styles of its (first) element. */
+	styles: ([string, string])[],
+	/**  A screenshot of the element, `data:image/png;base64,…`. */
+	crop: string | null,
+};
+
+export type CommentStatus = "open" | 
+/**  Sent to the agent; the run hasn't finished. */
+"sent" | "resolved" | 
+/**  The agent finished but didn't address it (or said why it couldn't). */
+"review" | 
+/**  Its element no longer exists. */
+"orphaned";
+
+/**  An element a comment is about, as the Studio shows it. */
+export type CommentTarget = CommentTarget_Serialize | CommentTarget_Deserialize;
+
+/**  An element a comment is about, as the Studio shows it. */
+export type CommentTarget_Deserialize = {
+	/**  Where the pin goes (for a runtime element, its nearest ancestor with source). */
+	elementId?: string | null,
+	label: string,
+	line?: number | null,
+	endLine?: number | null,
+	runtime: boolean,
+};
+
+/**  An element a comment is about, as the Studio shows it. */
+export type CommentTarget_Serialize = {
+	/**  Where the pin goes (for a runtime element, its nearest ancestor with source). */
+	elementId: string | null,
+	label: string,
+	line: number | null,
+	endLine: number | null,
+	runtime: boolean,
+};
+
+export type Comment_Deserialize = {
+	id: string,
+	n: number,
+	file: string,
+	body: string,
+	quote?: string | null,
+	targets: CommentTarget_Deserialize[],
+	status: CommentStatus,
+	/**  The run it was last sent with. */
+	runId?: string | null,
+	/**  Why it needs review, or what happened to it. */
+	note?: string | null,
+	createdAt: number,
+	updatedAt: number,
+};
+
+export type Comment_Serialize = {
+	id: string,
+	n: number,
+	file: string,
+	body: string,
+	quote: string | null,
+	targets: CommentTarget_Serialize[],
+	status: CommentStatus,
+	/**  The run it was last sent with. */
+	runId: string | null,
+	/**  Why it needs review, or what happened to it. */
+	note: string | null,
+	createdAt: number,
+	updatedAt: number,
 };
 
 export type CompactionRow = CompactionRow_Serialize | CompactionRow_Deserialize;
@@ -1036,6 +1133,24 @@ export type ModelSource =
 /**  An Azure deployment name. */
 "deployment";
 
+export type NewComment = NewComment_Serialize | NewComment_Deserialize;
+
+export type NewComment_Deserialize = {
+	file: string,
+	targets: NewTarget_Deserialize[],
+	body: string,
+	/**  The text selected in the element, when the comment is about part of it. */
+	quote?: string | null,
+};
+
+export type NewComment_Serialize = {
+	file: string,
+	targets: NewTarget_Serialize[],
+	body: string,
+	/**  The text selected in the element, when the comment is about part of it. */
+	quote: string | null,
+};
+
 /**  What the UI asks for when creating a project. */
 export type NewProject = NewProject_Serialize | NewProject_Deserialize;
 
@@ -1055,6 +1170,24 @@ export type NewProject_Serialize = {
 	kind: ProjectKind,
 	designSystemId: string | null,
 	brief: string | null,
+};
+
+export type NewTarget = NewTarget_Serialize | NewTarget_Deserialize;
+
+export type NewTarget_Deserialize = {
+	elementId: string,
+	/**  Set for an element the page's own script created. */
+	runtime?: RuntimeNode_Deserialize | null,
+	/**  What the chip shows, for a runtime element. */
+	label?: string | null,
+};
+
+export type NewTarget_Serialize = {
+	elementId: string,
+	/**  Set for an element the page's own script created. */
+	runtime: RuntimeNode_Serialize | null,
+	/**  What the chip shows, for a runtime element. */
+	label: string | null,
 };
 
 export type OpenedFolder = OpenedFolder_Serialize | OpenedFolder_Deserialize;
@@ -1650,6 +1783,8 @@ export type SendRequest_Deserialize = {
 	escalatedFrom?: string | null,
 	/**  The answer to a run that stopped before changing manual edits. */
 	manualEdits?: ManualEditsChoice | null,
+	/**  Comments to address (requirements CM-3, CM-4). */
+	comments?: CommentInput_Deserialize[],
 };
 
 export type SendRequest_Serialize = {
@@ -1669,6 +1804,16 @@ export type SendRequest_Serialize = {
 	escalatedFrom: string | null,
 	/**  The answer to a run that stopped before changing manual edits. */
 	manualEdits: ManualEditsChoice | null,
+	/**  Comments to address (requirements CM-3, CM-4). */
+	comments: CommentInput_Serialize[],
+};
+
+/**  A rectangle in the main webview, in CSS pixels. */
+export type SnapRect = {
+	x: number | null,
+	y: number | null,
+	w: number | null,
+	h: number | null,
 };
 
 /**  Normalised streaming events, the same for every provider. */

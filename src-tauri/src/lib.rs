@@ -1,6 +1,7 @@
 //! Kiln desktop app: thin Tauri glue over the `kiln-*` crates.
 
 mod commands;
+mod native;
 mod preview;
 mod projects_rt;
 mod state;
@@ -22,6 +23,11 @@ fn specta_builder() -> Builder<tauri::Wry> {
             commands::preview::preview_edit_text,
             commands::preview::preview_style_targets,
             commands::preview::preview_edit_element,
+            commands::comments::comments_list,
+            commands::preview::preview_snapshot,
+            commands::comments::comment_add,
+            commands::comments::comment_update,
+            commands::comments::comment_delete,
             commands::preview::preview_asset_mode,
             commands::preview::set_preview_asset_mode,
             commands::dev::dev_startup,

@@ -1,6 +1,7 @@
 pub mod agent;
 pub mod app;
 pub mod chat;
+pub mod comments;
 pub mod context;
 pub mod dev;
 pub mod preview;

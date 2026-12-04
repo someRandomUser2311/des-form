@@ -4,6 +4,7 @@
 //! Everything here is plain functions over a project root so that the Tauri
 //! protocol handler and the HTTP dev server share one implementation.
 
+mod comments;
 mod csp;
 mod edit;
 mod inject;
@@ -15,6 +16,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
+pub use comments::{Located, anchor_elements, element_parents, locate_anchors};
 pub use csp::content_security_policy;
 pub use edit::{
     ElementHtml, ElementInfo, FileMap, TextEditOutcome, edit_text, element_html, element_map,

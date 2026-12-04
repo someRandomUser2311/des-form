@@ -28,6 +28,10 @@
 	import { onDestroy, onMount, type Component } from 'svelte';
 	import type { PreviewMode } from '#lib/bridge/protocol.ts';
 	import { previewApi } from '#lib/ipc/preview.ts';
+	import { snapshot, type CommentInput, type Comment } from '#lib/ipc/comments.ts';
+	import CommentPopover from '#lib/studio/comments/CommentPopover.svelte';
+	import { Comments, pinned } from '#lib/studio/comments/comments.svelte.ts';
+	import type { CommentHooks } from '#lib/studio/comments/hooks.ts';
 	import {
 		closeProject,
 		onHistoryChanged,
@@ -95,6 +99,11 @@
 	let tokens = $state<Token[]>([]);
 	/** Manual edits made in this visit. */
 	let manualEdits = $state(0);
+	/** Comments for the agent: pins, the Comments tab, the composer's chip. */
+	const comments = new Comments();
+	let savingComment = $state(false);
+	let inspectorShow = $state<{ tab: 'inspect' | 'layers' | 'comments'; seq: number } | null>(null);
+	let chatRunning = $state(false);
 	let codeView: CodeView | undefined = $state();
 	let busy = $state(false);
 	let renaming = $state<ProjectInfo | null>(null);
@@ -150,11 +159,127 @@
 		const out = await canvas.applyEdit(id, edit);
 		if (out?.changed) {
 			manualEdits++;
+			refreshComments();
 			toasts.show(out.label);
 			devEmit({ type: 'manualEdit', label: out.label, files: out.files });
 		}
 		return out;
 	}
+
+	let commentTimer: ReturnType<typeof setTimeout> | undefined;
+	/** Find the comments' elements again (after the page changed). */
+	function refreshComments() {
+		clearTimeout(commentTimer);
+		const pid = opened?.info.project.id;
+		if (!pid) return;
+		commentTimer = setTimeout(() => void comments.load(pid), 120);
+	}
+
+	/** Open the popover for a new comment on these elements. */
+	function startComment(ids: string[], quote: string | null = null) {
+		const ok = ids.filter((i) => insp.get(i));
+		if (!ok.length) return;
+		if (insp.selected.join() !== ok.join()) insp.select(ok);
+		comments.pop = { kind: 'new', ids: ok, quote };
+	}
+
+	async function saveComment(ids: string[], quote: string | null, body: string, addToChat: boolean) {
+		if (savingComment) return;
+		savingComment = true;
+		try {
+			const c = await comments.add({
+				file: insp.file,
+				body,
+				quote,
+				targets: ids.map((id) => {
+					const p = insp.get(id);
+					return p?.kind === 'runtime'
+						? { elementId: id, label: insp.name(id), runtime: { selector: p.rt.selector, html: p.rt.html, anchorId: p.rt.anchorId } }
+						: { elementId: id };
+				})
+			});
+			comments.pop = null;
+			if (addToChat) {
+				comments.attach([c.id]);
+				chat?.focusComposer();
+			}
+			toasts.show(`Comment #${c.n} added${addToChat ? ' to the chat' : ''}`);
+			devEmit({ type: 'comment', n: c.n });
+		} catch (e) {
+			toasts.show(`Couldn't save the comment: ${(e as Error).message}`, 'error');
+		} finally {
+			savingComment = false;
+		}
+	}
+
+	/** A comment from the list or a pin: select its element and show it. */
+	function showComment(c: Comment, pop = true) {
+		const el = c.targets.find((t) => t.elementId)?.elementId;
+		if (c.file !== insp.file) {
+			toasts.show(`Comment #${c.n} is on ${c.file}`);
+			return;
+		}
+		if (!el || !insp.get(el)) {
+			if (pop) comments.pop = { kind: 'existing', id: c.id };
+			return;
+		}
+		insp.select([el], { reveal: true });
+		if (pop) comments.pop = { kind: 'existing', id: c.id };
+	}
+
+	function sendComments(ids: string[]) {
+		comments.pop = null;
+		comments.checked = comments.checked.filter((id) => !ids.includes(id));
+		comments.detach();
+		chat?.sendComments(ids);
+	}
+
+	function attachComments(ids: string[]) {
+		comments.attach(ids);
+		comments.checked = [];
+		comments.pop = null;
+		chat?.focusComposer();
+	}
+
+	const SENT_STYLES = ['display', 'width', 'height', 'margin', 'padding', 'font-family', 'font-size', 'font-weight', 'line-height', 'color', 'background-color', 'border', 'border-radius'] as const;
+
+	/** What the preview knows about each comment's element: key styles and a screenshot (CM-4). */
+	async function commentInputs(ids: string[]): Promise<CommentInput[]> {
+		const out: CommentInput[] = [];
+		for (const id of ids) {
+			const c = comments.byId(id);
+			const el = c?.file === insp.file ? c.targets.find((t) => t.elementId)?.elementId : undefined;
+			const d = el && canvas ? await canvas.inspectNow(el) : null;
+			const styles: [string, string][] = d ? SENT_STYLES.flatMap((k) => (d.styles[k] ? [[k, d.styles[k]!] as [string, string]] : [])) : [];
+			let crop: string | null = null;
+			if (d && el && comments.shots && canvas) {
+				const rect = canvas.screenRect(el, d.rect);
+				if (rect) crop = await snapshot(rect);
+			}
+			out.push({ id, styles, crop });
+		}
+		return out;
+	}
+
+	const commenting: CommentHooks = $derived({
+		comments,
+		running: chatRunning,
+		onComment: (ids) => startComment(ids),
+		onSelect: (c) => showComment(c),
+		onAttach: attachComments,
+		onSend: sendComments
+	});
+
+	/** The element the open popover points at. */
+	const popAnchor = $derived.by(() => {
+		const p = comments.pop;
+		if (!p) return null;
+		if (p.kind === 'new') return p.ids[0] ?? null;
+		const c = comments.byId(p.id);
+		return c?.file === insp.file ? (c.targets.find((t) => t.elementId)?.elementId ?? null) : null;
+	});
+	const pins = $derived(pinned(comments.list, insp.file));
+	const nextNumber = $derived(Math.max(0, ...comments.list.map((c) => c.n)) + 1);
 
 	function editText(id: string) {
 		if (!canvas?.editTextOf(id)) toasts.show('Only elements with plain text can be edited in place');
@@ -180,7 +305,7 @@
 
 	/** Selection and edit keys, from the app or forwarded by the preview. */
 	function selectionKey(key: string, shift: boolean, meta = false, alt = false): boolean {
-		if (!showCanvas || mode !== 'select') return false;
+		if (!showCanvas || (mode !== 'select' && !(mode === 'comment' && key === 'Escape'))) return false;
 		const one = selectedSource();
 		if (key === 'Escape' && insp.selected.length && !meta && !alt) insp.clear();
 		else if (key === 'Enter' && insp.selected.length && !meta && !alt) insp.move(shift ? 'parent' : 'child');
@@ -193,6 +318,14 @@
 	}
 
 	function previewKey(k: { key: string; shift: boolean; meta: boolean; alt: boolean }) {
+		if (k.key === 'Escape' && comments.pop) {
+			comments.pop = null;
+			return;
+		}
+		if (k.key === 'Escape' && mode === 'comment' && !insp.selected.length) {
+			mode = 'select';
+			return;
+		}
 		if (k.meta && k.key.toLowerCase() === 'z') {
 			if (k.shift) void redo();
 			else void undo();
@@ -243,7 +376,11 @@
 			codePath = first?.path ?? 'index.html';
 			projects.upsert(o.info);
 			manualEdits = 0;
+			comments.pop = null;
+			comments.attached = [];
+			comments.checked = [];
 			void loadTokens(pid);
+			void comments.load(pid);
 			// First visit to the Studio (or asked for from Help): its tour, once the panes are up.
 			setTimeout(() => openedId === pid && help.maybeStart('studio'), 700);
 		} catch (e) {
@@ -285,6 +422,7 @@
 	async function diskChanged(paths: string[], force: boolean) {
 		const started = performance.now();
 		if (opened && (!paths.length || paths.includes('tokens.css'))) void loadTokens(opened.info.project.id);
+		if (!paths.length || paths.some((p) => /\.html?$/i.test(p))) refreshComments();
 		void refreshFiles(paths);
 		await codeView?.diskChanged(paths, force);
 		let swapped = false;
@@ -367,17 +505,32 @@
 			}
 			return;
 		}
+		// Escape closes an open comment popover first.
+		if (e.key === 'Escape' && comments.pop) {
+			e.preventDefault();
+			comments.pop = null;
+			return;
+		}
 		// Selection keys act on the preview unless a control has focus.
 		const onControl = (e.target as HTMLElement | null)?.closest?.('button, a, [role="tab"], [role="treeitem"]');
 		if (!onControl && ['Enter', 'Tab', 'Escape', 'Backspace', 'Delete'].includes(e.key) && selectionKey(e.key, e.shiftKey)) {
 			e.preventDefault();
 			return;
 		}
+		if (e.key === 'Escape' && comments.pop) {
+			comments.pop = null;
+			return;
+		}
+		if (e.key === 'Escape' && mode === 'comment' && !insp.selected.length) {
+			mode = 'select';
+			return;
+		}
 		if (e.key === 'Escape' && insp.selected.length && showCanvas) {
 			insp.clear();
 			return;
 		}
-		if (e.key === 'v' || e.key === 'V') mode = 'select';
+		if ((e.key === 'c' || e.key === 'C') && showCanvas) mode = 'comment';
+		else if (e.key === 'v' || e.key === 'V') mode = 'select';
 		else if ((e.key === 'i' || e.key === 'I') && showCanvas) setLayout({ inspector: !layout.inspector });
 		else if ((e.key === 't' || e.key === 'T') && showCanvas && selectedSource()) editText(selectedSource()!);
 		else if (e.key === 'h' || e.key === 'H') mode = 'interact';
@@ -412,6 +565,43 @@
 </script>
 
 <svelte:window onkeydown={onKey} />
+
+{#snippet commentPop(at: { left: number; top: number })}
+	{@const pop = comments.pop}
+	{#if pop?.kind === 'new'}
+		{@const first = insp.get(pop.ids[0])}
+		<CommentPopover
+			left={at.left}
+			top={at.top}
+			next={{
+				n: nextNumber,
+				labels: pop.ids.map((i) => insp.name(i)),
+				where: first?.kind === 'source' ? `${insp.file}:${first.el.line}${first.el.endLine > first.el.line ? `–${first.el.endLine}` : ''}` : null,
+				runtime: first?.kind === 'runtime',
+				quote: pop.quote
+			}}
+			busy={savingComment}
+			onClose={() => (comments.pop = null)}
+			onSave={(body, toChat) => void saveComment(pop.ids, pop.quote, body, toChat)}
+		/>
+	{:else if pop?.kind === 'existing'}
+		{@const c = comments.byId(pop.id)}
+		{#if c}
+			<CommentPopover
+				left={at.left}
+				top={at.top}
+				comment={c}
+				busy={chatRunning}
+				onClose={() => (comments.pop = null)}
+				onResolve={() => void comments.resolve(c.id).then(() => (comments.pop = null), (e) => toasts.show(e.message, 'error'))}
+				onReopen={() => void comments.reopen(c.id).catch((e) => toasts.show(e.message, 'error'))}
+				onAttach={() => attachComments([c.id])}
+				onSend={() => sendComments([c.id])}
+				onDelete={() => void comments.remove(c.id).then(() => toasts.show(`Comment #${c.n} deleted`), (e) => toasts.show(e.message, 'error'))}
+			/>
+		{/if}
+	{/if}
+{/snippet}
 <svelte:head><title>{info ? `${info.project.name} · Kiln` : 'Kiln'}</title></svelte:head>
 
 <div class="studio">
@@ -507,6 +697,11 @@
 				onOpenFile={openFile}
 				selection={showCanvas ? selection : []}
 				onDeselect={(id) => insp.select(insp.selected.filter((s) => s !== id))}
+				comments={comments.list}
+				attachedComments={comments.attachedComments()}
+				onDetachComment={(cid) => comments.detach(cid)}
+				{commentInputs}
+				onCommentsChanged={() => void comments.load(p.id).then(() => (chatRunning = comments.list.some((c) => c.status === 'sent')))}
 			/>
 
 			{#if showCanvas}
@@ -535,6 +730,14 @@
 							onTextEdited={() => manualEdits++}
 							inspection={insp}
 							onKey={previewKey}
+							{pins}
+							onPin={(cid) => {
+								const c = comments.byId(cid);
+								if (c) showComment(c);
+							}}
+							onComment={(ids, quote) => startComment(ids, quote)}
+							{popAnchor}
+							popover={commentPop}
 							onEvent={(line, level) => {
 								if (level === 'error') toasts.show(line, 'error');
 								api.log(line);
@@ -542,10 +745,16 @@
 							}}
 						/>
 					</div>
+					{#if mode === 'comment'}
+						<div class="mode-banner" role="status">
+							<span class="icon-sm"><MessageSquarePlus /></span>Comment mode · click an element, or select some of its text, to leave a note for the agent
+							<button class="btn sm" onclick={() => (mode = 'select')}>Done</button>
+						</div>
+					{/if}
 					<div class="tool-dock" data-tour="studio.tools">
 						<button class:on={mode === 'select'} data-tip="Select: hover to inspect, click to pick elements for the chat  V" aria-label="Select" onclick={() => (mode = 'select')}><MousePointer2 /></button>
 						<button class:on={mode === 'interact'} data-tip="Interact: use the page like a visitor  H" aria-label="Interact" onclick={() => (mode = 'interact')}><Hand /></button>
-						<button disabled data-tip="Comment on an element · coming soon" aria-label="Comment"><MessageSquarePlus /></button>
+						<button class:on={mode === 'comment'} data-tip="Comment: click an element to leave a note for the agent  C" aria-label="Comment" onclick={() => (mode = 'comment')}><MessageSquarePlus /></button>
 						<button disabled data-tip="Double-click text in Select mode to edit it" aria-label="Edit text"><Type /></button>
 						<div class="vdivider"></div>
 						<button
@@ -571,6 +780,8 @@
 					onAsk={() => chat?.focusComposer()}
 					onClose={() => setLayout({ inspector: false })}
 					{editing}
+					{commenting}
+					show={inspectorShow}
 				/>
 			{/if}
 
@@ -731,6 +942,27 @@
 		min-height: 0;
 		display: flex;
 		padding-bottom: 56px;
+	}
+	.mode-banner {
+		position: absolute;
+		top: 52px;
+		left: 50%;
+		transform: translateX(-50%);
+		z-index: 9;
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		padding: 5px 6px 5px 12px;
+		border-radius: 999px;
+		background: var(--comment);
+		color: #fff;
+		font-size: 12px;
+		box-shadow: var(--shadow-md);
+		white-space: nowrap;
+	}
+	.mode-banner .btn {
+		height: 24px;
+		border-radius: 999px;
 	}
 	.tool-dock {
 		position: absolute;

@@ -280,3 +280,23 @@ pub fn set_preview_asset_mode(
         .set_setting(super::settings::PREVIEW_ASSET_MODE, &mode)
         .map_err(db_err)
 }
+
+/// A screenshot of part of the window (an element of the preview), as a PNG
+/// data URL. None where the platform can't take one.
+#[tauri::command]
+#[specta::specta]
+pub async fn preview_snapshot(
+    webview: tauri::Webview,
+    rect: crate::native::SnapRect,
+) -> Result<Option<String>, KilnError> {
+    use base64::Engine as _;
+    let png = crate::native::snapshot(&webview, rect)
+        .await
+        .map_err(KilnError::Internal)?;
+    Ok(png.map(|b| {
+        format!(
+            "data:image/png;base64,{}",
+            base64::engine::general_purpose::STANDARD.encode(b)
+        )
+    }))
+}

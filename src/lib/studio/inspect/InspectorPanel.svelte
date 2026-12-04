@@ -18,6 +18,8 @@
 		CopyPlus,
 		FileCode2,
 		Layers,
+		MessageSquare,
+		MessageSquarePlus,
 		MousePointerClick,
 		ScanSearch,
 		Pencil,
@@ -30,6 +32,8 @@
 	} from '@lucide/svelte';
 	import { tick } from 'svelte';
 	import type { ElementHtml, PreviewApi } from '#lib/ipc/preview.ts';
+	import CommentsPanel from '#lib/studio/comments/CommentsPanel.svelte';
+	import type { CommentHooks } from '#lib/studio/comments/hooks.ts';
 	import StylePanel from '#lib/studio/edit/StylePanel.svelte';
 	import type { EditHooks } from '#lib/studio/edit/hooks.ts';
 	import { toasts } from '#lib/ui/toast.svelte.ts';
@@ -48,11 +52,18 @@
 		onClose: () => void;
 		/** Manual editing; without it the panel only inspects. */
 		editing?: EditHooks;
+		/** Comments; without them there is no Comments tab. */
+		commenting?: CommentHooks;
+		/** Open this tab (bumped from outside, e.g. after leaving a comment). */
+		show?: { tab: 'inspect' | 'layers' | 'comments'; seq: number } | null;
 	}
 
-	let { insp, api, projectId, onOpenCode, onAsk, onClose, editing }: Props = $props();
+	let { insp, api, projectId, onOpenCode, onAsk, onClose, editing, commenting, show = null }: Props = $props();
 
-	let tab = $state<'inspect' | 'layers'>('inspect');
+	let tab = $state<'inspect' | 'layers' | 'comments'>('inspect');
+	$effect(() => {
+		if (show) tab = show.tab;
+	});
 	let source = $state<ElementHtml | null>(null);
 	let sourceError = $state<string | null>(null);
 	let layersEl: HTMLDivElement | undefined = $state();
@@ -159,6 +170,11 @@
 		<button role="tab" aria-selected={tab === 'layers'} class:on={tab === 'layers'} onclick={() => (tab = 'layers')} data-tip="Every element of the page, as a tree">
 			<Layers size={14} />Layers
 		</button>
+		{#if commenting}
+			<button role="tab" aria-selected={tab === 'comments'} class:on={tab === 'comments'} onclick={() => (tab = 'comments')} data-tip="Comments for the agent">
+				<MessageSquare size={14} />Comments{#if commenting.comments.open.length}<span class="badge comment xs" data-testid="open-comments">{commenting.comments.open.length}</span>{/if}
+			</button>
+		{/if}
 		<span class="spacer"></span>
 		<button class="btn ghost icon sm close" aria-label="Hide the Inspector" data-tip="Hide the Inspector  I" onclick={onClose}><X /></button>
 	</div>
@@ -188,7 +204,12 @@
 							</button>
 						{/each}
 					</div>
-					<button class="btn primary sm" onclick={onAsk} data-tip="They're attached to your next message"><Sparkles size={14} />Ask the agent about them</button>
+					<div class="row">
+						<button class="btn primary sm" onclick={onAsk} data-tip="They're attached to your next message"><Sparkles size={14} />Ask the agent about them</button>
+						{#if commenting}
+							<button class="btn sm" onclick={() => commenting.onComment([...insp.selected])} data-tip="One comment about all of them"><MessageSquarePlus size={14} />Comment on all</button>
+						{/if}
+					</div>
 				</div>
 			{:else if one}
 				<div class="isec">
@@ -222,6 +243,9 @@
 						<button class="btn ghost icon sm" aria-label="Select the previous sibling" data-tip="Previous sibling  ⇧⇥" disabled={!can('prev')} onclick={() => insp.move('prev')}><ArrowLeft /></button>
 						<button class="btn ghost icon sm" aria-label="Select the next sibling" data-tip="Next sibling  ⇥" disabled={!can('next')} onclick={() => insp.move('next')}><ArrowRight /></button>
 						<span class="spacer"></span>
+						{#if commenting}
+							<button class="btn ghost sm" onclick={() => commenting.onComment([one.id])} data-tip="Leave a note for the agent on this element  C"><MessageSquarePlus size={14} />Comment</button>
+						{/if}
 						<button class="btn sm" onclick={onAsk} data-tip="It's attached to your next message"><Sparkles size={14} />Ask the agent</button>
 					</div>
 					{#if editing && one.kind === 'source'}
@@ -300,6 +324,15 @@
 				{/if}
 			</div>
 		{/if}
+	{:else if tab === 'comments' && commenting}
+		<CommentsPanel
+			comments={commenting.comments}
+			running={commenting.running}
+			file={insp.file}
+			onSelect={commenting.onSelect}
+			onAttach={commenting.onAttach}
+			onSend={commenting.onSend}
+		/>
 	{:else}
 		<div class="scroll layers" role="tabpanel" tabindex="-1" aria-label="Layers" bind:this={layersEl} onmouseleave={() => (insp.highlight = null)}>
 			{#if !rows.length}

@@ -368,6 +368,14 @@ input, textarea, [contenteditable], .code, .selectable { user-select: text; -web
 .ctx-chip button:hover { opacity: 1; }
 .ctx-chip.rt { background: var(--warning-soft); color: var(--warning); }
 .ctx-chip .rt-tag { font-family: var(--font); font-size: 10px; opacity: .8; }
+.ctx-chip.c { background: var(--comment-soft); color: var(--comment); font-family: var(--font); font-weight: 560; }
+/* Comment numbers (pins, the Comments tab, the chat) */
+.cnum { width: 22px; height: 22px; border-radius: 50% 50% 50% 3px; background: var(--comment); color: #fff; display: grid; place-items: center; font: 700 10.5px var(--font); flex: none; }
+.cnum.sent { background: var(--accent); }
+.cnum.resolved { background: var(--success); }
+.cnum.review { background: var(--warning); }
+.cnum.orphaned { background: var(--text-3); }
+.cnum.xs { width: 18px; height: 18px; font-size: 9.5px; }
 
 /* ---------- context meter, compaction, chat usage (from design/studio.html) ---------- */
 .ctx-meter { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 8px; border-radius: 7px; border: 1px solid var(--border); background: var(--surface); color: var(--text-2); font: 600 11.5px var(--font-mono); cursor: pointer; flex: none; }

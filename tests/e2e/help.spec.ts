@@ -46,8 +46,8 @@ test('tooltips: hover, shortcuts, disabled controls, keyboard and the off switch
 	await expect(tip(page).locator('.tip-kbd')).toHaveText('H');
 	const [b, d] = [await page.getByRole('button', { name: 'Interact' }).boundingBox(), await tip(page).boundingBox()];
 	expect(d!.y + d!.height).toBeLessThanOrEqual(b!.y + 1);
-	await page.getByRole('button', { name: 'Comment' }).hover();
-	await expect(tip(page)).toContainText('coming soon');
+	await page.getByRole('button', { name: 'Comment', exact: true }).hover();
+	await expect(tip(page)).toContainText('leave a note for the agent');
 	await page.getByRole('button', { name: 'Who handles this message' }).hover();
 	await expect(tip(page)).toContainText('Auto →');
 	if (SHOTS && browserName === 'webkit') await page.screenshot({ path: `${SHOTS}/tooltip.png` });

@@ -59,6 +59,8 @@ export async function installFakeBackend(
 			agentSettings: { maxSteps: 24, maxTokens: 400000, autoCompact: true, compactAt: 85, keepTurns: 4, askBeforeOverwrite: true },
 			/** Simulated context: tokens per message still sent (tests raise it to fill the window). */
 			ctxPerMessage: 400,
+			/** Per project: comments, with anchors from preview-devserver for a linked project. */
+			comments: {} as Record<string, Row[]>,
 			seeded: false
 		};
 		// Survive full page loads within a test (sessionStorage is per tab).
@@ -196,7 +198,7 @@ export async function installFakeBackend(
 			if (req.escalated) route = { role: 'lead', reason: 'escalated from the Editor', auto: false };
 			else if (pin?.kind === 'role') route = { role: pin.role as string, reason: 'pinned', auto: false };
 			else if (/animat|motion|stagger/i.test(text)) route = { role: 'motion', reason: 'motion request', auto: true };
-			else if (!chat?.messages.some((m) => m.role === 'user')) route = { role: 'lead', reason: 'new brief', auto: true };
+			else if (!chat?.messages.some((m) => m.role === 'user') && !(Number(req.selected) > 0)) route = { role: 'lead', reason: 'new brief', auto: true };
 			else if (/redesign|restyle/i.test(text)) route = { role: 'lead', reason: 'page-wide change', auto: true };
 			else if (Number(req.selected) > 0) route = { role: 'editor', reason: `${req.selected} selected element${Number(req.selected) > 1 ? 's' : ''}`, auto: true };
 			else route = { role: 'lead', reason: 'open-ended request', auto: true };
@@ -544,6 +546,11 @@ export async function installFakeBackend(
 			if (!r.ok) throw { kind: out.kind ?? 'preview', message: out.message ?? r.statusText };
 			return out;
 		};
+		const commentView = (c: Row) => {
+			const v = structuredClone(c);
+			v.targets = (v.targets as Row[]).map((t) => ({ elementId: t.elementId, label: t.label, line: t.line, endLine: t.endLine, runtime: !!t.runtime }));
+			return v;
+		};
 		const asyncHandlers: Record<string, (a: Row) => Promise<unknown>> = {
 			preview_element_map: (a) => devserver('/api/elements', { projectId: a.projectId, file: a.file }),
 			preview_element_html: (a) => devserver('/api/element', { projectId: a.projectId, file: a.file, elementId: a.elementId }),
@@ -554,6 +561,61 @@ export async function installFakeBackend(
 			read_project_file: async (a) => {
 				if (linked && a.id === linked.id) return devserver('/api/file', { projectId: a.id, file: a.path });
 				return handlers.read_project_file(a);
+			},
+			// ---- comments: anchors come from preview-devserver (the real Rust code) ----
+			async comments_list(a) {
+				const pid = a.projectId as string;
+				const list = (state.comments[pid] ??= []);
+				if (linked && pid === linked.id) {
+					for (const file of new Set(list.map((c) => c.file as string))) {
+						const owners: [Row, Row][] = [];
+						for (const c of list.filter((x) => x.file === file)) for (const t of c.targets as Row[]) if (t.anchor) owners.push([c, t]);
+						const found = (await post('/api/locate', { projectId: pid, file, anchors: owners.map(([, t]) => t.anchor) })) as (Row | null)[];
+						owners.forEach(([, t], i) => {
+							const hit = found[i];
+							if (hit) Object.assign(t, { anchor: hit.anchor, elementId: (hit.at as Row).id, line: (hit.at as Row).line, endLine: (hit.at as Row).endLine, label: t.runtime ? t.label : (hit.at as Row).label });
+							else Object.assign(t, { elementId: null, line: null, endLine: null });
+						});
+						for (const c of list.filter((x) => x.file === file)) {
+							const ts = c.targets as Row[];
+							const anchored = ts.some((t) => t.anchor);
+							const present = ts.some((t) => t.elementId);
+							if (anchored && !present && ['open', 'sent', 'review'].includes(c.status as string)) Object.assign(c, { status: 'orphaned', note: 'Its element was removed.' });
+							else if (c.status === 'orphaned' && present) Object.assign(c, { status: 'open', note: null });
+						}
+					}
+				}
+				return list.map(commentView);
+			},
+			async comment_add(a) {
+				const pid = a.projectId as string;
+				const req = a.comment as Row;
+				const list = (state.comments[pid] ??= []);
+				const ids = (req.targets as Row[]).map((t) => t.elementId as string);
+				let targets: Row[];
+				if (linked && pid === linked.id) {
+					const got = (await post('/api/anchor', { projectId: pid, file: req.file, elementIds: ids })) as Row[];
+					targets = got.map((g) => ({ elementId: (g.at as Row).id, label: (g.at as Row).label, line: (g.at as Row).line, endLine: (g.at as Row).endLine, runtime: false, anchor: g.anchor }));
+				} else {
+					targets = ids.map((i) => ({ elementId: i, label: i, line: null, endLine: null, runtime: false, anchor: null }));
+				}
+				const c: Row = { id: id(), n: Math.max(0, ...list.map((x) => x.n as number)) + 1, file: req.file, body: String(req.body).trim(), quote: req.quote ?? null, targets, status: 'open', runId: null, note: null, createdAt: now(), updatedAt: now() };
+				list.push(c);
+				return commentView(c);
+			},
+			async comment_update(a) {
+				const c = Object.values(state.comments).flat().find((x) => x.id === a.id)!;
+				if (a.body != null) c.body = a.body;
+				if (a.status != null) Object.assign(c, { status: a.status, note: null });
+				c.updatedAt = now();
+				return commentView(c);
+			},
+			async comment_delete(a) {
+				for (const pid of Object.keys(state.comments)) state.comments[pid] = state.comments[pid].filter((x) => x.id !== a.id);
+				return null;
+			},
+			async preview_snapshot() {
+				return null;
 			},
 			async compact_chat(a) {
 				await sleep(250);
@@ -569,11 +631,13 @@ export async function installFakeBackend(
 				let n = 0;
 				const out = (m: unknown) => send(ch, m, n++);
 				const req = a.request as Row;
-				const prompt = req.prompt as string;
+				const sentIds = ((req.comments as Row[] | undefined) ?? []).map((x) => x.id as string);
+				const sent = (state.comments[pid] ?? []).filter((x) => sentIds.includes(x.id as string)).sort((x, y) => (x.n as number) - (y.n as number));
+				const prompt = (req.prompt as string) || (sent.length ? (sent.length === 1 ? 'Address this comment.' : 'Address these comments.') : '');
 				const selection = (req.selection as Row[] | undefined) ?? [];
 				const imgs = (req.images as Row[] | undefined) ?? [];
 				if (req.keepPin) state.pins[pid] = (req.pin as Row) ?? null;
-				const routed = routeOf(pid, { text: prompt, selected: selection.length, images: imgs.length, pin: req.pin ?? null, escalated: !!req.escalatedFrom });
+				const routed = routeOf(pid, { text: prompt, selected: selection.length + sent.length, images: imgs.length, pin: req.pin ?? null, escalated: !!req.escalatedFrom });
 				const role = routed.role;
 				const modelName = (routed.model?.name as string) ?? 'fake-agent';
 				// Auto-compact past the threshold, before the run starts.
@@ -586,7 +650,12 @@ export async function installFakeBackend(
 				const run: Row = { id: id(), projectId: pid, chatId: `chat-${pid}`, status: 'running', modelId: routed.model?.id ?? null, modelName, providerName: 'Fake', steps: 0, promptTokens: 0, completionTokens: 0, baseRevisionId: `${pid}-r${r.head}`, revisionId: null, error: null, limitReason: null, role, routeReason: routed.reason, escalation: null, overwrite: [], startedAt: now(), endedAt: null };
 				c.runs.push(run);
 				const user = message(pid, run.id as string, 'user', prompt);
-				const notes = [req.escalatedFrom ? 'Escalated from the Editor' : '', selection.length ? `Selected: ${selection.map((x) => x.label).join(' | ')}` : ''].filter(Boolean);
+				const notes = [
+					req.escalatedFrom ? 'Escalated from the Editor' : '',
+					selection.length ? `Selected: ${selection.map((x) => x.label).join(' | ')}` : '',
+					sent.length ? `Comments: ${sent.map((x) => `#${x.n}`).join(', ')}` : ''
+				].filter(Boolean);
+				for (const x of sent) Object.assign(x, { status: 'sent', runId: run.id, note: null });
 				user.notice = notes.length ? notes.join('\n') : null;
 				user.attachments = imgs.map((x, i) => ({ name: x.name, mime: 'image/png', size: 100, file: `${user.id}-${i}.png` }));
 				out({ type: 'runStarted', run: structuredClone(run), message: structuredClone(user) });
@@ -612,6 +681,20 @@ export async function installFakeBackend(
 					const m = stamp(message(pid, run.id as string, 'assistant', "I'll reword the headline."), role, modelName);
 					out({ type: 'message', message: m });
 					Object.assign(run, { status: 'done', endedAt: now(), steps: 1, overwrite: ['text of h1.title'] });
+					out({ type: 'runFinished', run: structuredClone(run), history: historyOf(pid) });
+					return structuredClone(run);
+				}
+				// Comments: the agent reports on each; "[cannot]" in one makes it need review.
+				if (sent.length) {
+					const m = stamp(message(pid, run.id as string, 'assistant', 'I addressed the comments and only touched the commented elements.'), role, modelName);
+					await sleep(200);
+					out({ type: 'message', message: m });
+					const t: Row = { id: id(), runId: run.id, messageId: m.id, callId: 'rep', name: 'report_comments', args: '{}', status: 'ok', summary: `Resolved ${sent.filter((x) => !String(x.body).includes('[cannot]')).length} of ${sent.length} comments`, path: null, added: 0, removed: 0, ms: 0, createdAt: now() };
+					c.toolCalls.push(t);
+					out({ type: 'tool', tool: structuredClone(t) });
+					for (const x of sent)
+						Object.assign(x, String(x.body).includes('[cannot]') ? { status: 'review', note: "That needs a photo the project doesn't have." } : { status: 'resolved', note: null });
+					Object.assign(run, { status: 'done', endedAt: now(), steps: 1, promptTokens: 1800, completionTokens: 120 });
 					out({ type: 'runFinished', run: structuredClone(run), history: historyOf(pid) });
 					return structuredClone(run);
 				}

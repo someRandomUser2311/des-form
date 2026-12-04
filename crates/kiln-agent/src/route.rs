@@ -93,7 +93,8 @@ pub fn route(input: &RouteInput<'_>, routing: &Routing) -> Route {
     if MOTION.is_match(input.text) {
         return auto(AgentRole::Motion, "motion request".into());
     }
-    if input.first_message {
+    // A first message about chosen elements or comments isn't a brief.
+    if input.first_message && input.selected + input.comments == 0 {
         return auto(AgentRole::Lead, "new brief".into());
     }
     if PAGE_WIDE.is_match(input.text) {
@@ -172,6 +173,16 @@ mod tests {
             &Routing::default(),
         );
         assert_eq!(brief.reason, "new brief");
+        let first_comments = route(
+            &RouteInput {
+                text: "Address these comments.",
+                first_message: true,
+                comments: 3,
+                ..Default::default()
+            },
+            &Routing::default(),
+        );
+        assert_eq!(first_comments.role, AgentRole::Editor);
         let pinned = route(
             &RouteInput {
                 text: "Redesign it",

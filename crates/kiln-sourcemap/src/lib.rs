@@ -6,6 +6,7 @@
 //! It never rewrites the document: edits are expressed as [`Patch`]es that
 //! replace one byte range and leave every other byte untouched.
 
+mod anchor;
 pub mod css;
 mod entities;
 mod ops;
@@ -13,6 +14,7 @@ mod patch;
 mod scan;
 mod tree;
 
+pub use anchor::{Anchor, anchor_of, element_text, find_anchor, parent_chain, signature};
 pub use entities::{decode_entities, escape_text};
 pub use ops::{
     check_declaration, delete_element, duplicate_element, element_at, escape_attr, move_element,

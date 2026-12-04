@@ -15,6 +15,7 @@
 		Eye,
 		Image as ImageIcon,
 		LoaderCircle,
+		MessageSquare,
 		MousePointer2,
 		Paperclip,
 		ArrowUpRight,
@@ -24,6 +25,7 @@
 		RotateCcw,
 		RotateCw,
 		Square,
+		Check,
 		TriangleAlert
 	} from '@lucide/svelte';
 	import { tick, type Component } from 'svelte';
@@ -40,6 +42,7 @@
 		type ToolCallRow
 	} from '#lib/ipc/agent.ts';
 	import type { ProviderRow } from '#lib/ipc/bindings.ts';
+	import type { Comment, CommentInput } from '#lib/ipc/comments.ts';
 	import { listModels, listProviders } from '#lib/ipc/llm.ts';
 	import { projectRoles, roleClass, roleName, routeMessage, type Pin, type ProjectRoles, type Routed } from '#lib/ipc/roles.ts';
 	import ProjectRolesDialog from '#lib/roles/ProjectRolesDialog.svelte';
@@ -80,9 +83,35 @@
 		/** Elements selected in the preview; attached to the next message. */
 		selection?: SelectedElement[];
 		onDeselect?: (id: string) => void;
+		/** Every comment of the project (each turn lists the ones it addressed). */
+		comments?: Comment[];
+		/** Comments attached to the next message. */
+		attachedComments?: Comment[];
+		/** Take a comment off the next message (all of them without an id). */
+		onDetachComment?: (id?: string) => void;
+		/** What the preview knows about the comments' elements: styles, screenshots. */
+		commentInputs?: (ids: string[]) => Promise<CommentInput[]>;
+		/** A run started or ended: comment statuses changed. */
+		onCommentsChanged?: () => void;
 	}
 
-	let { projectId, brief, folder, onReveal, onFiles, onHistory, onUndone, onOpenFile, selection = [], onDeselect }: Props = $props();
+	let {
+		projectId,
+		brief,
+		folder,
+		onReveal,
+		onFiles,
+		onHistory,
+		onUndone,
+		onOpenFile,
+		selection = [],
+		onDeselect,
+		comments = [],
+		attachedComments = [],
+		onDetachComment,
+		commentInputs,
+		onCommentsChanged
+	}: Props = $props();
 
 	let composerEl: HTMLTextAreaElement | undefined = $state();
 
@@ -166,7 +195,7 @@
 		const req = {
 			text: draft,
 			selected: selection.length,
-			comments: 0,
+			comments: attachedComments.length,
 			images: images.length,
 			pin: $state.snapshot(pin),
 			escalated: false
@@ -310,6 +339,7 @@
 			if (ev.chatTitle) title = ev.chatTitle;
 			devEmit({ type: 'agent-named', chatTitle: ev.chatTitle, revisionLabel: ev.revisionLabel });
 		}
+		if (ev.type === 'runStarted' || ev.type === 'runFinished') onCommentsChanged?.();
 		if (ev.type === 'runStarted') devEmit({ type: 'agent-run', phase: 'started', runId: ev.run.id });
 		if (ev.type === 'runFinished')
 			devEmit({ type: 'agent-run', phase: 'finished', runId: ev.run.id, status: ev.run.status, steps: ev.run.steps });
@@ -324,25 +354,47 @@
 		escalatedFrom?: string;
 		/** The answer to a run that stopped before changing manual edits. */
 		manualEdits?: 'allow' | 'keep';
+		/** Send these comments on their own (from the Comments tab or a pin). */
+		commentIds?: string[];
+	}
+
+	/** Send comments to the agent now, without the composer's text. */
+	export function sendComments(ids: string[]) {
+		void send('', { commentIds: ids });
 	}
 
 	async function send(text: string, opts: SendOpts = {}) {
 		const prompt = text.trim();
-		if (!prompt || running) return;
+		const own = !!opts.commentIds;
+		const commentIds = opts.commentIds ?? (opts.bare || opts.escalatedFrom ? [] : attachedComments.map((c) => c.id));
+		if ((!prompt && !commentIds.length) || running || !model) return;
 		sending = true;
 		const mine = ++sendSeq;
 		stick = true;
-		const fromComposer = prompt === draft.trim() && !opts.bare && !opts.escalatedFrom;
-		const request: SendRequest = opts.bare || opts.escalatedFrom
-			? { prompt, escalatedFrom: opts.escalatedFrom ?? null, manualEdits: opts.manualEdits ?? null }
-			: {
-					prompt,
-					pin: $state.snapshot(pin),
-					keepPin,
-					planApply: planPick,
-					selection: selection.map(selectionRef),
-					images: $state.snapshot(images)
-				};
+		const fromComposer = !own && prompt === draft.trim() && !opts.bare && !opts.escalatedFrom;
+		let withComments: CommentInput[] = [];
+		if (commentIds.length) {
+			try {
+				withComments = commentInputs ? await commentInputs(commentIds) : commentIds.map((id) => ({ id }));
+			} catch {
+				withComments = commentIds.map((id) => ({ id }));
+			}
+		}
+		const request: SendRequest =
+			opts.bare || opts.escalatedFrom
+				? { prompt, escalatedFrom: opts.escalatedFrom ?? null, manualEdits: opts.manualEdits ?? null }
+				: own
+					? { prompt, comments: withComments }
+					: {
+							prompt,
+							pin: $state.snapshot(pin),
+							keepPin,
+							planApply: planPick,
+							selection: selection.map(selectionRef),
+							images: $state.snapshot(images),
+							comments: withComments
+						};
+		if (fromComposer && commentIds.length) onDetachComment?.();
 		if (fromComposer) {
 			draft = '';
 			images = [];
@@ -413,15 +465,20 @@
 		}
 	}
 
-	/** "Selected: a | b" and other notes saved on the user's message. */
-	function notes(notice: string | null): { selected: string[]; other: string[] } {
-		const out = { selected: [] as string[], other: [] as string[] };
+	/** "Selected: a | b", "Comments: #1, #2" and other notes saved on the user's message. */
+	function notes(notice: string | null): { selected: string[]; comments: string | null; other: string[] } {
+		const out = { selected: [] as string[], comments: null as string | null, other: [] as string[] };
 		for (const line of (notice ?? '').split('\n').filter(Boolean)) {
 			if (line.startsWith('Selected: ')) out.selected.push(...line.slice(10).split(' | '));
+			else if (line.startsWith('Comments: ')) out.comments = line.slice(10);
 			else out.other.push(line);
 		}
 		return out;
 	}
+
+	/** Comments a run was sent, with how they ended. */
+	const commentsOf = (runId: string | undefined) => (runId ? comments.filter((c) => c.runId === runId).sort((a, b) => a.n - b.n) : []);
+	const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
 	async function undo(run: RunRow) {
 		if (undoing || running) return;
@@ -445,6 +502,7 @@
 			void send(draft);
 		}
 	}
+
 
 	function copy(text: string) {
 		void navigator.clipboard?.writeText(text).then(() => toasts.show('Copied'));
@@ -510,9 +568,10 @@
 			{#if turn.user}
 				{@const n = notes(turn.user.notice)}
 				<div class="msg-user" class:old={isFolded(turn)}>
-					{#if n.selected.length || turn.user.attachments.length || n.other.length}
+					{#if n.selected.length || turn.user.attachments.length || n.other.length || n.comments}
 						<div class="ctx">
 							{#each n.other as o (o)}<span class="ctx-chip img"><span>{o}</span></span>{/each}
+							{#if n.comments}{@const k = n.comments.split(', ').length}<span class="ctx-chip c"><MessageSquare size={11} /><span>{plural(k, 'comment')} · {n.comments}</span></span>{/if}
 							{#each n.selected as l (l)}<span class="ctx-chip" title={l}><MousePointer2 size={11} /><span>{l.split(' · ')[0]}</span></span>{/each}
 							{#each turn.user.attachments as a (a.file)}<span class="ctx-chip img" title={a.name}><ImageIcon size={11} /><span>{a.name}</span></span>{/each}
 						</div>
@@ -654,6 +713,23 @@
 					{:else if run.status === 'cancelled'}
 						<div class="xs subtle">Stopped.</div>
 					{/if}
+					{@const sentComments = commentsOf(run.id)}
+					{#if sentComments.length}
+						<div class="resolved-list" data-testid="comment-results">
+							{#each sentComments as c (c.id)}
+								<div class="cres {c.status}">
+									<span class="cnum xs {c.status}">{c.n}</span>
+									<span class="grow">
+										{c.body}
+										{#if c.status === 'review' && c.note}<span class="xs note">Needs review: {c.note}</span>{/if}
+										{#if c.status === 'orphaned'}<span class="xs note">Its element was removed.</span>{/if}
+										{#if c.status === 'open'}<span class="xs note">Not done: the run stopped. It's open again.</span>{/if}
+									</span>
+									{#if c.status === 'resolved'}<span class="ok" aria-label="Resolved"><Check size={14} /></span>{:else if c.status === 'review'}<span class="warn" aria-label="Needs review"><TriangleAlert size={14} /></span>{/if}
+								</div>
+							{/each}
+						</div>
+					{/if}
 					{#if run.overwrite.length}
 						{@const list = run.overwrite.join(', ')}
 						<div class="callout warning small slim escalate" data-testid="overwrite-ask">
@@ -744,8 +820,14 @@
 			<span class="icon-sm"><FolderOpen /></span><span class="mono xs truncate">{folder}</span>
 		</button>
 		<div class="composer" role="group" aria-label="Message composer" data-tour="studio.composer" ondragover={(e) => e.preventDefault()} ondrop={onDrop}>
-			{#if selection.length || images.length}
+			{#if selection.length || images.length || attachedComments.length}
 				<div class="composer-ctx">
+					{#if attachedComments.length}
+						<span class="ctx-chip c" data-testid="comment-chip">
+							<MessageSquare size={11} /><span>{plural(attachedComments.length, 'comment')} · {attachedComments.map((c) => `#${c.n}`).join(', ')}</span>
+							{#if onDetachComment}<button aria-label="Remove the comments" data-tip="Don't send these comments" onclick={() => onDetachComment()}><X size={11} /></button>{/if}
+						</span>
+					{/if}
 					{#each selection as sel (sel.id)}
 						<span class="ctx-chip" class:rt={!!sel.runtime} title={sel.runtime ? `${sel.label} — created by the page's script; the agent gets its selector and HTML` : sel.label}>
 							<MousePointer2 size={11} /><span>{sel.label.split(' · ')[0]}</span>{#if sel.runtime}<span class="rt-tag">runtime</span>{/if}
@@ -766,7 +848,7 @@
 				bind:value={draft}
 				onpaste={onPaste}
 				onkeydown={onKeydown}
-				placeholder={running ? 'The agent is working…' : 'Describe a change…'}
+				placeholder={running ? 'The agent is working…' : attachedComments.length ? 'Add a note, or just send the comments…' : 'Describe a change…'}
 				aria-label="Message the agent"
 				disabled={!model}
 			></textarea>
@@ -811,7 +893,7 @@
 				{#if running}
 					<button class="send stop" onclick={stop} aria-label="Stop" data-tip="Stop the agent"><Square /></button>
 				{:else}
-					<button class="send" onclick={() => send(draft)} disabled={!draft.trim() || !model} aria-label="Send" data-tip="Send  ↵"><ArrowUp /></button>
+					<button class="send" onclick={() => send(draft)} disabled={(!draft.trim() && !attachedComments.length) || !model} aria-label="Send" data-tip="Send  ↵"><ArrowUp /></button>
 				{/if}
 			</div>
 		</div>
@@ -887,6 +969,41 @@
 	}
 	.reason {
 		min-width: 0;
+	}
+	.resolved-list {
+		display: flex;
+		flex-direction: column;
+		gap: 4px;
+		padding: 8px 10px;
+		border-radius: 8px;
+		background: var(--surface-2);
+		font-size: 12px;
+	}
+	.cres {
+		display: flex;
+		gap: 6px;
+		align-items: flex-start;
+	}
+	.cres .grow {
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+		min-width: 0;
+		overflow-wrap: anywhere;
+	}
+	.cres .note {
+		color: var(--text-3);
+	}
+	.cres.review .note {
+		color: var(--warning);
+	}
+	.cres .ok {
+		color: var(--success);
+		display: inline-flex;
+	}
+	.cres .warn {
+		color: var(--warning);
+		display: inline-flex;
 	}
 	.msg-user .ctx {
 		display: flex;

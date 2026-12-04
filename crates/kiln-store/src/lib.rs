@@ -5,6 +5,7 @@
 //! keychain, keyed by provider id. Everything else about a provider is here.
 
 mod chat;
+mod comments;
 mod compaction;
 mod manual;
 mod migrations;
@@ -25,6 +26,7 @@ pub use chat::{
     AgentRole, Attachment, MessageRole, MessageRow, RunEnd, RunRow, RunStatus, ToolCallRow,
     ToolStatus,
 };
+pub use comments::{CommentRow, CommentStatus};
 pub use compaction::CompactionRow;
 pub use manual::ManualEdit;
 pub use models::{Detected, ModelPatch, ModelRow, ModelSource, TokenParam};

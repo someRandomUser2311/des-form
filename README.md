@@ -128,6 +128,26 @@ Every manual edit is a byte-range patch to the source. The rest of the file is l
 
 `tests/e2e/edit.spec.ts` makes each kind of edit on a copy of the spike site and checks the exact bytes that changed on disk.
 
+### Comments (M9)
+
+Notes you leave on the page for the agent. Comments live in the app database with the project and survive reloads and restarts.
+
+- **Leave a comment:** press **C** (or use the Comment tool), then click an element, or select some of its text first to quote it. In the Inspector, **Comment** works on the selected element and **Comment on all** on several. Write the note, then **Save** (⌘↵) or **Save & add to chat** (⇧⌘↵).
+- **Pins and the list:** open comments show as numbered pins on the preview. The Inspector's **Comments** tab lists them with filters (Open, Sent, Resolved, All).
+- **Sending:** check some comments and press **Send to agent**. With none checked, every open comment is sent. **Add to chat** attaches them to your next message instead. Each comment goes with:
+  - its note and any quote;
+  - the file and line range;
+  - the element's HTML, its parent chain and key computed styles;
+  - a crop of the element, taken with a native WKWebView snapshot. The crop is attached only when the acting model reads images and "Attach element screenshots" is on.
+- **Routing:** a few comments go to the Editor, even on a chat's first message.
+- **After the run:** the agent answers with `report_comments`.
+  - Comments it fixed are **resolved**, and their pins go away.
+  - Comments it couldn't fix, or didn't report on, are flagged **Needs review** with its note.
+  - Cancelled or failed runs put comments back to open.
+- **Following elements:** comments store an anchor rather than an element id (`kiln-sourcemap::anchor`). The anchor holds the element's tag, classes, id, text, parents and position, so a pin follows its element through edits. When the element is deleted, the comment becomes **Element removed** (orphaned). It reopens if the element comes back.
+
+`tests/e2e/comments.spec.ts` covers pins, quotes, sending three comments, following an element through a duplicate, and orphaning on delete. It runs the real anchoring Rust code through preview-devserver (`/api/anchor`, `/api/locate`).
+
 ### Tooltips and tours
 
 Every button and control has a short tooltip on hover or keyboard focus. Add one to a new control with `data-tip="What it does"`; text after two spaces is shown as a shortcut (`data-tip="Undo  ⌘Z"`), and `data-tip-side` picks a side. One layer (`src/lib/ui/Tooltip.svelte`) draws them all and flips them to stay on screen.

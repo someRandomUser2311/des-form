@@ -564,9 +564,11 @@ mod tests {
             selected,
             ..Default::default()
         };
-        let p = plan_route(&s, &pid, &req("make it bold", 1)).unwrap();
-        // First message is the brief: Design lead, even with a selection.
+        // First message is the brief (Design lead), unless it points at elements.
+        let p = plan_route(&s, &pid, &req("a landing page", 0)).unwrap();
         assert_eq!(p.routed.route.reason, "new brief");
+        let p = plan_route(&s, &pid, &req("make it bold", 1)).unwrap();
+        assert_eq!(p.routed.route.role, AgentRole::Editor);
         let chat = s.ensure_chat(&pid).unwrap();
         let mut m = kiln_store::MessageRow::new(&chat.id, None, MessageRole::User, "brief");
         s.insert_message(&mut m).unwrap();

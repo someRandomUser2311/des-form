@@ -10,6 +10,7 @@ pub(crate) fn migrations() -> Migrations<'static> {
         M::up(V4),
         M::up(V5),
         M::up(V6),
+        M::up(V7),
     ])
 }
 
@@ -257,4 +258,23 @@ CREATE TABLE manual_edits (
 CREATE INDEX manual_edits_project ON manual_edits(project_id);
 
 ALTER TABLE runs ADD COLUMN overwrite TEXT;      -- JSON: manual edits the run stopped before changing
+"#;
+
+/// v7 (M9): comments on elements for the agent.
+const V7: &str = r#"
+CREATE TABLE comments (
+    id         TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    n          INTEGER NOT NULL,                -- number on the pin, per project
+    file       TEXT NOT NULL,                   -- the page it was left on
+    body       TEXT NOT NULL,
+    quote      TEXT,                            -- selected text it is about
+    targets    TEXT NOT NULL,                   -- JSON: elements with anchors
+    status     TEXT NOT NULL DEFAULT 'open',    -- open, sent, resolved, review, orphaned
+    run_id     TEXT,                            -- the run it was last sent with
+    note       TEXT,                            -- why it needs review
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    UNIQUE (project_id, n)
+);
 "#;

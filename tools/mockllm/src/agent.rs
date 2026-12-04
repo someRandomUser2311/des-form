@@ -9,6 +9,9 @@
 //! - no tools and "the conversation to summarize" (compaction): a structured summary
 //! - no tools and an image in the last user message (Vision): a description
 //! - read-only tools (the Design lead's plan): read index.html, then a numbered plan
+//! - report_comments offered (comments were sent): shorten the hero title with
+//!   edit_file, then report each "### Comment N" resolved (not resolved when its
+//!   text says "[cannot]"), then a summary
 //! - request_escalation offered (the Editor):
 //!   - "[escalate]": calls request_escalation
 //!   - "[overreach]": rewrites styles.css with 150 extra lines (trips the scope guard)
@@ -181,6 +184,46 @@ pub fn script(body: &Value, text: &str) -> Script {
                 "1. In `index.html`, add `<a href=\"#journal\">Journal</a>` as the last link in `nav.nav`.\n\
                  2. No style changes: `.nav a` already covers it."
                     .into(),
+            ),
+        };
+    }
+    if has_tool(body, "report_comments") {
+        // Comment numbers, and whether each one can be done.
+        let mut comments = vec![];
+        let mut cur: Option<(u64, bool)> = None;
+        for l in lower.lines() {
+            if let Some(rest) = l.strip_prefix("### comment ") {
+                if let Some(c) = cur.take() {
+                    comments.push(c);
+                }
+                let n: String = rest.chars().take_while(char::is_ascii_digit).collect();
+                cur = n.parse().ok().map(|n| (n, true));
+            } else if l.contains("[cannot]")
+                && let Some(c) = cur.as_mut()
+            {
+                c.1 = false;
+            }
+        }
+        comments.extend(cur);
+        return match n {
+            0 => call(
+                "edit_file",
+                json!({
+                    "path": "index.html",
+                    "old_string": "Small-batch coffee, roasted on Tuesdays.",
+                    "new_string": "Roasted on Tuesdays.",
+                }),
+            ),
+            1 => call(
+                "report_comments",
+                json!({ "comments": comments.iter().map(|&(n, ok)| if ok {
+                    json!({ "n": n, "resolved": true })
+                } else {
+                    json!({ "n": n, "resolved": false, "note": "That needs a photo the project doesn't have." })
+                }).collect::<Vec<_>>() }),
+            ),
+            _ => Script::Text(
+                "I addressed the comments and only touched the commented elements.".into(),
             ),
         };
     }
