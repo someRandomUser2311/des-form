@@ -3,7 +3,7 @@
 use rusqlite::{OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
 
-pub use kiln_core::llm::TokenParam;
+pub use kiln_core::llm::{TokenParam, WireApi};
 
 use crate::{Result, Store, StoreError, new_id, now_ms};
 
@@ -58,6 +58,10 @@ pub struct ModelRow {
     pub price_in: Option<f64>,
     pub price_out: Option<f64>,
     pub price_cached: Option<f64>,
+    /// The API the user picked; `None` is Auto.
+    pub api_override: Option<WireApi>,
+    /// The API a call or test found works (Auto follows it).
+    pub api_detected: Option<WireApi>,
     #[cfg_attr(feature = "specta", specta(type = Option<specta_typescript::Number>))]
     pub last_tested_at: Option<i64>,
     #[cfg_attr(feature = "specta", specta(type = specta_typescript::Number))]
@@ -71,6 +75,12 @@ impl ModelRow {
     }
     pub fn vision(&self) -> Option<bool> {
         self.vision_override.or(self.vision_detected)
+    }
+    /// The API to call: the user's choice, else what worked, else a guess from the name.
+    pub fn api(&self) -> WireApi {
+        self.api_override
+            .or(self.api_detected)
+            .unwrap_or_else(|| WireApi::guess(&self.name))
     }
 }
 
@@ -87,6 +97,8 @@ pub struct ModelPatch {
     pub price_in: Option<f64>,
     pub price_out: Option<f64>,
     pub price_cached: Option<f64>,
+    #[serde(default)]
+    pub api_override: Option<WireApi>,
 }
 
 /// What a connection test learned. `None` leaves the stored value unchanged.
@@ -96,11 +108,12 @@ pub struct Detected {
     pub vision: Option<bool>,
     pub stream_usage: Option<bool>,
     pub token_param: Option<TokenParam>,
+    pub api: Option<WireApi>,
 }
 
 const COLUMNS: &str = "id, provider_id, name, source, tools_detected, vision_detected, stream_usage, \
     tools_override, vision_override, context_window, max_output, token_param, price_in, price_out, \
-    price_cached, last_tested_at, created_at";
+    price_cached, last_tested_at, created_at, api_override, api_detected";
 
 fn from_row(r: &Row<'_>) -> rusqlite::Result<ModelRow> {
     Ok(ModelRow {
@@ -121,6 +134,14 @@ fn from_row(r: &Row<'_>) -> rusqlite::Result<ModelRow> {
         price_cached: r.get(14)?,
         last_tested_at: r.get(15)?,
         created_at: r.get(16)?,
+        api_override: r
+            .get::<_, Option<String>>(17)?
+            .as_deref()
+            .and_then(WireApi::parse),
+        api_detected: r
+            .get::<_, Option<String>>(18)?
+            .as_deref()
+            .and_then(WireApi::parse),
     })
 }
 
@@ -187,7 +208,8 @@ impl Store {
     pub fn update_model(&self, id: &str, p: &ModelPatch) -> Result<ModelRow> {
         let n = self.conn().execute(
             "UPDATE models SET tools_override = ?2, vision_override = ?3, context_window = ?4,
-                 max_output = ?5, token_param = ?6, price_in = ?7, price_out = ?8, price_cached = ?9
+                 max_output = ?5, token_param = ?6, price_in = ?7, price_out = ?8, price_cached = ?9,
+                 api_override = ?10
              WHERE id = ?1",
             params![
                 id,
@@ -199,6 +221,7 @@ impl Store {
                 p.price_in,
                 p.price_out,
                 p.price_cached,
+                p.api_override.map(WireApi::as_str),
             ],
         )?;
         if n == 0 {
@@ -214,6 +237,7 @@ impl Store {
                  vision_detected = COALESCE(?3, vision_detected),
                  stream_usage = COALESCE(?4, stream_usage),
                  token_param = COALESCE(?5, token_param),
+                 api_detected = COALESCE(?7, api_detected),
                  last_tested_at = ?6
              WHERE id = ?1",
             params![
@@ -222,8 +246,18 @@ impl Store {
                 d.vision,
                 d.stream_usage,
                 d.token_param.map(TokenParam::as_str),
-                now_ms()
+                now_ms(),
+                d.api.map(WireApi::as_str),
             ],
+        )?;
+        Ok(())
+    }
+
+    /// Remember the API a call had to switch to (Auto follows it from then on).
+    pub fn set_model_api_detected(&self, id: &str, api: WireApi) -> Result<()> {
+        self.conn().execute(
+            "UPDATE models SET api_detected = ?2 WHERE id = ?1",
+            params![id, api.as_str()],
         )?;
         Ok(())
     }
@@ -283,6 +317,7 @@ mod tests {
                 vision: Some(false),
                 stream_usage: Some(true),
                 token_param: None,
+                api: Some(WireApi::Responses),
             },
         )
         .unwrap();
@@ -295,6 +330,13 @@ mod tests {
         )
         .unwrap();
         let m2 = s.model(&m.id).unwrap();
+        assert_eq!(
+            (m2.api_detected, m2.api()),
+            (Some(WireApi::Responses), WireApi::Responses)
+        );
+        s.set_model_api_detected(&m.id, WireApi::ChatCompletions)
+            .unwrap();
+        assert_eq!(s.model(&m.id).unwrap().api(), WireApi::ChatCompletions);
         assert_eq!(
             (m2.tools(), m2.vision(), m2.stream_usage),
             (Some(true), Some(true), Some(true))

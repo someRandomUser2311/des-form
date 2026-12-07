@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Activity, Cpu, Image, Info, OctagonAlert, Plus, RefreshCw, SlidersHorizontal, Star, Wrench } from '@lucide/svelte';
+	import { Activity, ArrowLeftRight, Cpu, Image, Info, OctagonAlert, Plus, RefreshCw, SlidersHorizontal, Star, Wrench } from '@lucide/svelte';
 	import { onMount } from 'svelte';
 	import EmptyState from '#lib/ui/EmptyState.svelte';
 	import Modal from '#lib/ui/Modal.svelte';
@@ -18,7 +18,7 @@
 		type ProviderRow,
 		type TokenParam
 	} from '#lib/ipc/llm.ts';
-	import { tokens, tools, vision } from './format.ts';
+	import { api, apiLabel, guessApi, tokens, tools, vision, type WireApi } from './format.ts';
 
 	let providers = $state<ProviderRow[]>([]);
 	let models = $state<ModelRow[]>([]);
@@ -86,6 +86,7 @@
 		ctx: string;
 		out: string;
 		tokenParam: TokenParam;
+		api: 'auto' | WireApi;
 		pin: string;
 		pout: string;
 		pcache: string;
@@ -104,6 +105,7 @@
 			ctx: str(m.contextWindow),
 			out: str(m.maxOutput),
 			tokenParam: m.tokenParam,
+			api: m.apiOverride ?? 'auto',
 			pin: str(m.priceIn),
 			pout: str(m.priceOut),
 			pcache: str(m.priceCached),
@@ -137,6 +139,7 @@
 				contextWindow: int(e.ctx, 'Context window'),
 				maxOutput: int(e.out, 'Max output'),
 				tokenParam: e.tokenParam,
+				apiOverride: e.api === 'auto' ? null : e.api,
 				priceIn: price(e.pin),
 				priceOut: price(e.pout),
 				priceCached: price(e.pcache)
@@ -241,6 +244,9 @@
 									<span class="badge" class:success={m.streamUsage === true} class:warning={m.streamUsage === false} title={m.streamUsage === false ? 'No usage reported while streaming: token counts are estimated' : ''}>
 										<Activity class="icon-sm" />{m.streamUsage === false ? 'Usage est.' : 'Usage'}
 									</span>
+									<span class="badge" class:accent={api(m) === 'responses'} data-api={api(m)} title={`Called through ${apiLabel(api(m))}${m.apiOverride ? ' (set by you)' : m.apiDetected ? ' (found by a call)' : ' (guessed from the name)'}`}>
+										<ArrowLeftRight class="icon-sm" />{api(m) === 'responses' ? 'Responses' : 'Chat'}
+									</span>
 								</div>
 							</td>
 							<td class="small">{tokens(m.contextWindow)}</td>
@@ -292,7 +298,26 @@
 				<div class="ctl"><div class="input-group" style="width:160px"><input class="input" bind:value={edit.out} placeholder="provider default" /><span class="addon">tokens</span></div></div>
 			</div>
 			<div class="set-row">
-				<div class="lbl"><b>Output limit parameter</b><span>o-series and GPT-5 models need max_completion_tokens</span></div>
+				<div class="lbl">
+					<b>API</b>
+					<span>
+						{#if edit.api === 'auto'}
+							Auto uses {apiLabel(edit.m.apiDetected ?? guessApi(edit.m.name))}{edit.m.apiDetected ? ' (a call found it works)' : ' (from the model name)'} and switches when the provider asks.
+						{:else if edit.api === 'responses'}
+							/responses: reasoning models can call tools while reasoning, and keep their reasoning between steps.
+						{:else}
+							/chat/completions: works with nearly every OpenAI-compatible server.
+						{/if}
+					</span>
+				</div>
+				<div class="ctl seg sm" role="radiogroup" aria-label="API">
+					{#each [['auto', 'Auto'], ['chatCompletions', 'Chat Completions'], ['responses', 'Responses']] as const as [v, l] (v)}
+						<button role="radio" aria-checked={edit.api === v} class:on={edit.api === v} onclick={() => edit && (edit.api = v)}>{l}</button>
+					{/each}
+				</div>
+			</div>
+			<div class="set-row">
+				<div class="lbl"><b>Output limit parameter</b><span>Chat Completions only. o-series and GPT-5 models need max_completion_tokens</span></div>
 				<div class="ctl">
 					<select class="select mono" bind:value={edit.tokenParam}>
 						<option value="max_tokens">max_tokens</option>

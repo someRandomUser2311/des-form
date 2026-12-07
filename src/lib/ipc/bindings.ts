@@ -1522,6 +1522,7 @@ export type ModelPatch_Deserialize = {
 	priceIn?: number | null,
 	priceOut?: number | null,
 	priceCached?: number | null,
+	apiOverride?: WireApi | null,
 };
 
 /**  The user-editable part of a model. */
@@ -1534,6 +1535,7 @@ export type ModelPatch_Serialize = {
 	priceIn: number | null,
 	priceOut: number | null,
 	priceCached: number | null,
+	apiOverride: WireApi | null,
 };
 
 export type ModelRow = ModelRow_Serialize | ModelRow_Deserialize;
@@ -1557,6 +1559,10 @@ export type ModelRow_Deserialize = {
 	priceIn?: number | null,
 	priceOut?: number | null,
 	priceCached?: number | null,
+	/**  The API the user picked; `None` is Auto. */
+	apiOverride?: WireApi | null,
+	/**  The API a call or test found works (Auto follows it). */
+	apiDetected?: WireApi | null,
 	lastTestedAt?: number | null,
 	createdAt: number,
 };
@@ -1580,6 +1586,10 @@ export type ModelRow_Serialize = {
 	priceIn: number | null,
 	priceOut: number | null,
 	priceCached: number | null,
+	/**  The API the user picked; `None` is Auto. */
+	apiOverride: WireApi | null,
+	/**  The API a call or test found works (Auto follows it). */
+	apiDetected: WireApi | null,
 	lastTestedAt: number | null,
 	createdAt: number,
 };
@@ -3221,6 +3231,16 @@ export type Usage_Serialize = {
 	cachedTokens: number | null,
 	reasoningTokens: number | null,
 };
+
+/**  Which OpenAI-style API a model is called through. */
+export type WireApi = 
+/**  `/chat/completions`: works with nearly every OpenAI-compatible server. */
+"chatCompletions" | 
+/**
+ *  `/responses`: OpenAI's newer API. Reasoning models can use tools while
+ *  reasoning, and their reasoning carries from one tool step to the next.
+ */
+"responses";
 
 /* Tauri Specta runtime */
 type EventEmit<T> = [T] extends [null] ? () => Promise<void> : (payload: T) => Promise<void>;

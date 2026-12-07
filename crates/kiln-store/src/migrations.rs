@@ -13,6 +13,7 @@ pub(crate) fn migrations() -> Migrations<'static> {
         M::up(V7),
         M::up(V8),
         M::up(V9),
+        M::up(V10),
     ])
 }
 
@@ -291,4 +292,11 @@ ALTER TABLE comments ADD COLUMN motion TEXT;     -- JSON: scene, track and time 
 const V9: &str = r#"
 ALTER TABLE projects ADD COLUMN skill_id TEXT;
 ALTER TABLE projects ADD COLUMN ds_draft TEXT;   -- design system id this project drafts (create/edit with agent)
+"#;
+
+/// v10: which API each model uses (Chat Completions or Responses): the user's
+/// choice, and what calls found.
+const V10: &str = r#"
+ALTER TABLE models ADD COLUMN api_override TEXT;   -- 'chat' | 'responses'; NULL = Auto
+ALTER TABLE models ADD COLUMN api_detected TEXT;
 "#;

@@ -28,9 +28,18 @@ Opens `/dev/preview` on a folder: hover shows `tag.class W×H · file:line`, dou
 
 ### Providers (M2)
 
-Kiln talks to OpenAI-compatible endpoints (LiteLLM, vLLM, OpenAI…) and Azure OpenAI (API key, Chat Completions) only. API keys and secret headers go to the macOS Keychain (service `com.kiln.app`); the database keeps only the last 4 characters as a hint. Every model call, including connection tests, writes a row to the Usage page (tokens, TTFT, latency, retries). Prompt and reply text are never logged.
+Kiln talks to OpenAI-compatible endpoints (LiteLLM, vLLM, OpenAI…) and Azure OpenAI (API key) only. API keys and secret headers go to the macOS Keychain (service `com.kiln.app`); the database keeps only the last 4 characters as a hint. Every model call, including connection tests, writes a row to the Usage page (tokens, TTFT, latency, retries). Prompt and reply text are never logged.
 
 `tools/mockllm` is a fake OpenAI/Azure server for tests and offline work (key `sk-mock` or `azure-mock`; models `mock-gpt`, `mock-slow`, `mock-429`, `mock-nousage`, `mock-novision`, …):
+
+**Chat Completions or Responses.** Each model has an **API** setting in Settings → Models (Edit):
+- **Auto** (default) uses `/responses` for OpenAI reasoning families (o-series, `gpt-5` and later, Codex) and `/chat/completions` for everything else. If the provider answers that a request needs the other API (for example "use /v1/responses" when a reasoning model gets tools), Kiln retries once on the other one and remembers it for that model. The model's badge says which API it uses and why.
+- **Chat Completions** or **Responses** fixes the choice; errors are then shown as they are.
+- Responses calls send `store: false` (nothing is kept on the provider) and ask for `reasoning.encrypted_content`, which is passed back between the steps of one agent run so a reasoning model keeps its train of thought between tool calls. It is never written to disk. If a server rejects either field, Kiln drops it and retries.
+- Azure: the v1 route uses `/openai/v1/responses`; the deployment route uses `/openai/responses` with the model in the body and api-version `2025-04-01-preview` (or yours, if it is a newer preview).
+- Test connection shows which API each check used, and the tool check reports a switch.
+
+The mock serves `/responses` too; `mock-luna` behaves like a reasoning model that refuses tools on Chat Completions and refuses a tool result sent without its reasoning item.
 
 ```bash
 cargo run -p mockllm -- --port 4320

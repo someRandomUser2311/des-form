@@ -9,6 +9,10 @@ use crate::ProviderError;
 /// vision and `stream_options`).
 pub const DEFAULT_AZURE_API_VERSION: &str = "2024-10-21";
 
+/// The API version for Azure's `/openai/responses` (deployment route) when the
+/// provider's own version is too old for the Responses API.
+pub const AZURE_RESPONSES_API_VERSION: &str = "2025-04-01-preview";
+
 /// A secret string. `Debug` never prints it.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Secret(String);
@@ -131,6 +135,27 @@ impl ProviderConfig {
         }
     }
 
+    /// The Responses API endpoint. The model (or Azure deployment) always goes
+    /// in the body.
+    pub(crate) fn responses_url(&self) -> Result<Url, ProviderError> {
+        match (self.kind, self.azure_v1_route) {
+            (ProviderKind::Openai, _) => self.join("/responses"),
+            (ProviderKind::Azure, true) => self.join("/openai/v1/responses"),
+            (ProviderKind::Azure, false) => {
+                // Only 2025-03-01-preview and later previews serve /responses.
+                let v = self.api_version();
+                let v = if v.contains("preview") && v >= "2025-03-01" {
+                    v
+                } else {
+                    AZURE_RESPONSES_API_VERSION
+                };
+                let mut url = self.join("/openai/responses")?;
+                url.query_pairs_mut().append_pair("api-version", v);
+                Ok(url)
+            }
+        }
+    }
+
     pub(crate) fn models_url(&self) -> Result<Url, ProviderError> {
         match (self.kind, self.azure_v1_route) {
             (ProviderKind::Openai, _) => self.join("/models"),
@@ -203,6 +228,26 @@ mod tests {
             "https://res.openai.azure.com/openai/v1/chat/completions"
         );
         assert!(a.model_in_body());
+        assert_eq!(
+            a.responses_url().unwrap().as_str(),
+            "https://res.openai.azure.com/openai/v1/responses"
+        );
+        a.azure_v1_route = false;
+        assert_eq!(
+            a.responses_url().unwrap().as_str(),
+            "https://res.openai.azure.com/openai/responses?api-version=2025-04-01-preview"
+        );
+        a.azure_api_version = Some("2025-05-01-preview".into());
+        assert!(
+            a.responses_url()
+                .unwrap()
+                .as_str()
+                .ends_with("api-version=2025-05-01-preview")
+        );
+        assert_eq!(
+            o.responses_url().unwrap().as_str(),
+            "https://llm.example.com/v1/responses"
+        );
     }
 
     #[test]

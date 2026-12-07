@@ -50,6 +50,8 @@ pub async fn chat_send(
         max_output: model.max_output,
         token_param: model.token_param,
         stream_usage: model.stream_usage != Some(false),
+        api: model.api(),
+        api_fallback: model.api_override.is_none(),
         ..Default::default()
     };
     let cancel = state.begin(&request_id);

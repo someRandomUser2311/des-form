@@ -316,13 +316,17 @@ pub async fn test_provider(
     let model = model
         .map(|m| m.trim().to_string())
         .filter(|m| !m.is_empty());
-    let token_param = match &model {
-        Some(m) => match state.store().find_model(&id, m).map_err(db_err)? {
-            Some(existing) => existing.token_param,
-            None => known::lookup(m).map(|k| k.token_param).unwrap_or_default(),
-        },
-        None => TokenParam::default(),
+    let existing = match &model {
+        Some(m) => state.store().find_model(&id, m).map_err(db_err)?,
+        None => None,
     };
+    let token_param = match (&model, &existing) {
+        (_, Some(e)) => e.token_param,
+        (Some(m), None) => known::lookup(m).map(|k| k.token_param).unwrap_or_default(),
+        (None, None) => TokenParam::default(),
+    };
+    // The user's API choice holds; on Auto, use what worked before, else guess and switch if asked.
+    let api = existing.as_ref().and_then(|e| e.api_override);
 
     let key = format!("test:{id}");
     let cancel = state.begin(&key);
@@ -331,6 +335,7 @@ pub async fn test_provider(
         &client,
         model.as_deref(),
         token_param,
+        api,
         &cancel,
         &mut |c| {
             let _ = on_check.send(c.clone());
@@ -374,6 +379,7 @@ pub async fn test_provider(
                     vision: ran(CheckKind::Vision),
                     stream_usage: report.learned.stream_usage,
                     token_param: report.learned.token_param,
+                    api: report.api.filter(|_| m.api_override.is_none()),
                 },
             )
             .map_err(db_err)?;

@@ -55,6 +55,57 @@ impl TokenParam {
     }
 }
 
+/// Which OpenAI-style API a model is called through.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+pub enum WireApi {
+    /// `/chat/completions`: works with nearly every OpenAI-compatible server.
+    #[default]
+    ChatCompletions,
+    /// `/responses`: OpenAI's newer API. Reasoning models can use tools while
+    /// reasoning, and their reasoning carries from one tool step to the next.
+    Responses,
+}
+
+impl WireApi {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::ChatCompletions => "chat",
+            Self::Responses => "responses",
+        }
+    }
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "chat" => Some(Self::ChatCompletions),
+            "responses" => Some(Self::Responses),
+            _ => None,
+        }
+    }
+
+    /// The API to try first when neither the user nor a past call chose one:
+    /// Responses for OpenAI's reasoning families (o-series, gpt-5 and later,
+    /// codex), Chat Completions for everything else.
+    pub fn guess(model: &str) -> Self {
+        let m = model.to_ascii_lowercase();
+        // `azure/gpt-5`, `openai/o3-mini`: look at the last path segment.
+        let m = m.rsplit('/').next().unwrap_or(&m);
+        let o_series = m.len() >= 2
+            && m.starts_with('o')
+            && m[1..].chars().next().is_some_and(|c| c.is_ascii_digit());
+        let gpt_n = m
+            .strip_prefix("gpt-")
+            .and_then(|r| r.chars().next())
+            .and_then(|c| c.to_digit(10))
+            .is_some_and(|n| n >= 5);
+        if o_series || gpt_n || m.contains("codex") {
+            Self::Responses
+        } else {
+            Self::ChatCompletions
+        }
+    }
+}
+
 /// Which kind of work a model is doing (requirements §3.1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -102,6 +153,35 @@ impl AgentRole {
             Self::Vision => "Vision",
             Self::Motion => "Motion",
             Self::Utility => "Utility",
+        }
+    }
+}
+
+#[cfg(test)]
+mod wire_tests {
+    use super::WireApi;
+
+    #[test]
+    fn guesses() {
+        for m in [
+            "gpt-6-luna",
+            "gpt-5",
+            "o3-mini",
+            "o1",
+            "azure/gpt-5-mini",
+            "gpt-5.1-codex",
+        ] {
+            assert_eq!(WireApi::guess(m), WireApi::Responses, "{m}");
+        }
+        for m in [
+            "gpt-4o",
+            "gpt-4.1-mini",
+            "claude-sonnet",
+            "llama-3.3-70b",
+            "omni",
+            "qwen2.5",
+        ] {
+            assert_eq!(WireApi::guess(m), WireApi::ChatCompletions, "{m}");
         }
     }
 }

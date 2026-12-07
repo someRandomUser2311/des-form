@@ -664,6 +664,8 @@ async fn summarize(
         max_output: Some(model.max_output.map_or(1500, |m| m.min(1500))),
         token_param: model.token_param,
         stream_usage: model.stream_usage != Some(false),
+        api: model.api(),
+        api_fallback: model.api_override.is_none(),
         ..Default::default()
     };
     let cancel = tokio_util::sync::CancellationToken::new();
@@ -961,6 +963,7 @@ mod tests {
             content: Some(Content::Text(text.into())),
             tool_calls: vec![],
             tool_call_id: Some(id.into()),
+            reasoning_items: vec![],
         };
         let history = vec![
             Message::user("Build a page"),
@@ -969,6 +972,7 @@ mod tests {
                 content: None,
                 tool_calls: vec![call("a", "read_design_system"), call("b", "read_file")],
                 tool_call_id: None,
+                reasoning_items: vec![],
             },
             tool("a", &"--accent: #b4532a;\n".repeat(100)),
             tool("b", &"<h1 class=\"title\">Hello</h1>\n".repeat(100)),
@@ -980,6 +984,7 @@ mod tests {
             content: None,
             tool_calls: vec![call("a", "write_file")],
             tool_call_id: None,
+            reasoning_items: vec![],
         });
         history.push(tool("a", "Wrote index.html"));
         let b = measure(f, "You are a designer.", &[], &history, "next", 50);

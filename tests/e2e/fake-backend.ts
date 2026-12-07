@@ -346,7 +346,7 @@ export async function installFakeBackend(
 				m = {
 					id: id(), providerId, name, source, toolsDetected: null, visionDetected: null, streamUsage: null,
 					toolsOverride: null, visionOverride: null, contextWindow: name.startsWith('fake-gpt') ? 128000 : null,
-					maxOutput: null, tokenParam: 'max_tokens', priceIn: null, priceOut: null, priceCached: null,
+					maxOutput: null, tokenParam: 'max_tokens', priceIn: null, priceOut: null, priceCached: null, apiOverride: null, apiDetected: null,
 					lastTestedAt: null, createdAt: now()
 				};
 				state.models.push(m);

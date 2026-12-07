@@ -69,6 +69,18 @@ pub fn log_call(
         cost_usd: if billed { cost(model, &r.usage) } else { None },
     };
     row.id = state.store().insert_usage(&row).map_err(db_err)?;
+    // A call that had to switch API (Chat Completions ↔ Responses): Auto uses
+    // the one that worked from now on.
+    if let (Some(m), Some(api)) = (model, r.learned.api)
+        && m.api_override.is_none()
+        && m.api_detected != Some(api)
+    {
+        state
+            .store()
+            .set_model_api_detected(&m.id, api)
+            .map_err(db_err)?;
+        tracing::info!(model = %m.name, api = api.as_str(), "model API switched");
+    }
     tracing::debug!(
         target: "kiln::usage",
         purpose,

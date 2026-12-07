@@ -229,6 +229,7 @@ async fn run_test(c: &Client, model: &str) -> TestReport {
         c,
         Some(model),
         TokenParam::MaxTokens,
+        None,
         &CancellationToken::new(),
         &mut |_| {},
     )
@@ -267,4 +268,131 @@ async fn connection_test_reports_missing_capabilities() {
     let r = run_test(&openai(&s, "sk-bad-key-0000"), "mock-gpt").await;
     assert_eq!(r.checks.len(), 1);
     assert_eq!(r.checks[0].ok, Some(false));
+}
+
+fn with_tool(mut r: ChatRequest) -> ChatRequest {
+    r.tools = vec![ToolDef::function(
+        "read_file",
+        "Read a file",
+        serde_json::json!({ "type": "object", "properties": {} }),
+    )];
+    r.tool_choice = Some(ToolChoice::Required);
+    r
+}
+
+#[tokio::test]
+async fn auto_switches_to_responses_when_chat_refuses_tools() {
+    let s = MockServer::start(0).await.unwrap();
+    let mut r = with_tool(req("mock-luna", "read it"));
+    r.api_fallback = true;
+    let (out, events) = chat(&openai(&s, mockllm::OPENAI_KEY), &r).await;
+    assert_eq!(out.error, None);
+    assert_eq!(out.record.learned.api, Some(WireApi::Responses));
+    assert_eq!(out.completion.tool_calls.len(), 1);
+    assert_eq!(out.completion.tool_calls[0].function.name, "read_file");
+    assert_eq!(
+        out.completion.tool_calls[0].function.arguments,
+        "{\"status\":\"ok\"}"
+    );
+    assert_eq!(out.completion.finish_reason.as_deref(), Some("tool_calls"));
+    assert_eq!(out.completion.reasoning, "Planning the answer.");
+    assert_eq!(out.completion.reasoning_items.len(), 1);
+    assert!(out.completion.reasoning_items[0]["encrypted_content"].is_string());
+    assert!(!out.record.estimated);
+    assert!(out.record.usage.completion_tokens > 0);
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, StreamEvent::Usage { .. }))
+    );
+    let reqs = s.state.requests();
+    assert_eq!(reqs[0].path, "/v1/chat/completions");
+    assert_eq!(reqs[1].path, "/v1/responses");
+    assert_eq!(reqs[1].body["store"], false);
+    assert_eq!(reqs[1].body["tools"][0]["name"], "read_file");
+
+    // Without fallback (API set by hand) the error is reported as is.
+    let mut r = with_tool(req("mock-luna", "read it"));
+    r.api_fallback = false;
+    let (out, _) = chat(&openai(&s, mockllm::OPENAI_KEY), &r).await;
+    assert!(out.error.is_some());
+    assert_eq!(out.record.learned.api, None);
+}
+
+#[tokio::test]
+async fn responses_text_and_reasoning_round_trip() {
+    let s = MockServer::start(0).await.unwrap();
+    for c in [
+        openai(&s, mockllm::OPENAI_KEY),
+        azure(&s, true),
+        azure(&s, false),
+    ] {
+        let mut r = req("mock-gpt", "hi there");
+        r.api = WireApi::Responses;
+        let (out, events) = chat(&c, &r).await;
+        assert_eq!(out.error, None);
+        assert_eq!(
+            out.completion.text,
+            "Hello from mock-gpt. You said: hi there"
+        );
+        assert_eq!(out.completion.finish_reason.as_deref(), Some("stop"));
+        assert!(out.record.ttft_ms.is_some());
+        assert!(matches!(events.last(), Some(StreamEvent::Finish { .. })));
+    }
+    let paths: Vec<String> = s.state.requests().into_iter().map(|r| r.path).collect();
+    assert_eq!(
+        paths,
+        ["/v1/responses", "/openai/v1/responses", "/openai/responses"]
+    );
+
+    // A tool step: the reasoning item goes back with the tool result.
+    let c = openai(&s, mockllm::OPENAI_KEY);
+    let mut r = with_tool(req("mock-luna", "read it"));
+    r.api = WireApi::Responses;
+    let (first, _) = chat(&c, &r).await;
+    assert_eq!(first.error, None);
+    let mut assistant = Message::text(Role::Assistant, "");
+    assistant.content = None;
+    assistant.tool_calls = first.completion.tool_calls.clone();
+    let mut result = Message::text(Role::Tool, "body { color: red }");
+    result.tool_call_id = Some(first.completion.tool_calls[0].id.clone());
+    r.tool_choice = None;
+    r.messages.push(assistant.clone());
+    r.messages.push(result);
+    // Dropping the reasoning item is refused by a reasoning model.
+    let (out, _) = chat(&c, &r).await;
+    assert!(out.error.is_some());
+    r.messages[1].reasoning_items = first.completion.reasoning_items.clone();
+    let (out, _) = chat(&c, &r).await;
+    assert_eq!(out.error, None);
+    let last = s.state.requests().pop().unwrap();
+    let kinds: Vec<&str> = last.body["input"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["type"].as_str().unwrap_or("message"))
+        .collect();
+    assert_eq!(
+        kinds,
+        [
+            "message",
+            "reasoning",
+            "function_call",
+            "function_call_output"
+        ]
+    );
+}
+
+#[tokio::test]
+async fn connection_test_learns_responses() {
+    let s = MockServer::start(0).await.unwrap();
+    let c = openai(&s, mockllm::OPENAI_KEY);
+    let r = run_test(&c, "mock-luna").await;
+    assert!(r.all_ok(), "{:?}", r.checks);
+    assert_eq!(r.api, Some(WireApi::Responses));
+    let tools = r.check(CheckKind::Tools).unwrap();
+    assert!(tools.detail.contains("Responses"), "{}", tools.detail);
+    // Models that work on Chat Completions stay there.
+    let r = run_test(&c, "mock-gpt").await;
+    assert_eq!(r.api, Some(WireApi::ChatCompletions));
 }

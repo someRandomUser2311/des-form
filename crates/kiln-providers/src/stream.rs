@@ -1,5 +1,7 @@
 //! Turns Chat Completions chunks (streamed or not) into `StreamEvent`s and a `Completion`.
 
+use std::collections::HashMap;
+
 use serde_json::Value;
 
 use crate::{
@@ -12,6 +14,14 @@ pub(crate) struct Accumulator {
     /// Set once any model output (text, reasoning, tool call) arrived.
     pub(crate) got_output: bool,
     pub(crate) done: bool,
+    /// Responses API: tool-call index by output index.
+    pub(crate) call_at: HashMap<u64, usize>,
+    /// Responses API: text or reasoning arrived as deltas (so the final items
+    /// don't repeat it).
+    pub(crate) text_streamed: bool,
+    pub(crate) reasoning_streamed: bool,
+    /// Parse Responses API events instead of Chat Completions chunks.
+    pub(crate) responses: bool,
 }
 
 pub(crate) fn parse_usage(v: &Value) -> Option<Usage> {
@@ -20,15 +30,15 @@ pub(crate) fn parse_usage(v: &Value) -> Option<Usage> {
         v.and_then(Value::as_u64)
             .map(|n| n.min(u32::MAX as u64) as u32)
     };
-    let prompt = n(o.get("prompt_tokens"))?;
+    // Chat Completions names, then the Responses API's.
+    let either = |a: &str, b: &str| o.get(a).or_else(|| o.get(b));
+    let prompt = n(either("prompt_tokens", "input_tokens"))?;
     Some(Usage {
         prompt_tokens: prompt,
-        completion_tokens: n(o.get("completion_tokens")).unwrap_or(0),
-        cached_tokens: n(o
-            .get("prompt_tokens_details")
+        completion_tokens: n(either("completion_tokens", "output_tokens")).unwrap_or(0),
+        cached_tokens: n(either("prompt_tokens_details", "input_tokens_details")
             .and_then(|d| d.get("cached_tokens"))),
-        reasoning_tokens: n(o
-            .get("completion_tokens_details")
+        reasoning_tokens: n(either("completion_tokens_details", "output_tokens_details")
             .and_then(|d| d.get("reasoning_tokens"))),
     })
 }
@@ -53,7 +63,20 @@ pub(crate) fn error_from_body(err: &Value) -> ProviderError {
 }
 
 impl Accumulator {
-    /// Handle one SSE `data` payload.
+    /// One SSE `data` payload, of whichever API the call used.
+    pub(crate) fn event(
+        &mut self,
+        data: &str,
+        emit: &mut dyn FnMut(StreamEvent),
+    ) -> Result<(), ProviderError> {
+        if self.responses {
+            self.response_event(data, emit)
+        } else {
+            self.chunk(data, emit)
+        }
+    }
+
+    /// Handle one Chat Completions SSE `data` payload.
     pub(crate) fn chunk(
         &mut self,
         data: &str,

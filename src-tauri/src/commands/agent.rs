@@ -519,6 +519,7 @@ pub(crate) fn history(messages: &[MessageRow], summary: Option<&str>) -> Vec<Mes
                         .then(|| Content::Text(m.text.clone())),
                     tool_calls: calls,
                     tool_call_id: None,
+                    reasoning_items: vec![],
                 });
             }
             MessageRole::Tool => {
@@ -530,6 +531,7 @@ pub(crate) fn history(messages: &[MessageRow], summary: Option<&str>) -> Vec<Mes
                         content: Some(Content::Text(m.text.clone())),
                         tool_calls: vec![],
                         tool_call_id: Some(id.clone()),
+                        reasoning_items: vec![],
                     });
                 }
             }
@@ -774,6 +776,8 @@ async fn utility(
         max_output: Some(model.max_output.map_or(60, |m| m.min(60))),
         token_param: model.token_param,
         stream_usage: model.stream_usage != Some(false),
+        api: model.api(),
+        api_fallback: model.api_override.is_none(),
         ..Default::default()
     };
     let cancel = tokio_util::sync::CancellationToken::new();
@@ -830,6 +834,8 @@ fn run_input(
         max_output: model.max_output,
         temperature: None,
         stream_usage: model.stream_usage != Some(false),
+        api: model.api(),
+        api_fallback: model.api_override.is_none(),
         use_tools,
         tool_set,
         scope,
@@ -1219,6 +1225,7 @@ pub async fn agent_send(
             content: Some(Content::Parts(parts)),
             tool_calls: vec![],
             tool_call_id: None,
+            reasoning_items: vec![],
         }
     };
     let with_images = |text: String| -> Message {
@@ -1234,6 +1241,7 @@ pub async fn agent_send(
             content: Some(Content::Parts(parts)),
             tool_calls: vec![],
             tool_call_id: None,
+            reasoning_items: vec![],
         }
     };
 

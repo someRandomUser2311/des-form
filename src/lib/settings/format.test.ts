@@ -44,3 +44,12 @@ describe('format', () => {
 		expect(usageTokens({ ...base, estimated: true })).toBe('1,204 in · 88 out est.');
 	});
 });
+
+import { guessApi } from './format.ts';
+
+describe('guessApi', () => {
+	it('matches the Rust guess', () => {
+		for (const m of ['gpt-6-luna', 'gpt-5', 'o3-mini', 'o1', 'azure/gpt-5-mini', 'gpt-5.1-codex']) expect(guessApi(m)).toBe('responses');
+		for (const m of ['gpt-4o', 'gpt-4.1-mini', 'claude-sonnet', 'llama-3.3-70b', 'omni', 'qwen2.5']) expect(guessApi(m)).toBe('chatCompletions');
+	});
+});

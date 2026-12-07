@@ -3,7 +3,7 @@
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use futures_util::StreamExt;
-use kiln_core::llm::{ProviderKind, TokenParam};
+use kiln_core::llm::{ProviderKind, TokenParam, WireApi};
 use reqwest::header::{
     AUTHORIZATION, CONTENT_TYPE, HeaderMap, HeaderName, HeaderValue, RETRY_AFTER,
 };
@@ -13,6 +13,7 @@ use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
 use crate::net::check_url;
+use crate::responses;
 use crate::sse::SseParser;
 use crate::stream::{Accumulator, estimate_tokens};
 use crate::{ChatRequest, Completion, ProviderConfig, ProviderError, StreamEvent, Usage};
@@ -36,6 +37,49 @@ pub struct Learned {
     pub stream_usage: Option<bool>,
     /// The output-limit parameter the model accepts, if we had to switch.
     pub token_param: Option<TokenParam>,
+    /// The API that served the call, when it had to switch to get there.
+    pub api: Option<WireApi>,
+}
+
+/// The provider says this model needs the Responses API.
+fn wants_responses(lower: &str) -> bool {
+    lower.contains("/responses")
+        || lower.contains("responses api")
+        || lower.contains("v1/responses")
+}
+
+/// The provider has no Responses endpoint (old servers, plain proxies).
+fn no_responses(status: StatusCode, lower: &str) -> bool {
+    match status {
+        StatusCode::NOT_FOUND | StatusCode::METHOD_NOT_ALLOWED | StatusCode::NOT_IMPLEMENTED => {
+            // A missing model or deployment isn't a missing endpoint.
+            !(lower.contains("deployment")
+                || lower.contains("model_not_found")
+                || lower.contains("does not exist"))
+                || lower.contains("unrecognized request url")
+        }
+        StatusCode::BAD_REQUEST => {
+            lower.contains("unrecognized request url")
+                || (lower.contains("responses")
+                    && (lower.contains("not supported") || lower.contains("unsupported")))
+        }
+        _ => false,
+    }
+}
+
+/// A request field the provider doesn't know.
+fn rejects_field(lower: &str, field: &str) -> bool {
+    lower.contains(field)
+        && [
+            "unrecognized",
+            "unsupported",
+            "unknown",
+            "not supported",
+            "not allowed",
+            "extra",
+        ]
+        .iter()
+        .any(|w| lower.contains(w))
 }
 
 /// Numbers about one logical call (all attempts). Never contains content.
@@ -385,27 +429,79 @@ impl Client {
         got_response: &mut bool,
         on: &mut (dyn FnMut(StreamEvent) + Send),
     ) -> Result<(), ProviderError> {
-        let url = self.cfg.chat_url(&req.model)?;
-        check_url(&url, self.cfg.allow_private_network).await?;
         let mut adapted_usage = false;
         let mut adapted_param = false;
+        let mut switched = false;
+        let mut opts = responses::Opts::default();
+        let mut checked: Option<Url> = None;
 
         let resp = loop {
-            let body = req.body(self.cfg.model_in_body());
+            let responses = req.api == WireApi::Responses;
+            let url = if responses {
+                self.cfg.responses_url()?
+            } else {
+                self.cfg.chat_url(&req.model)?
+            };
+            if checked.as_ref() != Some(&url) {
+                check_url(&url, self.cfg.allow_private_network).await?;
+                checked = Some(url.clone());
+            }
+            let body = if responses {
+                responses::body(req, opts)
+            } else {
+                req.body(self.cfg.model_in_body())
+            };
             let (err, wait) = match self
                 .send(self.request(Method::POST, url.clone()).json(&body), cancel)
                 .await
             {
                 Ok(resp) if resp.status().is_success() => {
                     rec.http_status = Some(resp.status().as_u16());
+                    if switched {
+                        rec.learned.api = Some(req.api);
+                    }
                     break resp;
                 }
                 Ok(resp) => {
-                    rec.http_status = Some(resp.status().as_u16());
-                    let bad_request = resp.status() == StatusCode::BAD_REQUEST;
+                    let status = resp.status();
+                    rec.http_status = Some(status.as_u16());
+                    let bad_request = status == StatusCode::BAD_REQUEST;
                     let (err, wait, body) = self.http_error(resp).await;
-                    if bad_request {
-                        let lower = body.to_ascii_lowercase();
+                    let lower = body.to_ascii_lowercase();
+                    if req.api_fallback && !switched {
+                        let next = match req.api {
+                            WireApi::ChatCompletions
+                                if (bad_request || status == StatusCode::NOT_FOUND)
+                                    && wants_responses(&lower) =>
+                            {
+                                Some(WireApi::Responses)
+                            }
+                            WireApi::Responses if no_responses(status, &lower) => {
+                                Some(WireApi::ChatCompletions)
+                            }
+                            _ => None,
+                        };
+                        if let Some(api) = next {
+                            tracing::info!(provider = %self.cfg.name, api = api.as_str(), "switching API for this model");
+                            req.api = api;
+                            switched = true;
+                            continue;
+                        }
+                    }
+                    if responses && bad_request {
+                        if opts.include_reasoning
+                            && (lower.contains("encrypted_content")
+                                || rejects_field(&lower, "include"))
+                        {
+                            opts.include_reasoning = false;
+                            continue;
+                        }
+                        if opts.store_false && rejects_field(&lower, "store") {
+                            opts.store_false = false;
+                            continue;
+                        }
+                    }
+                    if bad_request && !responses {
                         if req.stream_usage && !adapted_usage && lower.contains("stream_options") {
                             tracing::info!(provider = %self.cfg.name, "provider rejects stream_options; retrying without");
                             req.stream_usage = false;
@@ -474,6 +570,8 @@ impl Client {
         };
         *got_response = true;
 
+        let responses = req.api == WireApi::Responses;
+        acc.responses = responses;
         let is_json = resp
             .headers()
             .get(CONTENT_TYPE)
@@ -486,7 +584,11 @@ impl Client {
                     .map_err(|_| ProviderError::Timeout("reading the response".into()))?
                     .map_err(|e| self.net_error(&e))?,
             };
-            acc.whole(&text, on)?;
+            if responses {
+                acc.whole_response(&text, on)?;
+            } else {
+                acc.whole(&text, on)?;
+            }
             if let Some(u) = acc.out.usage {
                 on(StreamEvent::Usage { usage: u });
             }
@@ -513,7 +615,7 @@ impl Client {
                 Ok(Some(Err(e))) => return Err(self.net_error(&e)),
                 Ok(Some(Ok(bytes))) => {
                     for data in sse.push(&bytes).map_err(ProviderError::Decode)? {
-                        acc.chunk(&data, on)?;
+                        acc.event(&data, on)?;
                         if acc.done {
                             break;
                         }
@@ -521,7 +623,7 @@ impl Client {
                 }
                 Ok(None) => {
                     if let Some(data) = sse.finish() {
-                        acc.chunk(&data, on)?;
+                        acc.event(&data, on)?;
                     }
                     if !acc.done && acc.out.finish_reason.is_none() {
                         return Err(ProviderError::Network(
@@ -559,6 +661,31 @@ mod tests {
             HeaderValue::from_static("Wed, 21 Oct 2015 07:28:00 GMT"),
         );
         assert_eq!(retry_after(&h), Some(Duration::ZERO));
+    }
+
+    #[test]
+    fn api_switch_signals() {
+        let luna = "function tools with reasoning_effort are not supported for gpt-6-luna in /v1/chat/completions. to use function tools, use /v1/responses or set reasoning_effort to 'none'.";
+        assert!(wants_responses(luna));
+        assert!(!wants_responses("bad temperature"));
+        assert!(no_responses(
+            StatusCode::NOT_FOUND,
+            "{\"detail\":\"not found\"}"
+        ));
+        assert!(!no_responses(
+            StatusCode::NOT_FOUND,
+            "the api deployment for this resource does not exist"
+        ));
+        assert!(no_responses(
+            StatusCode::BAD_REQUEST,
+            "unrecognized request url (post /v1/responses)"
+        ));
+        assert!(!no_responses(
+            StatusCode::BAD_REQUEST,
+            "invalid value for 'input'"
+        ));
+        assert!(rejects_field("unknown parameter: 'store'", "store"));
+        assert!(!rejects_field("the store is closed", "store"));
     }
 
     #[test]

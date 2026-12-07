@@ -87,6 +87,19 @@ test('settings: add a provider with a bad key, then fix it', async ({ page, brow
 	await page.getByRole('button', { name: 'Save', exact: true }).click();
 	await expect(page.locator('[data-model="gpt-4.1"]')).toContainText('$2 · $8');
 	await shot(page, 'settings-models', browserName);
+
+	// API: Auto guesses from the name; a hand-picked API is saved as an override.
+	const row = page.locator('[data-model="gpt-4.1"]');
+	await expect(row.locator('[data-api]')).toHaveAttribute('data-api', 'chatCompletions');
+	await row.getByRole('button', { name: 'Edit' }).click();
+	const apiSeg = page.getByRole('radiogroup', { name: 'API' });
+	await expect(apiSeg.getByRole('radio', { name: 'Auto' })).toHaveAttribute('aria-checked', 'true');
+	await apiSeg.getByRole('radio', { name: 'Responses' }).click();
+	await page.getByRole('button', { name: 'Save', exact: true }).click();
+	await expect(row.locator('[data-api]')).toHaveAttribute('data-api', 'responses');
+	await expect(row.locator('[data-api]')).toHaveAttribute('title', /set by you/);
+	const updates = await calls(page, 'update_model');
+	expect((updates.at(-1)!.args.patch as Record<string, unknown>).apiOverride).toBe('responses');
 });
 
 test('scratch chat streams and stops', async ({ page, browserName }) => {

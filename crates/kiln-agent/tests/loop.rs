@@ -65,6 +65,8 @@ fn input(prompt: &str, use_tools: bool, history: Vec<Message>) -> RunInput {
         max_output: None,
         temperature: None,
         stream_usage: true,
+        api: Default::default(),
+        api_fallback: false,
         use_tools,
         tool_set: ToolSet::Full,
         scope: None,
@@ -428,6 +430,7 @@ async fn plan_phase_is_read_only_and_vision_gets_no_tools() {
         ])),
         tool_calls: vec![],
         tool_call_id: None,
+        reasoning_items: vec![],
     };
     let out = run(
         &client(&server),
@@ -631,4 +634,42 @@ async fn motion_request_writes_the_spec_and_generated_code() {
         r#"{"path":"motion.css","content":"/* mine */"}"#,
     );
     assert!(!refused.ok && refused.result.contains("write_motion"));
+}
+
+#[tokio::test]
+async fn reasoning_model_moves_to_responses_and_keeps_its_reasoning() {
+    let server = MockServer::start(0).await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let fs = FolderFs::new(dir.path());
+    let ds = design();
+    let mut log = Log::default();
+    let out = run(
+        &client(&server),
+        &fs,
+        Some(&ds),
+        RunInput {
+            model: "mock-agent-luna".into(),
+            api_fallback: true,
+            ..input("A landing page for a coffee roaster", true, vec![])
+        },
+        &CancellationToken::new(),
+        &mut log,
+    )
+    .await;
+    assert_eq!(out.status, RunEndStatus::Done, "{out:?}");
+    assert_eq!(out.written, vec!["index.html", "styles.css"]);
+    let reqs = server.state.requests();
+    // One refused Chat Completions call, then every step on /responses.
+    assert_eq!(reqs[0].path, "/v1/chat/completions");
+    assert!(reqs[1..].iter().all(|r| r.path == "/v1/responses"));
+    assert_eq!(reqs.len(), 5);
+    // Each later step sends back the reasoning item of every earlier step.
+    let last = &reqs.last().unwrap().body["input"];
+    let reasoning = last
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|i| i["type"] == "reasoning")
+        .count();
+    assert_eq!(reasoning, 3);
 }

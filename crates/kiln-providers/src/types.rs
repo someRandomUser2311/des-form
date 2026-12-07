@@ -1,6 +1,6 @@
 //! Chat Completions request and response types (the subset Kiln uses).
 
-use kiln_core::llm::TokenParam;
+use kiln_core::llm::{TokenParam, WireApi};
 use serde::{Deserialize, Serialize, Serializer};
 use serde_json::Value;
 
@@ -49,6 +49,13 @@ pub struct Message {
     pub tool_calls: Vec<ToolCall>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_call_id: Option<String>,
+    /// Responses API only: the model's reasoning items (opaque, encrypted) from
+    /// the step that produced this assistant message. Sent back on the next
+    /// step so a reasoning model keeps its train of thought between tool calls.
+    /// Never sent to Chat Completions, never stored.
+    #[serde(skip)]
+    #[cfg_attr(feature = "specta", specta(skip))]
+    pub reasoning_items: Vec<Value>,
 }
 
 impl Message {
@@ -58,6 +65,7 @@ impl Message {
             content: Some(Content::Text(text.into())),
             tool_calls: vec![],
             tool_call_id: None,
+            reasoning_items: vec![],
         }
     }
     pub fn system(text: impl Into<String>) -> Self {
@@ -151,6 +159,11 @@ pub struct ChatRequest {
     /// Ask for `stream_options.include_usage`. Turned off for providers that
     /// reject it.
     pub stream_usage: bool,
+    /// Which API to call.
+    pub api: WireApi,
+    /// Switch to the other API when the provider says this one can't serve the
+    /// request (the model's API is on Auto). The switch is reported in `Learned`.
+    pub api_fallback: bool,
 }
 
 impl ChatRequest {
@@ -245,6 +258,10 @@ pub struct Completion {
     pub finish_reason: Option<String>,
     /// As reported by the provider; `None` if it reported nothing.
     pub usage: Option<Usage>,
+    /// Responses API: reasoning items to send back with the next step.
+    #[serde(skip)]
+    #[cfg_attr(feature = "specta", specta(skip))]
+    pub reasoning_items: Vec<Value>,
 }
 
 #[cfg(test)]
@@ -270,6 +287,7 @@ mod tests {
                     ])),
                     tool_calls: vec![],
                     tool_call_id: None,
+                    reasoning_items: vec![],
                 },
             ],
             tools: vec![ToolDef::function(
@@ -282,6 +300,7 @@ mod tests {
             token_param: TokenParam::MaxCompletionTokens,
             temperature: None,
             stream_usage: true,
+            ..Default::default()
         };
         let b = req.body(true);
         assert_eq!(b["model"], "gpt-4o");

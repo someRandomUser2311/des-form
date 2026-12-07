@@ -48,6 +48,20 @@ export const kindLabel = (k: ProviderRow['kind']) => (k === 'azure' ? 'Azure Ope
 export const tools = (m: ModelRow) => m.toolsOverride ?? m.toolsDetected;
 export const vision = (m: ModelRow) => m.visionOverride ?? m.visionDetected;
 
+export type WireApi = 'chatCompletions' | 'responses';
+
+/** Same guess as `WireApi::guess` in Rust: Responses for OpenAI reasoning families. */
+export function guessApi(model: string): WireApi {
+	const m = model.toLowerCase().split('/').pop() ?? '';
+	const oSeries = /^o\d/.test(m);
+	const gpt = /^gpt-(\d)/.exec(m);
+	return oSeries || (gpt && Number(gpt[1]) >= 5) || m.includes('codex') ? 'responses' : 'chatCompletions';
+}
+
+/** The API calls use: the user's choice, else what worked, else the guess. */
+export const api = (m: ModelRow): WireApi => m.apiOverride ?? m.apiDetected ?? guessApi(m.name);
+export const apiLabel = (a: WireApi) => (a === 'responses' ? 'Responses' : 'Chat Completions');
+
 export function providerStatus(p: ProviderRow): 'ok' | 'error' | 'untested' {
 	if (!p.lastTest) return 'untested';
 	return p.lastTest.ok ? 'ok' : 'error';

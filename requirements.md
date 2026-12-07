@@ -53,7 +53,7 @@ It is inspired by [nexu-io/open-design](https://github.com/nexu-io/open-design) 
 
 **PR-7.** Fallback mode: if a model has no tool calling, the agent asks for one complete `<artifact>` block per reply and the app parses it.
 
-**PR-1a.** Scope (decided 2026-12-02): Azure OpenAI only (no Azure AI Foundry / Anthropic Messages API). Both provider types use the **Chat Completions** API only; the Responses API is not supported.
+**PR-1a.** Scope (decided 2026-12-02): Azure OpenAI only (no Azure AI Foundry / Anthropic Messages API). ~~Both provider types use the Chat Completions API only.~~ Revised 2026-12-07: each model is called through either the **Chat Completions** API or the **Responses** API (`/responses`; on Azure the v1 route or a 2025-03-01-preview or later api-version). Settings → Models has a per-model **API** choice: Auto, Chat Completions or Responses. Auto guesses Responses for OpenAI reasoning families (o-series, GPT-5 and later, Codex) and switches automatically when the provider says a request needs the other API; what it learns is saved on the model. Responses calls send `store: false` and pass the model's encrypted reasoning items back between the steps of one agent run; reasoning is never stored.
 
 ### 3.1 Model roles and routing
 
@@ -321,7 +321,7 @@ Designing UI motion is a first-class part of the Studio: entrance animations, sc
 | 2026-12-01 | Projects are plain HTML/CSS/JS only, with no frameworks or build step (PJ-3a). |
 | 2026-12-01 | Element selection, manual edits and element comments are a core feature (§6). |
 | 2026-12-02 | Azure OpenAI only; no Azure AI Foundry (PR-1a). |
-| 2026-12-02 | Chat Completions API only, for both LiteLLM-style and Azure; no Responses API (PR-1a). |
+| 2026-12-02 | ~~Chat Completions API only, for both LiteLLM-style and Azure; no Responses API (PR-1a).~~ Superseded 2026-12-07. |
 | 2026-12-02 | UI/UX is settled first through static HTML previews in `design/` before any app code. |
 | 2026-12-02 | Token usage is logged for every call and viewable per chat, per project and app-wide (§4.2). |
 | 2026-12-02 | The chat shows context usage as a percentage, with manual and automatic compaction (§4.1). |
@@ -335,6 +335,7 @@ Designing UI motion is a first-class part of the Studio: entrance animations, sc
 | 2026-12-02 | Revisions live in app data as content-addressed blobs, not in the project folder (HV-1). |
 | 2026-12-04 | Bundled skills, templates, craft guides and design systems are original Kiln content with no brand names; nothing is copied from Open Design. Open Design folders can still be imported by the user (PJ-6, open question 2). |
 | 2026-12-07 | No default model prices ship. Costs use only the prices the user enters per model, and unpriced models show no cost (TU-5, open question 6). |
+| 2026-12-07 | Responses API support per model, with Auto detection and fallback; reverses the 2026-12-02 "Chat Completions only" decision (PR-1a). Reasoning models need it to call tools while reasoning. |
 | 2026-12-07 | The soft limit (TU-6) is a rolling 30-day limit, total or per project. It only warns and never blocks a request. |
 
 ## 13. Open questions

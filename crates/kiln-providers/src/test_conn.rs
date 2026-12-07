@@ -9,7 +9,7 @@ use crate::{
     CallOutcome, ChatRequest, Client, Content, ImageUrl, Learned, Message, Part, ProviderError,
     Role, ToolChoice, ToolDef,
 };
-use kiln_core::llm::TokenParam;
+use kiln_core::llm::{TokenParam, WireApi};
 
 /// A 32×32 solid red PNG.
 pub const TEST_IMAGE_PNG_BASE64: &str = "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAKklEQVR42mN4oKBAU8QwasGoBaMWjFowasGoBaMWjFowasGoBaMWDBULAKWUgD269a5MAAAAAElFTkSuQmCC";
@@ -46,6 +46,8 @@ pub struct TestReport {
     pub model: Option<String>,
     /// One per chat call made, for the usage log (purpose "test").
     pub calls: Vec<CallOutcome>,
+    /// The API the chat checks ended on.
+    pub api: Option<WireApi>,
 }
 
 impl TestReport {
@@ -63,11 +65,13 @@ fn elapsed(t: Instant) -> u32 {
 
 /// Run the checks against `model` (a model id, or an Azure deployment). With no
 /// model, one is picked from `/models`; if none can be, only the auth check runs.
-/// `on_check` is called as each check finishes.
+/// `on_check` is called as each check finishes. `api` is the model's chosen API;
+/// `None` (Auto) starts from a guess and switches when the provider asks.
 pub async fn test_connection(
     client: &Client,
     model: Option<&str>,
     token_param: TokenParam,
+    api: Option<WireApi>,
     cancel: &CancellationToken,
     on_check: &mut (dyn FnMut(&Check) + Send),
 ) -> TestReport {
@@ -147,7 +151,13 @@ pub async fn test_connection(
         model: model.to_string(),
         token_param,
         stream_usage: true,
+        api: api.unwrap_or_else(|| WireApi::guess(model)),
+        api_fallback: api.is_none(),
         ..Default::default()
+    };
+    let label = |a: WireApi| match a {
+        WireApi::ChatCompletions => "Chat Completions",
+        WireApi::Responses => "Responses API",
     };
     let mut noop = |_| {};
 
@@ -179,10 +189,12 @@ pub async fn test_connection(
             } else {
                 "usage reported"
             };
-            format!("Streaming works · {ttft} · {usage}")
+            let via = label(out.record.learned.api.unwrap_or(base.api));
+            format!("Streaming works · {via} · {ttft} · {usage}")
         }
     };
     report.learned = merge(report.learned, out.record.learned);
+    report.api = Some(report.learned.api.unwrap_or(base.api));
     report.calls.push(out);
     push(
         &mut report,
@@ -199,6 +211,7 @@ pub async fn test_connection(
     let base = ChatRequest {
         stream_usage: report.learned.stream_usage != Some(false),
         token_param: report.learned.token_param.unwrap_or(token_param),
+        api: report.learned.api.unwrap_or(base.api),
         ..base
     };
 
@@ -235,7 +248,17 @@ pub async fn test_connection(
         (None, Some(c))
             if serde_json::from_str::<serde_json::Value>(&c.function.arguments).is_ok() =>
         {
-            (true, "Tool calling works".to_string())
+            let switched = out.record.learned.api == Some(WireApi::Responses)
+                && base.api == WireApi::ChatCompletions;
+            let detail = if switched {
+                "Tool calling works · switched to the Responses API (Chat Completions refused tools for this model)".to_string()
+            } else {
+                format!(
+                    "Tool calling works · {}",
+                    label(out.record.learned.api.unwrap_or(base.api))
+                )
+            };
+            (true, detail)
         }
         (None, Some(_)) => (
             false,
@@ -246,6 +269,8 @@ pub async fn test_connection(
             "The model answered in text instead of calling the tool".into(),
         ),
     };
+    report.learned = merge(report.learned, out.record.learned);
+    report.api = Some(report.learned.api.unwrap_or(base.api));
     report.calls.push(out);
     push(
         &mut report,
@@ -259,6 +284,10 @@ pub async fn test_connection(
     if cancel.is_cancelled() {
         return report;
     }
+    let base = ChatRequest {
+        api: report.learned.api.unwrap_or(base.api),
+        ..base
+    };
 
     // 4. Vision.
     let t = Instant::now();
@@ -280,8 +309,9 @@ pub async fn test_connection(
                     ])),
                     tool_calls: vec![],
                     tool_call_id: None,
+                    reasoning_items: vec![],
                 }],
-                ..base
+                ..base.clone()
             },
             cancel,
             &mut noop,
@@ -299,6 +329,8 @@ pub async fn test_connection(
             )
         }
     };
+    report.learned = merge(report.learned, out.record.learned);
+    report.api = Some(report.learned.api.unwrap_or(base.api));
     report.calls.push(out);
     push(
         &mut report,
@@ -316,5 +348,6 @@ fn merge(a: Learned, b: Learned) -> Learned {
     Learned {
         stream_usage: b.stream_usage.or(a.stream_usage),
         token_param: b.token_param.or(a.token_param),
+        api: b.api.or(a.api),
     }
 }

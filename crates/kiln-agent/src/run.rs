@@ -7,7 +7,7 @@ use std::time::Instant;
 
 use kiln_providers::{
     CallOutcome, ChatRequest, Content, Message, ProviderError, Role, StreamEvent, TokenParam,
-    ToolCall, ToolChoice,
+    ToolCall, ToolChoice, WireApi,
 };
 use regex::Regex;
 use serde::Serialize;
@@ -89,6 +89,9 @@ pub struct RunInput {
     pub max_output: Option<u32>,
     pub temperature: Option<f32>,
     pub stream_usage: bool,
+    /// Chat Completions or Responses, and whether a call may switch (Auto).
+    pub api: WireApi,
+    pub api_fallback: bool,
     /// Offer tools; otherwise files come back as `<artifact>` blocks.
     pub use_tools: bool,
     /// Which tools this phase gets.
@@ -237,6 +240,7 @@ fn tool_message(call_id: &str, content: impl Into<String>) -> Message {
         content: Some(Content::Text(content.into())),
         tool_calls: vec![],
         tool_call_id: Some(call_id.to_string()),
+        reasoning_items: vec![],
     }
 }
 
@@ -250,6 +254,7 @@ fn assistant_message(text: &str, tool_calls: Vec<ToolCall>) -> Message {
         },
         tool_calls,
         tool_call_id: None,
+        reasoning_items: vec![],
     }
 }
 
@@ -292,6 +297,8 @@ pub async fn run<M: ChatModel>(
     messages.push(Message::system(input.system));
     messages.extend(input.history);
     messages.push(input.prompt);
+    // A call that had to switch API keeps the run on the one that worked.
+    let mut api = input.api;
 
     let mut out = RunOutcome {
         status: RunEndStatus::Done,
@@ -348,6 +355,8 @@ pub async fn run<M: ChatModel>(
             token_param: input.token_param,
             temperature: input.temperature,
             stream_usage: input.stream_usage,
+            api,
+            api_fallback: input.api_fallback,
         };
         obs.request(&req);
 
@@ -404,6 +413,9 @@ pub async fn run<M: ChatModel>(
             model.chat(&req, cancel, &mut emit).await
         };
         obs.call(step, &call);
+        if let Some(a) = call.record.learned.api {
+            api = a;
+        }
         out.prompt_tokens += u64::from(call.record.usage.prompt_tokens);
         out.completion_tokens += u64::from(call.record.usage.completion_tokens);
         obs.event(AgentEvent::Usage {
@@ -444,7 +456,10 @@ pub async fn run<M: ChatModel>(
                 tc.id = format!("call_{step}_{i}");
             }
         }
-        messages.push(assistant_message(&c.text, calls.clone()));
+        let mut reply = assistant_message(&c.text, calls.clone());
+        // Responses API: the reasoning behind these calls goes back with the next step.
+        reply.reasoning_items = c.reasoning_items;
+        messages.push(reply);
         obs.event(AgentEvent::AssistantMessage {
             step,
             text: c.text.clone(),
