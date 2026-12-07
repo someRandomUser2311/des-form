@@ -292,6 +292,17 @@ impl Store {
     }
 }
 
+impl Store {
+    /// Every blob hash a revision still lists (storage clean-up keeps these).
+    pub fn referenced_hashes(&self) -> Result<std::collections::HashSet<String>> {
+        let mut stmt = self
+            .conn()
+            .prepare("SELECT DISTINCT hash FROM revision_files")?;
+        let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

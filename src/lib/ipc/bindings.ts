@@ -161,7 +161,7 @@ export const commands = {
 	 *  Export a revision as one HTML file or a ZIP of its files. The project's
 	 *  current files are not touched.
 	 */
-	historyExport: (id: string, revisionId: string, format: RevisionExport, path: string, options?: InvokeOptions) => __TAURI_INVOKE<ExportOutcome>("history_export", { id, revisionId, format, path }, options),
+	historyExport: (id: string, revisionId: string, format: RevisionExport, path: string, options?: InvokeOptions) => __TAURI_INVOKE<ExportOutcome_Serialize>("history_export", { id, revisionId, format, path }, options),
 	libraryList: (options?: InvokeOptions) => __TAURI_INVOKE<LibraryList>("library_list", undefined, options),
 	librarySkill: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<LibraryItem_Serialize>("library_skill", { id }, options),
 	libraryTemplate: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<LibraryItem_Serialize>("library_template", { id }, options),
@@ -200,9 +200,29 @@ export const commands = {
 	listDesignSystems: (options?: InvokeOptions) => __TAURI_INVOKE<DesignSystems_Serialize>("list_design_systems", undefined, options),
 	setDefaultDesignSystem: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_default_design_system", { id }, options),
 	/**  Export the project's entry page as one self-contained HTML file. */
-	exportProjectHtml: (id: string, path: string, options?: InvokeOptions) => __TAURI_INVOKE<ExportOutcome>("export_project_html", { id, path }, options),
+	exportProjectHtml: (id: string, path: string, options?: InvokeOptions) => __TAURI_INVOKE<ExportOutcome_Serialize>("export_project_html", { id, path }, options),
 	/**  Export the project folder as a ZIP. */
-	exportProjectZip: (id: string, path: string, options?: InvokeOptions) => __TAURI_INVOKE<ExportOutcome>("export_project_zip", { id, path }, options),
+	exportProjectZip: (id: string, path: string, options?: InvokeOptions) => __TAURI_INVOKE<ExportOutcome_Serialize>("export_project_zip", { id, path }, options),
+	exportEngines: (options?: InvokeOptions) => __TAURI_INVOKE<ExportEngines_Serialize>("export_engines", undefined, options),
+	/**  Every call in the last `days` days (0: everything kept), with names. */
+	usageEntries: (days: number, options?: InvokeOptions) => __TAURI_INVOKE<UsageEntry_Serialize[]>("usage_entries", { days }, options),
+	/**  Write the filtered request log to `path` as CSV. Returns the row count. */
+	usageExportCsv: (query: UsageQuery_Deserialize, path: string, options?: InvokeOptions) => __TAURI_INVOKE<number>("usage_export_csv", { query, path }, options),
+	/**  Delete the whole usage log. Returns how many rows were deleted. */
+	usageClear: (options?: InvokeOptions) => __TAURI_INVOKE<number>("usage_clear", undefined, options),
+	usageSettings: (options?: InvokeOptions) => __TAURI_INVOKE<UsageSettings_Serialize>("usage_settings", undefined, options),
+	/**  Save retention and budget; a shorter retention prunes right away. */
+	usageSetSettings: (settings: UsageSettings_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<UsageSettings_Serialize>("usage_set_settings", { settings }, options),
+	usageBudgetStatus: (options?: InvokeOptions) => __TAURI_INVOKE<BudgetStatus_Serialize | null>("usage_budget_status", undefined, options),
+	storageReport: (options?: InvokeOptions) => __TAURI_INVOKE<StorageReport>("storage_report", undefined, options),
+	/**  Delete history blobs no revision lists. */
+	storageClean: (options?: InvokeOptions) => __TAURI_INVOKE<CleanResult>("storage_clean", undefined, options),
+	/**  Show the projects folder or app data in Finder. */
+	storageReveal: (which: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("storage_reveal", { which }, options),
+	/**  Export the page or deck as a PDF. */
+	exportProjectPdf: (id: string, path: string, options: PdfOptions, _options?: InvokeOptions) => __TAURI_INVOKE<ExportOutcome_Serialize>("export_project_pdf", { id, path, options }, _options),
+	/**  Export the page, the first screen, one element or one slide as a PNG. */
+	exportProjectPng: (id: string, path: string, options: PngOptions, _options?: InvokeOptions) => __TAURI_INVOKE<ExportOutcome_Serialize>("export_project_png", { id, path, options }, _options),
 };
 
 /** Events */
@@ -324,6 +344,45 @@ export type BriefComment = {
 	n: number,
 	body: string,
 	status: CommentStatus,
+};
+
+/**  A soft spending limit: it only warns, never blocks a request. */
+export type Budget = {
+	/**  USD per 30 days. */
+	limitUsd: number | null,
+	/**  For each project on its own, or everything together. */
+	perProject: boolean,
+	/**  Warn at this share of the limit (50–100). */
+	warnPct: number,
+};
+
+/**  Spend against the soft limit over the last 30 days. */
+export type BudgetStatus = BudgetStatus_Serialize | BudgetStatus_Deserialize;
+
+/**  Spend against the soft limit over the last 30 days. */
+export type BudgetStatus_Deserialize = {
+	budget: Budget,
+	/**  Total spend, or the top project's when the limit is per project. */
+	usedUsd: number | null,
+	/**  The project the figure is for (per-project limits). */
+	projectId?: string | null,
+	projectName?: string | null,
+	/**  At or past the warning share. */
+	warn: boolean,
+	over: boolean,
+};
+
+/**  Spend against the soft limit over the last 30 days. */
+export type BudgetStatus_Serialize = {
+	budget: Budget,
+	/**  Total spend, or the top project's when the limit is per project. */
+	usedUsd: number | null,
+	/**  The project the figure is for (per-project limits). */
+	projectId: string | null,
+	projectName: string | null,
+	/**  At or past the warning share. */
+	warn: boolean,
+	over: boolean,
 };
 
 export type CallStatus = "ok" | "error" | "cancelled";
@@ -491,6 +550,11 @@ export type Check_Serialize = {
 	ok: boolean | null,
 	ms: number,
 	detail: string,
+};
+
+export type CleanResult = {
+	removed: number,
+	freedBytes: number,
 };
 
 export type Comment = Comment_Serialize | Comment_Deserialize;
@@ -1032,11 +1096,45 @@ export type ElementMark = {
 	label: string,
 };
 
-export type ExportOutcome = {
+/**  Which PDF engines this Mac has. */
+export type ExportEngines = ExportEngines_Serialize | ExportEngines_Deserialize;
+
+/**  Which PDF engines this Mac has. */
+export type ExportEngines_Deserialize = {
+	/**  The system webview can make PDFs and PNGs (macOS). */
+	builtin: boolean,
+	/**  The installed Chrome or Edge, by name. */
+	chromium?: string | null,
+	chromiumPath?: string | null,
+};
+
+/**  Which PDF engines this Mac has. */
+export type ExportEngines_Serialize = {
+	/**  The system webview can make PDFs and PNGs (macOS). */
+	builtin: boolean,
+	/**  The installed Chrome or Edge, by name. */
+	chromium: string | null,
+	chromiumPath: string | null,
+};
+
+export type ExportOutcome = ExportOutcome_Serialize | ExportOutcome_Deserialize;
+
+export type ExportOutcome_Deserialize = {
 	path: string,
 	files: number,
 	bytes: number,
 	warnings: string[],
+	/**  PDF pages (PDF exports only). */
+	pages?: number | null,
+};
+
+export type ExportOutcome_Serialize = {
+	path: string,
+	files: number,
+	bytes: number,
+	warnings: string[],
+	/**  PDF pages (PDF exports only). */
+	pages: number | null,
 };
 
 export type FileDiff = FileDiff_Serialize | FileDiff_Deserialize;
@@ -1694,6 +1792,26 @@ export type Part_Deserialize = { type: "text"; text: string } | { type: "image_u
 
 export type Part_Serialize = { type: "text"; text: string } | { type: "image_url"; image_url: ImageUrl_Serialize };
 
+export type PdfEngine = 
+/**  The system webview (WebKit on macOS). */
+"builtin" | 
+/**  An installed Chrome or Edge, headless. */
+"chromium";
+
+/**  What a PDF holds. */
+export type PdfLayout = 
+/**  One page per `.slide` (decks). */
+"slides" | 
+/**  The whole page as one tall page. */
+"page" | "a4" | "letter";
+
+export type PdfOptions = {
+	layout: PdfLayout,
+	engine: PdfEngine,
+	/**  Layout width in CSS pixels (the viewport preset). */
+	width: number,
+};
+
 export type PerfClass = 
 /**  Only transform and opacity. */
 "compositor" | 
@@ -1807,6 +1925,26 @@ export type PlaybackPlan_Deserialize = {
 export type PlaybackPlan_Serialize = {
 	scenes: PlanScene_Serialize[],
 };
+
+export type PngOptions = {
+	target: PngTarget,
+	width: number,
+	/**  Viewport height, for the first-screen target. */
+	height: number,
+	/**  Pixels per CSS pixel (1–3). */
+	scale: number | null,
+};
+
+/**  What a PNG shows. */
+export type PngTarget = 
+/**  The whole page. */
+{ kind: "page" } | 
+/**  The first screen (the viewport height). */
+{ kind: "viewport" } | 
+/**  One element, by its preview id. */
+{ kind: "element"; id: string } | 
+/**  One slide of a deck, from 0. */
+{ kind: "slide"; index: number };
 
 /**  Files in an open project changed outside Kiln. */
 export type ProjectChanged = {
@@ -2570,6 +2708,22 @@ export type Stagger_Serialize = {
 	order?: Order,
 };
 
+export type StorageReport = {
+	projectsDir: string,
+	appDir: string,
+	projectsBytes: number,
+	/**  Revision history (the blob store). */
+	historyBytes: number,
+	libraryBytes: number,
+	databaseBytes: number,
+	/**  Logs and anything else in app data. */
+	otherBytes: number,
+	/**  History blobs no revision uses (clean-up removes them). */
+	unusedBlobs: number,
+	unusedBytes: number,
+	usageRows: number,
+};
+
 /**  Normalised streaming events, the same for every provider. */
 export type StreamEvent = StreamEvent_Serialize | StreamEvent_Deserialize;
 
@@ -2916,6 +3070,25 @@ export type UndoCheck = {
 /**  Token counts reported by the provider (or estimated, see `CallRecord::estimated`). */
 export type Usage = Usage_Serialize | Usage_Deserialize;
 
+/**  A usage row with the names the Usage page shows. */
+export type UsageEntry = UsageEntry_Serialize | UsageEntry_Deserialize;
+
+/**  A usage row with the names the Usage page shows. */
+export type UsageEntry_Deserialize = {
+	row: UsageRow_Deserialize,
+	/**  None when the project is gone or the call had none. */
+	projectName?: string | null,
+	chatTitle?: string | null,
+};
+
+/**  A usage row with the names the Usage page shows. */
+export type UsageEntry_Serialize = {
+	row: UsageRow_Serialize,
+	/**  None when the project is gone or the call had none. */
+	projectName: string | null,
+	chatTitle: string | null,
+};
+
 export type UsageFilter = UsageFilter_Serialize | UsageFilter_Deserialize;
 
 export type UsageFilter_Deserialize = {
@@ -2932,6 +3105,31 @@ export type UsageFilter_Serialize = {
 	chatId: string | null,
 	/**  Defaults to 100, at most 1000. */
 	limit: number | null,
+};
+
+/**  The Usage page's filters, for the CSV export. */
+export type UsageQuery = UsageQuery_Serialize | UsageQuery_Deserialize;
+
+/**  The Usage page's filters, for the CSV export. */
+export type UsageQuery_Deserialize = {
+	/**  Last N days (0: everything kept). */
+	days: number,
+	projectId?: string | null,
+	chatId?: string | null,
+	model?: string | null,
+	providerName?: string | null,
+	role?: string | null,
+};
+
+/**  The Usage page's filters, for the CSV export. */
+export type UsageQuery_Serialize = {
+	/**  Last N days (0: everything kept). */
+	days: number,
+	projectId: string | null,
+	chatId: string | null,
+	model: string | null,
+	providerName: string | null,
+	role: string | null,
 };
 
 export type UsageRow = UsageRow_Serialize | UsageRow_Deserialize;
@@ -2992,6 +3190,20 @@ export type UsageRow_Serialize = {
 	errorCode: string | null,
 	retries: number,
 	costUsd: number | null,
+};
+
+export type UsageSettings = UsageSettings_Serialize | UsageSettings_Deserialize;
+
+export type UsageSettings_Deserialize = {
+	/**  Keep the log this many months (0: forever). Default 12. */
+	retentionMonths: number,
+	budget?: Budget | null,
+};
+
+export type UsageSettings_Serialize = {
+	/**  Keep the log this many months (0: forever). Default 12. */
+	retentionMonths: number,
+	budget: Budget | null,
 };
 
 /**  Token counts reported by the provider (or estimated, see `CallRecord::estimated`). */

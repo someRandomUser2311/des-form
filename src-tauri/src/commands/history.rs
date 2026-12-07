@@ -241,6 +241,7 @@ pub async fn history_export(
                         files: r.files,
                         bytes: r.html.len() as u64,
                         warnings: r.warnings,
+                        pages: None,
                     }
                 }
                 RevisionExport::Zip => {
@@ -250,6 +251,7 @@ pub async fn history_export(
                         files: z.files,
                         bytes: z.bytes,
                         warnings: vec![],
+                        pages: None,
                     }
                 }
             })

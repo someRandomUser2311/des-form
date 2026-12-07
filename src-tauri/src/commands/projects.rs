@@ -77,6 +77,8 @@ pub struct ExportOutcome {
     #[specta(type = specta_typescript::Number)]
     pub bytes: u64,
     pub warnings: Vec<String>,
+    /// PDF pages (PDF exports only).
+    pub pages: Option<u32>,
 }
 
 pub(crate) fn tilde(path: &str) -> String {
@@ -96,7 +98,7 @@ pub(crate) fn info(project: ProjectRow) -> ProjectInfo {
     }
 }
 
-fn project(state: &AppState, id: &str) -> Result<ProjectRow, KilnError> {
+pub(crate) fn project(state: &AppState, id: &str) -> Result<ProjectRow, KilnError> {
     state.store().project(id).map_err(db_err)
 }
 
@@ -444,6 +446,7 @@ pub async fn export_project_html(
         files: result.files,
         warnings: result.warnings,
         path,
+        pages: None,
     })
 }
 
@@ -474,5 +477,6 @@ pub async fn export_project_zip(
         files: z.files,
         bytes: z.bytes,
         warnings: vec![],
+        pages: None,
     })
 }

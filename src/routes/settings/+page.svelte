@@ -22,6 +22,8 @@
 	import ModelsPanel from '#lib/settings/ModelsPanel.svelte';
 	import RolesPanel from '#lib/settings/RolesPanel.svelte';
 	import AgentPanel from '#lib/settings/AgentPanel.svelte';
+	import StoragePanel from '#lib/settings/StoragePanel.svelte';
+	import UsageLogsCard from '#lib/settings/UsageLogsCard.svelte';
 	import { toasts } from '#lib/ui/toast.svelte.ts';
 	import { theme } from '#lib/shell/theme.svelte.ts';
 	import { help } from '#lib/tour/tour.svelte.ts';
@@ -42,9 +44,9 @@
 		{ key: 'roles', label: 'Model roles', icon: Route, group: 'Models', blurb: 'Which model leads design, makes small edits, reads images, writes motion and does utility work.' },
 		{ key: 'agent', label: 'Agent', icon: Bot, group: 'Models', blurb: 'Step and token limits, context and compaction.' },
 		{ key: 'editor', label: 'Editor & preview', icon: MousePointer2, group: 'App', blurb: 'Selection, manual edits and preview behaviour.', milestone: 'M7' },
-		{ key: 'privacy', label: 'Privacy & network', icon: Shield, group: 'App', blurb: 'What the design preview may load from the internet.' },
+		{ key: 'privacy', label: 'Privacy & network', icon: Shield, group: 'App', blurb: 'What the design preview may load from the internet, and the usage log.' },
 		{ key: 'appearance', label: 'Appearance', icon: SunMoon, group: 'App', blurb: 'Theme, tooltips and guided tours.' },
-		{ key: 'storage', label: 'Storage', icon: HardDrive, group: 'App', blurb: 'Projects folder, revision storage and cleanup.', milestone: 'M14' },
+		{ key: 'storage', label: 'Storage', icon: HardDrive, group: 'App', blurb: 'Everything is on this Mac: projects, history, library and the database.' },
 		{ key: 'about', label: 'About', icon: Info, group: 'App', blurb: 'Version and licences.' }
 	];
 
@@ -138,13 +140,7 @@
 							</label>
 						{/each}
 					</div>
-					<div class="card">
-						<div class="set-row">
-							<div class="lbl">
-								<b>Usage log</b><span>Kiln records token counts and timings for every model call, never prompts or replies. See the Usage page.</span>
-							</div>
-						</div>
-					</div>
+					<UsageLogsCard />
 				{:else if section.key === 'appearance'}
 					<div class="card">
 						<div class="set-row">
@@ -182,6 +178,8 @@
 							</div>
 						</div>
 					</div>
+				{:else if section.key === 'storage'}
+					<StoragePanel />
 				{:else if section.key === 'about'}
 					<div class="card">
 						<div class="set-row">

@@ -152,7 +152,6 @@ test('export: ZIP through the save dialog', async ({ page, browserName }) => {
 	await page.goto('/projects');
 	await page.locator('.pcard', { hasText: 'Ops dashboard' }).click();
 	await page.getByRole('button', { name: 'Export' }).click();
-	await expect(page.getByRole('radio', { name: /PDF/ })).toBeDisabled();
 	await page.getByRole('radio', { name: /ZIP of the folder/ }).click();
 	await page.getByRole('button', { name: 'Export…' }).click();
 	await expect(page.getByRole('dialog')).toContainText('Exported 3 files');
@@ -161,4 +160,31 @@ test('export: ZIP through the save dialog', async ({ page, browserName }) => {
 	expect((save.args.options as Record<string, unknown>).defaultPath).toBe('ops-dashboard.zip');
 	const [zip] = await calls(page, 'export_project_zip');
 	expect(zip.args.path).toBe('/Users/test/Desktop/ops-dashboard.zip');
+});
+
+test('export: PDF pages and engine, PNG with a resolution', async ({ page }) => {
+	await installFakeBackend(page, { onboarded: true, seedProjects: true });
+	await page.goto('/projects');
+	await page.locator('.pcard', { hasText: 'Ops dashboard' }).click();
+	await page.getByRole('button', { name: 'Export' }).click();
+	const dialog = page.getByRole('dialog');
+	await dialog.getByRole('radio', { name: /^PDF/ }).click();
+	await dialog.getByRole('radiogroup', { name: 'Pages' }).getByRole('radio', { name: /A4 pages/ }).click();
+	await dialog.getByRole('radiogroup', { name: 'Engine' }).getByRole('radio', { name: 'Chromium-accurate' }).click();
+	await dialog.getByRole('button', { name: 'Export…' }).click();
+	await expect(dialog.getByTestId('export-done')).toContainText('Exported 2 pages');
+	const [pdf] = await calls(page, 'export_project_pdf');
+	expect(pdf.args).toMatchObject({ path: '/Users/test/Desktop/ops-dashboard.pdf', options: { layout: 'a4', engine: 'chromium' } });
+	await dialog.getByRole('button', { name: 'Done' }).click();
+
+	// The engine choice is remembered; PNG of the first screen at 3×.
+	await page.getByRole('button', { name: 'Export' }).click();
+	await dialog.getByRole('radio', { name: /^PNG/ }).click();
+	await expect(dialog.getByRole('radio', { name: /Selected element/ })).toBeDisabled();
+	await dialog.getByRole('radio', { name: /First screen/ }).click();
+	await dialog.getByRole('radio', { name: '3×' }).click();
+	await dialog.getByRole('button', { name: 'Export…' }).click();
+	await expect(dialog.getByTestId('export-done')).toContainText('Exported a PNG');
+	const [png] = await calls(page, 'export_project_png');
+	expect(png.args).toMatchObject({ path: '/Users/test/Desktop/ops-dashboard-screen.png', options: { target: { kind: 'viewport' }, scale: 3 } });
 });

@@ -1,8 +1,11 @@
-//! Exports: a single self-contained HTML file, and a ZIP of the project folder.
-//! (PDF and PNG come with the native capture work in M14.)
+//! Exports: a single self-contained HTML file, a ZIP of the project folder,
+//! and the platform-neutral parts of PDF/PNG export (page splitting, print CSS
+//! and the Chromium engine). WebKit capture lives in the app.
 
+pub mod chromium;
 mod css;
 mod inline;
+pub mod print;
 mod zip_folder;
 
 use std::path::Path;
@@ -18,6 +21,8 @@ pub enum ExportError {
     Io(#[from] std::io::Error),
     #[error("zip error: {0}")]
     Zip(#[from] zip::result::ZipError),
+    #[error("{0}")]
+    Engine(String),
 }
 
 /// Inline `entry` and write it to `out` (atomically).

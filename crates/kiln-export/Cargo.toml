@@ -12,6 +12,7 @@ kiln-preview = { path = "../kiln-preview" }
 kiln-sourcemap = { path = "../kiln-sourcemap" }
 percent-encoding = "2.3"
 regex = "1.13.2"
+tempfile = "3.27.0"
 thiserror.workspace = true
 tracing.workspace = true
 zip = { version = "9.9.0", default-features = false, features = ["deflate"] }

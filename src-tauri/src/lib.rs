@@ -1,6 +1,7 @@
 //! Kiln desktop app: thin Tauri glue over the `kiln-*` crates.
 
 mod commands;
+mod export;
 mod native;
 mod preview;
 mod projects_rt;
@@ -113,6 +114,18 @@ fn specta_builder() -> Builder<tauri::Wry> {
             commands::projects::set_default_design_system,
             commands::projects::export_project_html,
             commands::projects::export_project_zip,
+            commands::export::export_engines,
+            commands::usage::usage_entries,
+            commands::usage::usage_export_csv,
+            commands::usage::usage_clear,
+            commands::usage::usage_settings,
+            commands::usage::usage_set_settings,
+            commands::usage::usage_budget_status,
+            commands::storage::storage_report,
+            commands::storage::storage_clean,
+            commands::storage::storage_reveal,
+            commands::export::export_project_pdf,
+            commands::export::export_project_png,
         ])
         .events(collect_events![
             projects_rt::ProjectChanged,
@@ -182,9 +195,28 @@ pub fn run() {
                 Ok(n) => tracing::info!(runs = n, "closed agent runs interrupted by the last quit"),
                 Err(e) => tracing::warn!(error = %e, "couldn't close interrupted runs"),
             }
+            match commands::usage::apply_retention(&state.store()) {
+                0 => {}
+                n => tracing::info!(rows = n, "pruned usage rows past retention"),
+            }
             app.manage(state);
             app.manage(projects_rt::ProjectsRuntime::new(app.handle().clone()));
             tracing::info!(version = %app.package_info().version, "Kiln started");
+            #[cfg(debug_assertions)]
+            if let Ok(spec) = std::env::var("KILN_DEV_EXPORT")
+                && let Some((folder, out)) = spec.split_once('|')
+            {
+                // Headless: no UI needed, so keep the main window out of the way.
+                if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.hide();
+                }
+                let app = app.handle().clone();
+                let (folder, out) = (folder.into(), out.into());
+                tauri::async_runtime::spawn(async move {
+                    tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+                    export::selftest(app, folder, out).await;
+                });
+            }
             Ok(())
         })
         .run(tauri::generate_context!())

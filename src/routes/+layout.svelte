@@ -15,8 +15,33 @@
 	import Tooltip from '#lib/ui/Tooltip.svelte';
 	import TourLayer from '#lib/tour/TourLayer.svelte';
 	import { help } from '#lib/tour/tour.svelte.ts';
+	import { toasts } from '#lib/ui/toast.svelte.ts';
+	import { budgetStatus } from '#lib/ipc/usage.ts';
+	import { shouldWarn, warnText } from '#lib/usage/budget.ts';
 
 	let { children } = $props();
+
+	/** Soft-limit check: at start, every few minutes and when the window comes back. */
+	async function checkBudget() {
+		try {
+			const s = await budgetStatus();
+			if (s && shouldWarn(s)) toasts.show(warnText(s), s.over ? 'error' : 'info', 8000);
+		} catch {
+			/* not fatal: the Usage page shows the same numbers */
+		}
+	}
+
+	onMount(() => {
+		if (!isTauri()) return;
+		const t = setTimeout(checkBudget, 3000);
+		const iv = setInterval(checkBudget, 5 * 60_000);
+		window.addEventListener('focus', checkBudget);
+		return () => {
+			clearTimeout(t);
+			clearInterval(iv);
+			window.removeEventListener('focus', checkBudget);
+		};
+	});
 
 	onMount(() => {
 		theme.init();

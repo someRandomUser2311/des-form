@@ -9,7 +9,13 @@ import {
 	type ChatRow as ChatRow_,
 	type DesignSystem_Serialize,
 	type DesignSystems_Serialize,
+	type ExportEngines_Serialize,
 	type ExportOutcome as ExportOutcome_,
+	type PdfEngine,
+	type PdfLayout,
+	type PdfOptions,
+	type PngOptions,
+	type PngTarget,
 	type FileKind,
 	type FileText as FileText_,
 	type HistoryChange_Serialize,
@@ -38,6 +44,8 @@ export type RevisionRow = RevisionRow_Serialize;
 export type DesignSystem = DesignSystem_Serialize;
 export type DesignSystems = DesignSystems_Serialize;
 export type ExportOutcome = ExportOutcome_;
+export type ExportEngines = ExportEngines_Serialize;
+export type { PdfEngine, PdfLayout, PdfOptions, PngOptions, PngTarget };
 export type ChatRow = ChatRow_;
 
 export class IpcError extends Error {
@@ -90,6 +98,9 @@ export const listDesignSystems = () => call(() => commands.listDesignSystems());
 export const setDefaultDesignSystem = (id: string) => call(() => commands.setDefaultDesignSystem(id));
 export const exportHtml = (id: string, path: string) => call(() => commands.exportProjectHtml(id, path));
 export const exportZip = (id: string, path: string) => call(() => commands.exportProjectZip(id, path));
+export const exportEngines = () => call(() => commands.exportEngines());
+export const exportPdf = (id: string, path: string, options: PdfOptions) => call(() => commands.exportProjectPdf(id, path, options));
+export const exportPng = (id: string, path: string, options: PngOptions) => call(() => commands.exportProjectPng(id, path, options));
 
 /** Files of a project changed outside Kiln (`paths` empty: anything may have). */
 export function onProjectChanged(cb: (projectId: string, paths: string[]) => void): Promise<() => void> {

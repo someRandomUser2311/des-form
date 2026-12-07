@@ -62,6 +62,7 @@
 		type ProjectInfo
 	} from '#lib/ipc/projects.ts';
 	import ExportModal from '#lib/projects/ExportModal.svelte';
+	import type { ExportContext } from '#lib/projects/export.ts';
 	import { help } from '#lib/tour/tour.svelte.ts';
 	import RenameModal from '#lib/projects/RenameModal.svelte';
 	import { projects } from '#lib/projects/store.svelte.ts';
@@ -128,6 +129,7 @@
 	let busy = $state(false);
 	let renaming = $state<ProjectInfo | null>(null);
 	let exporting = $state<ProjectInfo | null>(null);
+	let exportCtx = $state<ExportContext | null>(null);
 	let zoomAnchor = $state<DOMRect | null>(null);
 	let customWidth = $state('');
 	let unlisten: (() => void)[] = [];
@@ -731,6 +733,15 @@
 	function openExport() {
 		if (!info) return;
 		const target = info;
+		const sel = selectedSource();
+		exportCtx = {
+			width: layout.viewport === 'fill' ? Math.max(320, Math.round(canvasWidth)) : layout.viewport,
+			height: 800,
+			selection: sel,
+			selectionLabel: sel ? insp.label(sel) : null,
+			slides: slides.length,
+			slide: slideCur
+		};
 		void (codeView?.settle() ?? Promise.resolve()).then(() => (exporting = target));
 	}
 
@@ -915,7 +926,7 @@
 			<button class="btn primary sm" onclick={saveDraft} disabled={savingDs} data-tip="Save DESIGN.md, tokens.css and assets/ as a design system"><span class="icon-sm"><Save /></span>Save to library</button>
 		{/if}
 		<button class="btn ghost sm" disabled={!info} onclick={openHistory} data-tip="Every revision: compare, restore, checkpoints · {history?.revisions ?? 0} revisions"><span class="icon-sm"><History /></span>History</button>
-		<button class="btn sm" onclick={openExport} disabled={!info} data-tour="studio.export" data-tip="Save as one HTML file or a ZIP"><span class="icon-sm"><Download /></span>Export</button>
+		<button class="btn sm" onclick={openExport} disabled={!info} data-tour="studio.export" data-tip="Save as HTML, ZIP, PDF or PNG"><span class="icon-sm"><Download /></span>Export</button>
 		<button class="btn ghost icon sm" data-tour="studio.help" data-tip="Take the Studio tour" aria-label="Studio tour" onclick={() => help.start('studio')}><CircleHelp /></button>
 	</header>
 
@@ -1133,7 +1144,7 @@
 </PopMenu>
 
 <RenameModal target={renaming} onclose={() => (renaming = null)} ondone={renamed} />
-<ExportModal target={exporting} onclose={() => (exporting = null)} />
+<ExportModal target={exporting} context={exportCtx} onclose={() => (exporting = null)} />
 
 <style>
 	.studio {

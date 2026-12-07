@@ -15,7 +15,7 @@ export interface LinkedProject {
 
 export async function installFakeBackend(
 	page: Page,
-	opts: { onboarded?: boolean; seedProjects?: boolean; agentModel?: boolean; tours?: boolean; linked?: LinkedProject } = {}
+	opts: { onboarded?: boolean; seedProjects?: boolean; agentModel?: boolean; tours?: boolean; linked?: LinkedProject; seedUsage?: boolean } = {}
 ) {
 	// Guided tours would cover the screens other suites drive: mark them seen
 	// once per test unless the test is about them.
@@ -29,7 +29,7 @@ export async function installFakeBackend(
 			}
 		});
 	}
-	await page.addInitScript(({ onboarded, seedProjects, agentModel, linked }: { onboarded: boolean; seedProjects: boolean; agentModel: boolean; linked: LinkedProject | null }) => {
+	await page.addInitScript(({ onboarded, seedProjects, agentModel, linked, seedUsage }: { onboarded: boolean; seedProjects: boolean; agentModel: boolean; linked: LinkedProject | null; seedUsage: boolean }) => {
 		if (window.top !== window) return;
 		type Row = Record<string, unknown>;
 		/** A revision: its files, plus what History shows about it. */
@@ -71,7 +71,12 @@ export async function installFakeBackend(
 			craft: null as string[] | null,
 			/** What the next folder picker returns. */
 			nextFolder: null as string | null,
-			seeded: false
+			/** M14: usage retention and soft limit, names for seeded usage rows, storage numbers. */
+			usageSettings: { retentionMonths: 12, budget: null as Row | null },
+			usageNames: { projects: {} as Record<string, string>, chats: {} as Record<string, string> },
+			storage: { unusedBlobs: 3, unusedBytes: 48_000 },
+			seeded: false,
+			usageSeeded: false
 		};
 		// Survive full page loads within a test (sessionStorage is per tab).
 		const saved = sessionStorage.getItem('kiln-fake');
@@ -360,6 +365,45 @@ export async function installFakeBackend(
 			return u;
 		}
 
+		/** A usage row with the names the Usage page shows. */
+		const entry = (u: Row) => {
+			const p = state.projects.find((x) => x.id === u.projectId);
+			const pname = (p?.name as string | undefined) ?? (u.projectId ? (state.usageNames.projects[u.projectId as string] ?? null) : null);
+			const ctitle = u.chatId ? (state.usageNames.chats[u.chatId as string] ?? null) : null;
+			return { row: structuredClone(u), projectName: pname, chatTitle: ctitle };
+		};
+		/** M14: 20 days of agent calls across two projects, plus one of each odd case today. */
+		if (seedUsage && !state.usageSeeded) {
+			state.usageSeeded = true;
+			Object.assign(state.usageNames.projects, { up1: 'Fieldnote landing page', up2: 'Q4 board deck' });
+			Object.assign(state.usageNames.chats, { uc1: 'Hero polish', uc2: 'Initial draft', uc3: 'Deck outline' });
+			const day = 86_400_000;
+			const base = new Date();
+			base.setHours(12, 0, 0, 0);
+			let n = 1;
+			const row = (at: number, projectId: string, chatId: string, role: string | null, providerName: string, model: string, tin: number, tout: number, cached: number, cost: number | null, extra: Row = {}) => ({
+				id: n++, at, projectId, chatId, messageId: null, runId: `run${n}`, role, purpose: 'agent', providerId: 'pv', providerName, model,
+				promptTokens: tin, completionTokens: tout, cachedTokens: cached, reasoningTokens: null, estimated: false, ttftMs: 400 + (n % 7) * 50,
+				latencyMs: 2000 + (n % 5) * 400, status: 'ok', httpStatus: 200, errorCode: null, retries: 0, costUsd: cost, ...extra
+			});
+			const rows: Row[] = [];
+			for (let d = 0; d < 20; d++) {
+				const t = base.getTime() - d * day;
+				rows.push(row(t - 3_600_000, 'up1', 'uc1', 'editor', 'Azure — prod', 'gpt-4.1-mini', 14_000, 1_200, 9_000, 0.02));
+				rows.push(row(t - 1_800_000, 'up1', 'uc2', 'lead', 'Local LiteLLM', 'claude-sonnet', 60_000, 8_000, 30_000, 0.3));
+				rows.push(row(t, 'up2', 'uc3', 'utility', 'Local LiteLLM', 'qwen2.5-coder', 3_000, 200, 0, null, { estimated: true }));
+			}
+			const today = base.getTime() + 1_800_000;
+			rows.push(row(today, 'up1', 'uc1', 'editor', 'Azure — sandbox', 'gpt-4o-mini', 0, 0, 0, null, { status: 'error', httpStatus: 401, errorCode: 'auth', ttftMs: null, latencyMs: 180 }));
+			rows.push(row(today + 1, 'up1', 'uc1', 'lead', 'Local LiteLLM', 'claude-sonnet', 50_000, 1_400, 30_000, 0.2, { status: 'cancelled', httpStatus: null, errorCode: 'cancelled' }));
+			rows.push(row(today + 2, 'up1', 'uc1', 'utility', 'Local LiteLLM', 'qwen2.5-coder', 96_000, 2_800, 0, null, { purpose: 'compaction', estimated: true }));
+			rows.push(row(today + 3, 'up1', 'uc1', 'vision', 'Azure — prod', 'gpt-4o', 4_300, 600, 0, 0.01, { purpose: 'vision', retries: 1 }));
+			// Older than 30 days: only the 90-day range shows them.
+			rows.push(row(base.getTime() - 40 * day, 'up2', 'uc3', 'lead', 'Local LiteLLM', 'claude-sonnet', 40_000, 5_000, 0, 0.25));
+			rows.push(row(base.getTime() - 45 * day, 'up2', 'uc3', 'editor', 'Azure — prod', 'gpt-4.1-mini', 10_000, 900, 0, 0.01));
+			state.usage = rows.sort((a, b) => (b.at as number) - (a.at as number));
+		}
+
 		const handlers: Record<string, (a: Row) => unknown> = {
 			app_info: () => ({ version: '0.0.1', tauriVersion: '2', os: 'macos', arch: 'aarch64' }),
 			dev_startup: () => null,
@@ -372,6 +416,67 @@ export async function installFakeBackend(
 			list_providers: () => structuredClone(state.providers),
 			list_models: (a) => structuredClone(state.models.filter((m) => !a.providerId || m.providerId === a.providerId)),
 			usage_recent: () => structuredClone(state.usage),
+			usage_entries: (a) => {
+				const since = a.days ? now() - (a.days as number) * 86_400_000 : 0;
+				return state.usage.filter((u) => (u.at as number) >= since).map(entry);
+			},
+			usage_export_csv: (a) => {
+				const q = a.query as Row;
+				const since = q.days ? now() - (q.days as number) * 86_400_000 : 0;
+				return state.usage.filter(
+					(u) =>
+						(u.at as number) >= since &&
+						(!q.projectId || u.projectId === q.projectId) &&
+						(!q.chatId || u.chatId === q.chatId) &&
+						(!q.model || u.model === q.model) &&
+						(!q.providerName || u.providerName === q.providerName) &&
+						(!q.role || u.role === q.role)
+				).length;
+			},
+			usage_clear: () => {
+				const n = state.usage.length;
+				state.usage = [];
+				return n;
+			},
+			usage_settings: () => structuredClone(state.usageSettings),
+			usage_set_settings: (a) => {
+				const s = a.settings as typeof state.usageSettings;
+				if (s.budget && !((s.budget.limitUsd as number) > 0)) throw { kind: 'invalid', message: 'Set a limit above $0.' };
+				state.usageSettings = structuredClone(s);
+				if (s.retentionMonths) {
+					const cut = now() - s.retentionMonths * 30 * 86_400_000;
+					state.usage = state.usage.filter((u) => (u.at as number) >= cut);
+				}
+				return structuredClone(state.usageSettings);
+			},
+			usage_budget_status: () => {
+				const b = state.usageSettings.budget;
+				if (!b) return null;
+				const recent = state.usage.filter((u) => (u.at as number) >= now() - 30 * 86_400_000 && u.costUsd != null);
+				let used = 0;
+				let projectId: string | null = null;
+				if (b.perProject) {
+					const per: Record<string, number> = {};
+					for (const u of recent) if (u.projectId) per[u.projectId as string] = (per[u.projectId as string] ?? 0) + (u.costUsd as number);
+					for (const [k, v] of Object.entries(per)) if (v > used) [used, projectId] = [v, k];
+				} else used = recent.reduce((a, u) => a + (u.costUsd as number), 0);
+				const limit = b.limitUsd as number;
+				return {
+					budget: structuredClone(b), usedUsd: used, projectId, projectName: projectId ? (state.usageNames.projects[projectId] ?? null) : null,
+					warn: used >= (limit * (b.warnPct as number)) / 100, over: used >= limit
+				};
+			},
+			storage_report: () => ({
+				projectsDir: '/Users/test/Documents/Kiln Projects', appDir: '/Users/test/Library/Application Support/com.kiln.app',
+				projectsBytes: 820_000_000, historyBytes: 340_000_000, libraryBytes: 140_000_000, databaseBytes: 12_000_000, otherBytes: 3_000_000,
+				unusedBlobs: state.storage.unusedBlobs, unusedBytes: state.storage.unusedBytes, usageRows: state.usage.length
+			}),
+			storage_clean: () => {
+				const r = { removed: state.storage.unusedBlobs, freedBytes: state.storage.unusedBytes };
+				state.storage = { unusedBlobs: 0, unusedBytes: 0 };
+				return r;
+			},
+			storage_reveal: () => null,
 			save_provider: (a) => {
 				const input = a.input as Row;
 				let p = state.providers.find((x) => x.id === input.id);
@@ -595,6 +700,14 @@ export async function installFakeBackend(
 				return { path: a.path, files: Object.keys(files).length, bytes: Object.values(files).join('').length, warnings: [] };
 			},
 			export_project_html: (a) => ({ path: a.path, files: 2, bytes: 8_400, warnings: [] }),
+			export_engines: () => ({ builtin: true, chromium: 'Google Chrome', chromiumPath: '/Applications/Google Chrome.app' }),
+			export_project_pdf: (a) => {
+				const o = a.options as Row;
+				const slides = proj(a.id).kind === 'deck' ? 4 : 0;
+				const pages = o.layout === 'slides' ? Math.max(1, slides) : o.layout === 'page' ? 1 : 2;
+				return { path: a.path, files: 1, bytes: 182_000, warnings: [], pages };
+			},
+			export_project_png: (a) => ({ path: a.path, files: 1, bytes: 410_000, warnings: [], pages: null }),
 			export_project_zip: (a) => ({ path: a.path, files: Object.keys(state.repos[proj(a.id).id as string].files).length, bytes: 8_500, warnings: [] }),
 			'plugin:dialog|save': (a) => `/Users/test/Desktop/${((a.options as Row)?.defaultPath as string) ?? 'export'}`,
 			'plugin:dialog|open': () => {
@@ -1055,5 +1168,5 @@ export async function installFakeBackend(
 				throw { kind: 'internal', message: `fake backend: no command ${cmd}` };
 			}
 		};
-	}, { onboarded: opts.onboarded ?? false, seedProjects: opts.seedProjects ?? false, agentModel: opts.agentModel ?? false, linked: opts.linked ?? null });
+	}, { onboarded: opts.onboarded ?? false, seedProjects: opts.seedProjects ?? false, agentModel: opts.agentModel ?? false, linked: opts.linked ?? null, seedUsage: opts.seedUsage ?? false });
 }

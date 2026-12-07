@@ -230,6 +230,32 @@ The **Design / Animate** switch in the Studio top bar opens the timeline. It edi
 
 **Testing.** preview-devserver's `/api/library` runs the real library code on a folder per test, and serves fake-backend projects from their files.
 
+### Export, Usage and release (M14)
+
+**Export** (Studio → Export, or a project's menu)
+- **PDF**: one long page, A4 or Letter pages (cut between sections where possible), or one page per slide for decks. Text stays selectable.
+- **PNG**: the whole page, the first screen, the selected element or the current slide, at 1×, 2× or 3×.
+- The **built-in engine** (macOS) loads the project in a hidden window in timeline mode (motion shown in its final state). It draws PDFs with `WKWebView createPDF` and merges them and makes PNGs with PDFKit.
+- **Chromium-accurate** prints a single inlined HTML file with headless Chrome, Edge or Chromium, using the project's print styles. It is used only when one of them is installed; set `KILN_CHROME=<binary>` to choose one.
+- Dev self-test: `KILN_DEV_EXPORT="<folder>|<out dir>" KILN_DEV_EXPORT_QUIT=1 npm run tauri dev` writes every export kind and logs to `kiln::export`.
+
+**Usage** (`/usage`)
+- Filters: 7, 30 or 90 days, project, chat, model and role.
+- KPIs: tokens, requests, estimated cost, median time to first token, and errors and retries.
+- Tokens per day as a stacked chart or a table.
+- Tokens by role.
+- Breakdowns by model, role, project or chat. Clicking a project filters the page.
+- A request log, 20 rows per page, with a detail drawer.
+- **Export CSV** writes the filtered log (RFC 4180, guarded against spreadsheet formulas).
+- **Costs** come only from the prices you enter per model in Settings → Models. No default prices ship. Models without prices show "—".
+- **Soft limit**: a dollar limit per 30 days, either total or per project, with a warning at 50–100%. It shows a toast once a day, and again when the limit is passed. It never blocks a request.
+
+**Settings**
+- **Privacy & network → Usage logs**: keep them for 3, 6 or 12 months or forever (older rows are pruned at startup and when you shorten the period). **Clear** asks first and can export a CSV before deleting.
+- **Storage**: the projects folder and app data, each with Reveal in Finder; disk usage by kind; and **Clean up**, which deletes history files that no revision uses (left by deleted projects, and older than 10 minutes).
+
+**Testing.** `tests/e2e/usage.spec.ts` covers the page, CSV, the soft limit and Settings. `projects.spec.ts` covers the PDF and PNG options. The Chromium test in `kiln-export` runs when `KILN_CHROME` is set.
+
 ### Tooltips and tours
 
 Every button and control has a short tooltip on hover or keyboard focus. Add one to a new control with `data-tip="What it does"`; text after two spaces is shown as a shortcut (`data-tip="Undo  ⌘Z"`), and `data-tip-side` picks a side. One layer (`src/lib/ui/Tooltip.svelte`) draws them all and flips them to stay on screen.
@@ -271,8 +297,20 @@ First run of the e2e suite needs `npx playwright install webkit chromium`. The p
 
 ## Installing the DMG
 
-Build it with `npm run tauri build`. The DMG is in `target/release/bundle/dmg/`. It is ad-hoc signed and not notarized, and there is no auto-updater. After dragging Kiln to Applications, right-click it and choose **Open** the first time. If macOS still refuses, run:
+Build it with `npm run tauri build`. The DMG is in `target/release/bundle/dmg/` (`Kiln_<version>_aarch64.dmg`). If the DMG step fails with "Not authorised to send Apple events to Finder", either allow your terminal to control Finder (System Settings → Privacy & Security → Automation) or skip the Finder window layout:
+
+```bash
+CI=true npm run tauri build -- --bundles dmg
+```
+
+The DMG is ad-hoc signed and not notarized, and there is no auto-updater. To install it:
+
+1. Open the DMG and drag **Kiln** to **Applications**.
+2. The first time, right-click Kiln in Applications and choose **Open**, then **Open** again. On recent macOS versions you may instead need System Settings → Privacy & Security → **Open Anyway**.
+3. If macOS still says the app is damaged or can't be opened, remove the download quarantine:
 
 ```bash
 xattr -dr com.apple.quarantine /Applications/Kiln.app
 ```
+
+Keys stay in the Keychain. Because every build has a new ad-hoc signature, macOS may ask once to let the new build read them; choose **Always Allow**. Your projects (`~/Documents/Kiln Projects`) and app data (`~/Library/Application Support/com.kiln.app`) are kept when you replace the app. To remove Kiln completely, delete the app and the app data folder.
