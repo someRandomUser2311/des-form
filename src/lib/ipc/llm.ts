@@ -68,6 +68,7 @@ export const addModel = (providerId: string, name: string) => call(() => command
 export const updateModel = (id: string, patch: ModelPatch) => call(() => commands.updateModel(id, patch));
 export const deleteModel = (id: string) => call(() => commands.deleteModel(id));
 export const appSettings = () => call(() => commands.appSettings());
+export const setSecretsDir = (dir: string | null) => call(() => commands.setSecretsDir(dir));
 export const setDefaultModel = (id: string | null) => call(() => commands.setDefaultModel(id));
 export const setOnboarded = (done: boolean) => call(() => commands.setOnboarded(done));
 export const usageRecent = (filter: UsageFilter = {}) => call(() => commands.usageRecent(filter));

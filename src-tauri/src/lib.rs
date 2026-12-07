@@ -66,6 +66,7 @@ fn specta_builder() -> Builder<tauri::Wry> {
             commands::usage::usage_recent,
             commands::settings::app_settings,
             commands::settings::set_default_model,
+            commands::settings::set_secrets_dir,
             commands::settings::set_onboarded,
             commands::projects::list_projects,
             commands::projects::get_project,

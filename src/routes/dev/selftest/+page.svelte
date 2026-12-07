@@ -1,7 +1,7 @@
 <script lang="ts">
 	/**
 	 * Debug-only provider self-test: `KILN_DEV_SELFTEST=http://127.0.0.1:4320 npm run tauri dev`
-	 * runs the real commands (keychain/secret store, database, HTTP client, channels)
+	 * runs the real commands (secret store, database, HTTP client, channels)
 	 * against mockllm inside the app's webview, logging each step to the app log
 	 * (`kiln::ui` target). It creates providers and removes them again.
 	 */

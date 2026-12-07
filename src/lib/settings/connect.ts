@@ -2,7 +2,7 @@ import { addModel, saveProvider, testProvider, type Check, type ProviderRow, typ
 import { modelList, toInput, type ProviderDraft } from './draft.ts';
 
 /**
- * Save the form (keys go to the keychain), add the named models/deployments, and
+ * Save the form (keys go to the encrypted key file), add the named models/deployments, and
  * clear the typed key from the form so it doesn't linger in the UI.
  */
 export async function saveDraft(d: ProviderDraft): Promise<ProviderRow> {

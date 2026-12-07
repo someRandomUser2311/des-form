@@ -1,4 +1,4 @@
-//! Provider connections (no secrets: those live in the keychain).
+//! Provider connections (no secrets: those live in the encrypted secrets file).
 
 use rusqlite::{OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
@@ -7,7 +7,7 @@ pub use kiln_core::llm::ProviderKind;
 
 use crate::{Result, Store, StoreError, now_ms};
 
-/// An extra request header. Secret header values are stored in the keychain and
+/// An extra request header. Secret header values are stored in the secrets file and
 /// `value` is `None` here.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

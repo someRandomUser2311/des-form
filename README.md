@@ -28,7 +28,7 @@ Opens `/dev/preview` on a folder: hover shows `tag.class W×H · file:line`, dou
 
 ### Providers (M2)
 
-Kiln talks to OpenAI-compatible endpoints (LiteLLM, vLLM, OpenAI…) and Azure OpenAI (API key) only. API keys and secret headers go to the macOS Keychain (service `com.kiln.app`); the database keeps only the last 4 characters as a hint. Every model call, including connection tests, writes a row to the Usage page (tokens, TTFT, latency, retries). Prompt and reply text are never logged.
+Kiln talks to OpenAI-compatible endpoints (LiteLLM, vLLM, OpenAI…) and Azure OpenAI (API key) only. API keys and secret header values are saved in one encrypted file, `secrets.json`, in the app data folder (or a folder you pick in Settings → Storage → API keys). Each value is sealed with XChaCha20-Poly1305 under a key built into the app, bound to its account name, and the file is readable only by your user (mode 0600). The database keeps only the last 4 characters as a hint. A build can use its own key by setting `KILN_SECRETS_KEY` when compiling; files from builds with different keys can't be read by each other. This stops the file being read by eye or by a tool that searches for keys, but anyone who has both the file and the Kiln app can decrypt it, so keep the file out of synced or shared folders. Keys that earlier versions saved in the macOS Keychain are moved into the file at the first launch (macOS may ask to allow access once per key) and removed from the Keychain. Every model call, including connection tests, writes a row to the Usage page (tokens, TTFT, latency, retries). Prompt and reply text are never logged.
 
 `tools/mockllm` is a fake OpenAI/Azure server for tests and offline work (key `sk-mock` or `azure-mock`; models `mock-gpt`, `mock-slow`, `mock-429`, `mock-nousage`, `mock-novision`, …):
 
@@ -277,7 +277,7 @@ Debug-build-only environment variables (release builds ignore them):
 |---|---|
 | `KILN_DATA_DIR` | Use this folder for `kiln.db` and logs instead of Application Support |
 | `KILN_PROJECTS_DIR` | Create projects in this folder instead of `~/Documents/Kiln Projects` |
-| `KILN_DEV_SECRETS=memory` | Keep secrets in memory instead of the Keychain (avoids Keychain prompts after each rebuild) |
+| `KILN_DEV_SECRETS=memory` | Keep secrets in memory instead of the encrypted file |
 | `KILN_DEV_SELFTEST=<url>` | Open `/dev/selftest` and run the provider self-test against mockllm at `<url>` |
 | `KILN_DEV_SELFTEST=projects:<dir>` | Run the projects self-test, writing its exports to `<dir>` |
 | `KILN_DEV_SELFTEST=agent:<url>` | Run the agent self-test against mockllm at `<url>` |
@@ -322,4 +322,4 @@ The DMG is ad-hoc signed and not notarized, and there is no auto-updater. To ins
 xattr -dr com.apple.quarantine /Applications/Kiln.app
 ```
 
-Keys stay in the Keychain. Because every build has a new ad-hoc signature, macOS may ask once to let the new build read them; choose **Always Allow**. Your projects (`~/Documents/Kiln Projects`) and app data (`~/Library/Application Support/com.kiln.app`) are kept when you replace the app. To remove Kiln completely, delete the app and the app data folder.
+Keys stay in the encrypted `secrets.json` file, so a new build reads them without any prompt. (Updating from a build that kept keys in the Keychain: macOS asks once per key to let Kiln move them; choose **Allow**.) Your projects (`~/Documents/Kiln Projects`) and app data (`~/Library/Application Support/com.kiln.app`) are kept when you replace the app. To remove Kiln completely, delete the app and the app data folder.

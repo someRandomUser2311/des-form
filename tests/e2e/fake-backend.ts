@@ -42,7 +42,7 @@ export async function installFakeBackend(
 			models: [] as Row[],
 			usage: [] as Row[],
 			keys: new Map<string, string>(),
-			settings: { defaultModelId: null as string | null, onboarded, keychain: true },
+			settings: { defaultModelId: null as string | null, onboarded, secretsFile: '/Users/test/Library/Application Support/com.kiln.app/secrets.json' as string | null, secretsCustom: false },
 			cancelled: new Set<string>(),
 			calls: [] as { cmd: string; args: Row }[],
 			projects: [] as Row[],
@@ -477,6 +477,12 @@ export async function installFakeBackend(
 				return r;
 			},
 			storage_reveal: () => null,
+			set_secrets_dir: (a) => {
+				const dir = (a.dir as string | null) ?? '/Users/test/Library/Application Support/com.kiln.app';
+				state.settings.secretsFile = `${dir}/secrets.json`;
+				state.settings.secretsCustom = a.dir != null;
+				return state.settings.secretsFile;
+			},
 			save_provider: (a) => {
 				const input = a.input as Row;
 				let p = state.providers.find((x) => x.id === input.id);

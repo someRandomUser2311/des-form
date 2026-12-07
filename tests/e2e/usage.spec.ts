@@ -154,6 +154,18 @@ test('settings: usage-log retention, clearing logs and storage clean-up', async 
 	await storage.getByRole('button', { name: 'Reveal in Finder' }).first().click();
 	expect((await calls(page, 'storage_reveal'))[0].args).toMatchObject({ which: 'projects' });
 
+	// The encrypted API key file: move it to a chosen folder and back.
+	const keys = page.getByTestId('secrets-file');
+	await expect(keys).toContainText('~/Library/Application Support/com.kiln.app/secrets.json');
+	await expect(keys.getByRole('button', { name: 'Use default' })).toHaveCount(0);
+	await page.evaluate(() => ((window as unknown as { __fake: { nextFolder: string } }).__fake.nextFolder = '/Users/test/Secure'));
+	await keys.getByRole('button', { name: 'Change folder…' }).click();
+	await expect(page.getByText('API keys moved to ~/Secure/secrets.json')).toBeVisible();
+	await expect(keys).toContainText('~/Secure/secrets.json');
+	await keys.getByRole('button', { name: 'Use default' }).click();
+	await expect(keys).toContainText('com.kiln.app/secrets.json');
+	expect((await calls(page, 'set_secrets_dir')).map((c) => c.args.dir)).toEqual(['/Users/test/Secure', null]);
+
 	await page.goto('/usage');
 	await expect(page.getByText('No requests yet')).toBeVisible();
 });

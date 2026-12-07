@@ -1,11 +1,17 @@
 <script lang="ts">
 	/** Settings → Storage: where things live, how big they are, and history cleanup. */
-	import { Brush, FolderOpen, RefreshCw } from '@lucide/svelte';
+	import { Brush, FolderInput, FolderOpen, KeyRound, RefreshCw, RotateCcw } from '@lucide/svelte';
 	import { onMount } from 'svelte';
 	import { isTauri } from '@tauri-apps/api/core';
 	import { toasts } from '#lib/ui/toast.svelte.ts';
 	import { bytes } from '#lib/projects/meta.ts';
 	import { storageClean, storageReport, storageReveal, type StorageReport } from '#lib/ipc/usage.ts';
+	import { appSettings, setSecretsDir } from '#lib/ipc/llm.ts';
+	import { pickFolder, revealPath } from '#lib/ipc/projects.ts';
+
+	let secretsFile = $state<string | null>(null);
+	let secretsCustom = $state(false);
+	let movingKeys = $state(false);
 
 	let report = $state<StorageReport | null>(null);
 	let error = $state<string | null>(null);
@@ -14,7 +20,10 @@
 	async function load() {
 		if (!isTauri()) return;
 		try {
-			report = await storageReport();
+			const [r, s] = await Promise.all([storageReport(), appSettings()]);
+			report = r;
+			secretsFile = s.secretsFile;
+			secretsCustom = s.secretsCustom;
 			error = null;
 		} catch (e) {
 			error = (e as Error).message;
@@ -44,6 +53,33 @@
 		}
 	}
 
+	/** Move the encrypted key file to a chosen folder, or back to app data (`default`). */
+	async function moveKeys(to: 'pick' | 'default') {
+		let dir: string | null = null;
+		if (to === 'pick') {
+			dir = await pickFolder('Folder for the encrypted API key file');
+			if (!dir) return;
+		}
+		movingKeys = true;
+		try {
+			secretsFile = await setSecretsDir(dir);
+			secretsCustom = dir != null;
+			toasts.show(`API keys moved to ${home(secretsFile)}`, 'success');
+		} catch (e) {
+			toasts.show((e as Error).message, 'error');
+		}
+		movingKeys = false;
+	}
+
+	async function revealKeys() {
+		if (!secretsFile) return;
+		try {
+			await revealPath(secretsFile);
+		} catch {
+			toasts.show('No key file yet: it is created when you save a provider with a key', 'info');
+		}
+	}
+
 	async function clean() {
 		cleaning = true;
 		try {
@@ -68,6 +104,24 @@
 	<div class="set-row">
 		<div class="lbl"><b>App data</b><span class="path mono" title={report?.appDir}>{report ? home(report.appDir) : '—'}</span></div>
 		<div class="ctl"><button class="btn sm" onclick={() => reveal('app')} disabled={!report}><FolderOpen />Reveal in Finder</button></div>
+	</div>
+	<div class="set-row" data-testid="secrets-file">
+		<div class="lbl">
+			<b class="row" style="gap:6px"><KeyRound class="icon-sm" />API keys</b>
+			{#if secretsFile}
+				<span class="path mono" title={secretsFile}>{home(secretsFile)}</span>
+				<span class="xs subtle">Encrypted by Kiln, readable only by your user account.{secretsCustom ? ' In a folder you chose.' : ''} Avoid synced folders (iCloud Drive, Dropbox).</span>
+			{:else}
+				<span class="xs subtle">{report ? 'Kept in memory only (debug run)' : '—'}</span>
+			{/if}
+		</div>
+		<div class="ctl row" style="gap:6px">
+			<button class="btn sm" onclick={revealKeys} disabled={!secretsFile}><FolderOpen />Reveal</button>
+			<button class="btn sm" onclick={() => moveKeys('pick')} disabled={!secretsFile || movingKeys} data-tip="Move the key file to another folder"><FolderInput />Change folder…</button>
+			{#if secretsCustom}
+				<button class="btn ghost sm" onclick={() => moveKeys('default')} disabled={movingKeys} data-tip="Move the key file back to the app data folder"><RotateCcw />Use default</button>
+			{/if}
+		</div>
 	</div>
 	<div class="set-row stack">
 		<div class="row"><b class="grow">Disk usage</b><span class="small muted" data-testid="storage-total">{report ? bytes(total) : '—'}</span><button class="btn ghost icon sm" aria-label="Recount" data-tip="Recount" onclick={load}><RefreshCw /></button></div>

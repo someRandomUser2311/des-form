@@ -90,7 +90,7 @@ export const TOURS: Record<TourId, Tour> = {
 			{
 				target: 'nav.settings',
 				title: 'Settings',
-				body: 'Add your providers and keys (kept in the Keychain), tune models and prices, agent limits, compaction and preview privacy.',
+				body: 'Add your providers and keys (saved encrypted on this Mac), tune models and prices, agent limits, compaction and preview privacy.',
 				side: 'right'
 			},
 			{

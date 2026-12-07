@@ -1,8 +1,8 @@
 //! SQLite store (settings, providers, models, usage, projects, revisions) and the
-//! OS keychain secret store.
+//! encrypted secrets file.
 //!
 //! The database never holds secrets: API keys and secret header values live in the
-//! keychain, keyed by provider id. Everything else about a provider is here.
+//! encrypted secrets file, keyed by provider id. Everything else about a provider is here.
 
 mod chat;
 mod comments;
@@ -34,7 +34,7 @@ pub use projects::{ChatRow, ProjectKind, ProjectRow};
 pub use providers::{HeaderRow, ProviderKind, ProviderRow, TestResult};
 pub use revisions::{FileEntry, NewRevision, RevisionRow, RevisionSource, RunBrief};
 pub use roles::{APP_SCOPE, RoleAssignment};
-pub use secrets::{KeychainStore, MemoryStore, SecretStore};
+pub use secrets::{FileSecretStore, KeychainStore, MemoryStore, SecretStore};
 pub use usage::{
     CallStatus, ChatUsage, RoleTokens, UsageEntry, UsageFilter, UsageQuery, UsageRow, usage_csv,
 };
@@ -49,7 +49,7 @@ pub enum StoreError {
     Json(#[from] serde_json::Error),
     #[error("not found: {0}")]
     NotFound(String),
-    #[error("keychain error: {0}")]
+    #[error("secret store error: {0}")]
     Secret(String),
     #[error("{0}")]
     Conflict(String),

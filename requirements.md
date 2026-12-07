@@ -30,7 +30,7 @@ It is inspired by [nexu-io/open-design](https://github.com/nexu-io/open-design) 
 | Frontend | Svelte 5 (runes) + SvelteKit, static adapter (SPA), TypeScript |
 | Backend | Rust (tokio). Exposed to the UI through Tauri commands and events |
 | Storage | SQLite (`rusqlite` or `sqlx`) for metadata. Project files on disk |
-| Secrets | OS keychain (`keyring` crate). Never stored in SQLite or plain files |
+| Secrets | One encrypted JSON file (`secrets.json`, XChaCha20-Poly1305, key built into the app, mode 0600) in app data or a user-chosen folder. Never in SQLite or in plain text (revised 2026-12-07; was the OS keychain) |
 | HTTP / streaming | `reqwest` with SSE parsing |
 | HTML processing | `lol_html` or `html5ever`, for source mapping in the preview |
 | Code editor | CodeMirror 6 |
@@ -49,7 +49,7 @@ It is inspired by [nexu-io/open-design](https://github.com/nexu-io/open-design) 
 
 **PR-5.** Responses stream token by token. The user can cancel at any time. Network errors, rate limits (429) and auth errors (401/403) show clear messages and allow a retry.
 
-**PR-6.** API keys live only in the OS keychain. They are never logged and never sent to the frontend after saving.
+**PR-6.** API keys live only in Kiln's encrypted secrets file on disk (revised 2026-12-07; was the OS keychain). Settings → Storage shows the file and can move it to another folder. They are never logged and never sent to the frontend after saving. Keys left in the keychain by earlier versions are moved into the file once.
 
 **PR-7.** Fallback mode: if a model has no tool calling, the agent asks for one complete `<artifact>` block per reply and the app parses it.
 
@@ -296,7 +296,7 @@ Designing UI motion is a first-class part of the Studio: entrance animations, sc
 
 **NF-5 Privacy:** no telemetry. All data is local.
 
-**NF-6 Distribution:** an unsigned DMG installed by hand (drag to Applications). No auto-updater, notarization or Developer ID for now; the app is ad-hoc signed, so macOS asks for right-click → Open the first time. The internal identifier is `com.kiln.app`, which also names the Keychain service and the app-data folder.
+**NF-6 Distribution:** an unsigned DMG installed by hand (drag to Applications). No auto-updater, notarization or Developer ID for now; the app is ad-hoc signed, so macOS asks for right-click → Open the first time. The internal identifier is `com.kiln.app`, which also names the app-data folder.
 
 **NF-7 Accessibility:** the app is fully usable with the keyboard, focus is always visible, and text meets WCAG AA contrast.
 
@@ -304,7 +304,7 @@ Designing UI motion is a first-class part of the Studio: entrance animations, sc
 
 | Phase | Scope |
 |---|---|
-| **P0 — Foundations** | Tauri + Svelte scaffold, SQLite, keychain, provider setup and testing (LiteLLM + Azure), streaming chat, usage logging of every call (TU-1, TU-2) |
+| **P0 — Foundations** | Tauri + Svelte scaffold, SQLite, secret store, provider setup and testing (LiteLLM + Azure), streaming chat, usage logging of every call (TU-1, TU-2) |
 | **P1 — MVP** | Agent loop and tools, projects, design-system picker, preview with live refresh, code view, revisions, HTML/ZIP export, model roles with Auto routing and per-message override, context meter, manual and auto compaction, per-chat usage |
 | **P2 — Precision editing** | Source mapping, inspect and select, manual edits (text, styles, image/link, delete/duplicate/reorder), element comments sent to the agent |
 | **P3 — Motion** | Animate mode, timeline, triggers, easing editor and springs, stagger, presets, state preview, reduced motion, Motion role, time-pinned comments |
@@ -336,6 +336,7 @@ Designing UI motion is a first-class part of the Studio: entrance animations, sc
 | 2026-12-04 | Bundled skills, templates, craft guides and design systems are original Kiln content with no brand names; nothing is copied from Open Design. Open Design folders can still be imported by the user (PJ-6, open question 2). |
 | 2026-12-07 | No default model prices ship. Costs use only the prices the user enters per model, and unpriced models show no cost (TU-5, open question 6). |
 | 2026-12-07 | Responses API support per model, with Auto detection and fallback; reverses the 2026-12-02 "Chat Completions only" decision (PR-1a). Reasoning models need it to call tools while reasoning. |
+| 2026-12-07 | API keys are saved only on disk, in an encrypted JSON file with a key built into the app; no OS keychain. The file is in app data by default or a folder the user picks (PR-6). This avoids keychain prompts after every ad-hoc-signed build; the trade-off is that anyone with both the file and the app can decrypt it. |
 | 2026-12-07 | The soft limit (TU-6) is a rolling 30-day limit, total or per project. It only warns and never blocks a request. |
 
 ## 13. Open questions

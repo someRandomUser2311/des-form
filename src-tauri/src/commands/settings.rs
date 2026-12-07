@@ -16,8 +16,11 @@ pub const PREVIEW_ASSET_MODE: &str = "preview.assetMode";
 pub struct AppSettings {
     pub default_model_id: Option<String>,
     pub onboarded: bool,
-    /// Whether keys go to the OS keychain (false only in debug runs with `KILN_DEV_SECRETS=memory`).
-    pub keychain: bool,
+    /// The encrypted file API keys are saved in (`None` only in debug runs
+    /// with `KILN_DEV_SECRETS=memory`, which keep them in memory).
+    pub secrets_file: Option<String>,
+    /// The file is in a folder the user chose (not the app data folder).
+    pub secrets_custom: bool,
 }
 
 #[tauri::command]
@@ -30,9 +33,49 @@ pub fn app_settings(state: State<'_, AppState>) -> Result<AppSettings, KilnError
             .map_err(db_err)?
             .flatten(),
         onboarded: store.setting(ONBOARDED).map_err(db_err)?.unwrap_or(false),
-        keychain: !(cfg!(debug_assertions)
-            && std::env::var("KILN_DEV_SECRETS").as_deref() == Ok("memory")),
+        secrets_file: state
+            .secrets_file
+            .as_ref()
+            .map(|f| f.path().display().to_string()),
+        secrets_custom: store
+            .setting::<Option<String>>(crate::state::SECRETS_DIR)
+            .map_err(db_err)?
+            .flatten()
+            .is_some(),
     })
+}
+
+/// Move the secrets file to `dir` (`None`: back to the app data folder).
+/// Returns the new file path.
+#[tauri::command]
+#[specta::specta]
+pub fn set_secrets_dir(
+    state: State<'_, AppState>,
+    dir: Option<String>,
+) -> Result<String, KilnError> {
+    let Some(file) = &state.secrets_file else {
+        return Err(KilnError::Invalid(
+            "API keys are kept in memory in this debug run".into(),
+        ));
+    };
+    let target = match dir.as_deref().map(str::trim).filter(|d| !d.is_empty()) {
+        Some(d) => {
+            let p = std::path::PathBuf::from(d);
+            if !p.is_absolute() {
+                return Err(KilnError::Invalid("choose a full folder path".into()));
+            }
+            p
+        }
+        None => state.data_dir.clone(),
+    };
+    let path = file.move_to(&target).map_err(db_err)?;
+    let custom = (target != state.data_dir).then(|| target.display().to_string());
+    state
+        .store()
+        .set_setting(crate::state::SECRETS_DIR, &custom)
+        .map_err(db_err)?;
+    tracing::info!(secrets = %path.display(), "secrets file moved");
+    Ok(path.display().to_string())
 }
 
 #[tauri::command]

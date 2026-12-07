@@ -39,7 +39,7 @@
 	};
 
 	const sections: Section[] = [
-		{ key: 'providers', label: 'Providers', icon: Plug, group: 'Models', blurb: 'LiteLLM / OpenAI-compatible and Azure OpenAI endpoints. Keys live in the macOS Keychain.' },
+		{ key: 'providers', label: 'Providers', icon: Plug, group: 'Models', blurb: 'LiteLLM / OpenAI-compatible and Azure OpenAI endpoints. Keys are saved encrypted on this Mac.' },
 		{ key: 'models', label: 'Models', icon: Cpu, group: 'Models', blurb: 'Capabilities, context windows and prices for each model.' },
 		{ key: 'roles', label: 'Model roles', icon: Route, group: 'Models', blurb: 'Which model leads design, makes small edits, reads images, writes motion and does utility work.' },
 		{ key: 'agent', label: 'Agent', icon: Bot, group: 'Models', blurb: 'Step and token limits, context and compaction.' },

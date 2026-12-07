@@ -33,7 +33,7 @@ impl fmt::Debug for Secret {
 }
 
 /// Everything needed to call one provider. Built by the app from the store and
-/// the keychain for each call.
+/// the secrets file for each call.
 #[derive(Debug, Clone)]
 pub struct ProviderConfig {
     pub name: String,

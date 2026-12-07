@@ -44,7 +44,7 @@
 	let providers = $state<ProviderRow[]>([]);
 	let models = $state<ModelRow[]>([]);
 	let defaultModelId = $state<string | null>(null);
-	let keychain = $state(true);
+	let onDisk = $state(true);
 	let loaded = $state(false);
 	let loadError = $state<string | null>(null);
 
@@ -74,7 +74,7 @@
 			providers = p;
 			models = m;
 			defaultModelId = s.defaultModelId;
-			keychain = s.keychain;
+			onDisk = s.secretsFile != null;
 			loadError = null;
 		} catch (e) {
 			loadError = (e as Error).message;
@@ -111,7 +111,7 @@
 		saving = true;
 		try {
 			const p = await saveDraft(draft);
-			toasts.show(p.keyHint ? `${p.name} saved · key stored in ${keychain ? 'Keychain' : 'memory'}` : `${p.name} saved`, 'success');
+			toasts.show(p.keyHint ? `${p.name} saved · key stored ${onDisk ? 'encrypted on disk' : 'in memory'}` : `${p.name} saved`, 'success');
 			draft = null;
 			await load();
 			onchange?.();
@@ -175,7 +175,7 @@
 		removing = null;
 		try {
 			await deleteProvider(p.id);
-			toasts.show(`${p.name} removed · key deleted from ${keychain ? 'Keychain' : 'memory'}`, 'success');
+			toasts.show(`${p.name} removed · key deleted`, 'success');
 			await load();
 			onchange?.();
 		} catch (e) {
@@ -251,7 +251,7 @@
 					<div class="mono small muted truncate" style="margin-top:3px">{endpoint(p)}</div>
 					<div class="xs subtle row" style="gap:5px;margin-top:6px">
 						<KeyRound class="icon-sm" />
-						{#if p.keyHint}Key stored in {keychain ? 'macOS Keychain' : 'memory (debug)'} · ••••{p.keyHint} ·
+						{#if p.keyHint}Key stored {onDisk ? 'in encrypted file' : 'in memory (debug)'} · ••••{p.keyHint} ·
 							<button class="link" onclick={() => openEdit(p)}>Replace</button>
 						{:else}No API key{/if}
 					</div>
@@ -292,8 +292,8 @@
 <div class="callout">
 	<Lock class="muted" />
 	<div class="small muted">
-		API keys live only in the macOS Keychain (Windows Credential Manager on Windows). They are never written to project files,
-		the database, exports or logs, and are never sent back to the interface after saving.
+		API keys are saved on this Mac in one encrypted file (Settings → Storage shows where). They are never written to project
+		files, the database, exports or logs, and are never sent back to the interface after saving.
 	</div>
 </div>
 
@@ -311,7 +311,7 @@
 				<button class:on={draft.kind === 'azure'} onclick={() => draft && (draft.kind = 'azure')} data-tip="An Azure OpenAI resource with deployments and an api-key"><Cloud class="icon-sm" />Azure OpenAI</button>
 			</div>
 		{/if}
-		<ProviderForm bind:draft {keychain} />
+		<ProviderForm bind:draft {onDisk} />
 		<div class="card" style="background:var(--surface-2)">
 			<div class="row" style="padding:10px 12px">
 				<b class="grow small">Connection test</b>
@@ -339,8 +339,7 @@
 
 <Modal open={removing !== null} title="Remove provider?" width={440} onclose={() => (removing = null)}>
 	<p class="muted">
-		<b>{removing?.name}</b> and its {removing ? modelsOf(removing.id).length : 0} models are removed, and its key is deleted from the
-		{keychain ? 'Keychain' : 'in-memory store'}. Usage history is kept.
+		<b>{removing?.name}</b> and its {removing ? modelsOf(removing.id).length : 0} models are removed, and its saved key is deleted. Usage history is kept.
 	</p>
 	{#snippet foot()}
 		<button class="btn" onclick={() => (removing = null)}>Cancel</button>

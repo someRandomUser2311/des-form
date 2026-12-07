@@ -4,14 +4,14 @@
 
 	interface Props {
 		draft: ProviderDraft;
-		/** Keys go to the OS keychain (false in debug runs with in-memory secrets). */
-		keychain?: boolean;
+		/** Keys go to the encrypted key file (false in debug runs with in-memory secrets). */
+		onDisk?: boolean;
 	}
 
-	let { draft = $bindable(), keychain = true }: Props = $props();
+	let { draft = $bindable(), onDisk = true }: Props = $props();
 
 	let reveal = $state(false);
-	const store = $derived(keychain ? 'the macOS Keychain' : 'memory only (debug build)');
+	const store = $derived(onDisk ? 'Kiln’s encrypted key file' : 'memory only (debug build)');
 	const azure = $derived(draft.kind === 'azure');
 	const route = $derived.by(() => {
 		const dep = modelList(draft)[0] ?? '{name}';
@@ -67,7 +67,7 @@
 					{#if reveal}<EyeOff />{:else}<Eye />{/if}
 				</button>
 				{#if draft.keyHint}
-					<button class="btn ghost sm" type="button" onclick={() => ((draft.keepKey = true), (draft.apiKey = ''))} data-tip="Keep the key already in the Keychain">Keep stored</button>
+					<button class="btn ghost sm" type="button" onclick={() => ((draft.keepKey = true), (draft.apiKey = ''))} data-tip="Keep the key already saved">Keep stored</button>
 				{/if}
 			</div>
 			<span class="hint row" style="gap:5px"><Lock class="icon-sm" />Saved to {store}, never to project files, the database or logs.</span>
@@ -121,7 +121,7 @@
 							class="btn ghost icon"
 							class:active={h.secret}
 							type="button"
-							data-tip={h.secret ? 'Secret: the value is kept in the Keychain' : 'Not secret: the value is stored in settings'}
+							data-tip={h.secret ? 'Secret: the value is saved encrypted, like the API key' : 'Not secret: the value is stored in settings'}
 							aria-label="Toggle secret"
 							onclick={() => (h.secret = !h.secret)}
 						>

@@ -37,7 +37,7 @@
 
 	let step = $state(1);
 	let draft = $state<ProviderDraft>(emptyDraft());
-	let keychain = $state(true);
+	let onDisk = $state(true);
 	let formError = $state<string | null>(null);
 
 	let checks = $state<TestCheck[]>([]);
@@ -53,7 +53,7 @@
 	const noVision = $derived(testOk && checks.some((c) => c.kind === 'vision' && c.ok === false));
 
 	onMount(() => {
-		if (inApp()) appSettings().then((s) => (keychain = s.keychain));
+		if (inApp()) appSettings().then((s) => (onDisk = s.secretsFile != null));
 	});
 
 	async function runTest() {
@@ -182,7 +182,7 @@
 							<span class="muted small">Your Azure OpenAI resource and deployments, with API-key auth.</span>
 						</button>
 					</div>
-					<ProviderForm bind:draft {keychain} />
+					<ProviderForm bind:draft {onDisk} />
 					{#if formError}<div class="callout danger small" role="alert"><OctagonAlert style="color:var(--danger)" />{formError}</div>{/if}
 				</section>
 			{:else if step === 3}

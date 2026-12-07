@@ -110,6 +110,11 @@ export const commands = {
 	usageRecent: (filter: UsageFilter_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<UsageRow_Serialize[]>("usage_recent", { filter }, options),
 	appSettings: (options?: InvokeOptions) => __TAURI_INVOKE<AppSettings_Serialize>("app_settings", undefined, options),
 	setDefaultModel: (modelId: string | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_default_model", { modelId }, options),
+	/**
+	 *  Move the secrets file to `dir` (`None`: back to the app data folder).
+	 *  Returns the new file path.
+	 */
+	setSecretsDir: (dir: string | null, options?: InvokeOptions) => __TAURI_INVOKE<string>("set_secrets_dir", { dir }, options),
 	setOnboarded: (done: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_onboarded", { done }, options),
 	listProjects: (options?: InvokeOptions) => __TAURI_INVOKE<ProjectInfo_Serialize[]>("list_projects", undefined, options),
 	getProject: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<ProjectInfo_Serialize>("get_project", { id }, options),
@@ -313,15 +318,25 @@ export type AppSettings = AppSettings_Serialize | AppSettings_Deserialize;
 export type AppSettings_Deserialize = {
 	defaultModelId?: string | null,
 	onboarded: boolean,
-	/**  Whether keys go to the OS keychain (false only in debug runs with `KILN_DEV_SECRETS=memory`). */
-	keychain: boolean,
+	/**
+	 *  The encrypted file API keys are saved in (`None` only in debug runs
+	 *  with `KILN_DEV_SECRETS=memory`, which keep them in memory).
+	 */
+	secretsFile?: string | null,
+	/**  The file is in a folder the user chose (not the app data folder). */
+	secretsCustom: boolean,
 };
 
 export type AppSettings_Serialize = {
 	defaultModelId: string | null,
 	onboarded: boolean,
-	/**  Whether keys go to the OS keychain (false only in debug runs with `KILN_DEV_SECRETS=memory`). */
-	keychain: boolean,
+	/**
+	 *  The encrypted file API keys are saved in (`None` only in debug runs
+	 *  with `KILN_DEV_SECRETS=memory`, which keep them in memory).
+	 */
+	secretsFile: string | null,
+	/**  The file is in a folder the user chose (not the app data folder). */
+	secretsCustom: boolean,
 };
 
 /**  Which remote assets the preview may load (Settings → Privacy & network). */
@@ -1229,13 +1244,13 @@ export type HeaderInput_Serialize = {
 };
 
 /**
- *  An extra request header. Secret header values are stored in the keychain and
+ *  An extra request header. Secret header values are stored in the secrets file and
  *  `value` is `None` here.
  */
 export type HeaderRow = HeaderRow_Serialize | HeaderRow_Deserialize;
 
 /**
- *  An extra request header. Secret header values are stored in the keychain and
+ *  An extra request header. Secret header values are stored in the secrets file and
  *  `value` is `None` here.
  */
 export type HeaderRow_Deserialize = {
@@ -1245,7 +1260,7 @@ export type HeaderRow_Deserialize = {
 };
 
 /**
- *  An extra request header. Secret header values are stored in the keychain and
+ *  An extra request header. Secret header values are stored in the secrets file and
  *  `value` is `None` here.
  */
 export type HeaderRow_Serialize = {
