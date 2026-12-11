@@ -323,3 +323,7 @@ xattr -dr com.apple.quarantine /Applications/Kiln.app
 ```
 
 Keys stay in the encrypted `secrets.json` file, so a new build reads them without any prompt. (Updating from a build that kept keys in the Keychain: macOS asks once per key to let Kiln move them; choose **Allow**.) Your projects (`~/Documents/Kiln Projects`) and app data (`~/Library/Application Support/com.kiln.app`) are kept when you replace the app. To remove Kiln completely, delete the app and the app data folder.
+
+## License
+
+Kiln is released under the [MIT License](LICENSE).

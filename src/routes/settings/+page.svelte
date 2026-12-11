@@ -197,6 +197,11 @@
 								<b>Updates</b><span>Kiln is installed from a DMG by hand. There is no auto-updater.</span>
 							</div>
 						</div>
+						<div class="set-row" data-testid="about-license">
+							<div class="lbl">
+								<b>License</b><span>MIT License · Copyright (c) 2026 someRandomUser2311. Open-source libraries keep their own licenses.</span>
+							</div>
+						</div>
 					</div>
 				{:else}
 					<div class="card">
